@@ -3,6 +3,7 @@
 
 #include "../main.h"
 #include "pm.h"
+#include "devtools.h"
 
 namespace iw5
 {
@@ -15,6 +16,7 @@ typedef void (*VMShutdownHandler)(bool freeScripts);
 
 const EventHandler dvarInitHandlers[] = {
     PlayerMovement::OnDvarInit,
+    DevTools::OnDvarInit,
 };
 
 const VMShutdownHandler vmShutdownHandlers[] = {

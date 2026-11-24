@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "common/endian.h"
 #include "components/branding.h"
+#include "components/devtools.h"
 #include "main.h"
 #include "components/patches.h"
 #include "components/pm.h"
@@ -222,6 +223,8 @@ IW5_MP_Plugin::IW5_MP_Plugin()
     RegisterModule(new Config());
     RegisterModule(new Events());
     RegisterModule(new Branding());
+    // Command mailbox and cx_drawfps, from the per-frame screen draw.
+    RegisterModule(new DevTools());
     RegisterModule(new patches());
     RegisterModule(new PlayerMovement());
     RegisterModule(new GSC());

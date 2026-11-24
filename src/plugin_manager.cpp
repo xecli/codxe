@@ -37,6 +37,7 @@ struct GameInfo
 };
 
 const GameInfo GAME_INFO[] = {
+#if !defined(CODXE_IW5_ONLY)
     {
         TITLE_ID_QOS,
         0x49E8DEDE, // Fri Apr 17 20:56:14 2009
@@ -154,6 +155,7 @@ const GameInfo GAME_INFO[] = {
         "t5",
         &CreatePlugin<t5::sp::T5_SP_Plugin>,
     },
+#endif
     {
         TITLE_ID_IW5,
         0x5B10A113, // Fri Jun  1 02:27:47 2018
@@ -163,6 +165,7 @@ const GameInfo GAME_INFO[] = {
         "iw5",
         &CreatePlugin<iw5::mp::IW5_MP_Plugin>,
     },
+#if !defined(CODXE_IW5_ONLY)
     {
         0x415607E1,
         0x45B56A5C, // Mon Jan 22 20 : 52 : 28 2007
@@ -172,6 +175,7 @@ const GameInfo GAME_INFO[] = {
         "ngl",
         &CreatePlugin<ngl::mp::NGL_MP_Plugin>,
     },
+#endif
 };
 
 const GameInfo *FindGameInfo(DWORD title_id, DWORD timestamp)
