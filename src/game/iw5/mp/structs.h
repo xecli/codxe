@@ -1953,11 +1953,17 @@ typedef Font_s *(*CL_RegisterFont_t)(const char *fontName, int imageTrack);
 
 typedef void (*Com_InitDvars_t)();
 
+typedef void (*DB_BeginFastfileRead_t)(int isSigned);
+typedef int (*DB_InitFastfileDecoder_t)(void *stream, int isSigned, const char *name);
 typedef XAssetEntry *(*DB_FindXAssetEntry_t)(XAssetType type, const char *name);
 typedef XAssetHeader *(*DB_FindXAssetHeader_t)(XAssetType type, const char *name, int allowCreateDefault);
 typedef XAssetEntry *(*DB_LinkXAssetEntry_t)(XAssetType type, XAssetHeader *header);
 typedef const char *(*DB_GetXAssetName_t)(const XAsset *asset);
 typedef bool (*DB_IsXAssetDefault_t)(XAssetType type, const char *name);
+
+typedef HANDLE (*GameCreateFileA_t)(const char *filename, DWORD desiredAccess, DWORD shareMode,
+                                    LPSECURITY_ATTRIBUTES securityAttributes, DWORD creationDisposition,
+                                    DWORD flagsAndAttributes, HANDLE templateFile);
 
 typedef dvar_t *(*Dvar_FindMalleableVar_t)(const char *dvarName);
 typedef dvar_t *(*Dvar_RegisterBool_t)(const char *dvarName, bool value, unsigned __int16 flags,
@@ -1983,6 +1989,10 @@ typedef int (*Sl_GetString_t)(const char *string, int user);
 typedef unsigned int (*Scr_GetNumParam_t)();
 
 typedef const ScreenPlacement *(*ScrPlace_GetActivePlacement_t)(const LocalClientNum_t localClientNum);
+
+typedef void (*Cbuf_AddText_t)(int localClientNum, const char *text);
+typedef void (*SCR_DrawScreenField_t)(int localClientNum, int refreshedUI);
+typedef int (*Sys_Milliseconds_t)();
 
 typedef void (*PlayerCmd_GetViewmodel_t)(scr_entref_t entref);
 typedef void (*PlayerCmd_UFO_t)(scr_entref_t *entref);

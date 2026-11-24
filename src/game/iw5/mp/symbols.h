@@ -12,6 +12,12 @@ static auto cm = reinterpret_cast<clipMap_t *>(0x82FFBE00);
 static auto g_assetNames = reinterpret_cast<const char **>(0x825A36A8);
 static auto g_zones_0 = reinterpret_cast<XZone *>(0x82C23E24);
 
+// The file the fastfile reader is working on, its stream state, and the word the game sets to 1
+// before every decoder setup.
+static auto g_load_file = reinterpret_cast<DBFile **>(0x8288F780);
+static auto g_load_stream = reinterpret_cast<void *>(0x8288F7B0);
+static auto g_fastfile_decoder_mode = reinterpret_cast<int *>(0x825A3968);
+
 static auto g_clients = reinterpret_cast<gclient_s *>(0x82F99580);
 static auto g_entities = reinterpret_cast<gentity_s *>(0x82DCCC80);
 
@@ -26,16 +32,23 @@ static auto svs_clients = reinterpret_cast<client_t **>(0x836C6310);
 
 static auto CG_GameMessage = reinterpret_cast<CG_GameMessage_t>(0x82127BF8);
 
+// Appends text to the local client's command buffer (critical section 26, "pN " prefix selects the client).
+static auto Cbuf_AddText = reinterpret_cast<Cbuf_AddText_t>(0x82287F68);
+
 static auto CL_ConsolePrint = reinterpret_cast<CL_ConsolePrint_t>(0x82168BB8);
 static auto CL_RegisterFont = reinterpret_cast<CL_RegisterFont_t>(0x82174F88);
 
 static auto Com_InitDvars = reinterpret_cast<Com_InitDvars_t>(0x8229FD90);
 
+static auto DB_BeginFastfileRead = reinterpret_cast<DB_BeginFastfileRead_t>(0x821AD040);
+static auto DB_InitFastfileDecoder = reinterpret_cast<DB_InitFastfileDecoder_t>(0x821ABEC0);
 static auto DB_FindXAssetEntry = reinterpret_cast<DB_FindXAssetEntry_t>(0x821EE920);
 static auto DB_FindXAssetHeader = reinterpret_cast<DB_FindXAssetHeader_t>(0x821EEBF0);
 static auto DB_GetXAssetName = reinterpret_cast<DB_GetXAssetName_t>(0x821AB560);
 static auto DB_LinkXAssetEntry = reinterpret_cast<DB_LinkXAssetEntry_t>(0x821EF3F0);
 static auto DB_IsXAssetDefault = reinterpret_cast<DB_IsXAssetDefault_t>(0x821EEEB0);
+
+static auto GameCreateFileA = reinterpret_cast<GameCreateFileA_t>(0x824ED080);
 
 static auto Dvar_FindMalleableVar = reinterpret_cast<Dvar_FindMalleableVar_t>(0x8232E100);
 static auto Dvar_RegisterBool = reinterpret_cast<Dvar_RegisterBool_t>(0x8232F4B8);
@@ -66,6 +79,13 @@ static auto Scr_NotifyNum =
         0x822BE548);
 
 static auto ScrPlace_GetActivePlacement = reinterpret_cast<ScrPlace_GetActivePlacement_t>(0x821A69E8);
+
+// Per-frame screen draw on the main thread, in menus, loading screens and matches. Its only caller is
+// 0x8217D390; it raises "SCR_DrawScreenField: bad clcState" (0x82016A68) for an unknown connection state.
+static auto SCR_DrawScreenField = reinterpret_cast<SCR_DrawScreenField_t>(0x8217CF90);
+
+// GetTickCount (KeTimeStampBundle->TickCount, 0x824F0458) minus the base taken on the first call.
+static auto Sys_Milliseconds = reinterpret_cast<Sys_Milliseconds_t>(0x82363F90);
 
 static auto PlayerCmd_GetViewmodel = reinterpret_cast<PlayerCmd_GetViewmodel_t>(0x82233538);
 static auto PlayerCmd_UFO = reinterpret_cast<PlayerCmd_UFO_t>(0x82236588);
