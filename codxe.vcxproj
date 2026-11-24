@@ -33,6 +33,10 @@
     <ImageXexOutput>$(OutDir)$(ProjectName).xex</ImageXexOutput>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <PropertyGroup>
+    <!-- The IW5 CUSTOM MAPS profile: the menu subsystem, its start hooks and the menu look. -->
+    <IW5CustomMapsDefines>IW5_NORMAL_FILE_RUNTIME_PROFILE;IW5_PATCHED_SINGLE_START;IW5_NATIVE_PICKER</IW5CustomMapsDefines>
+  </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <WarningLevel>Level4</WarningLevel>
@@ -191,14 +195,109 @@
       <ClCompile Include="src\game\iw4\mp_tu6\components\sv_bots.cpp" />
       <ClCompile Include="src\game\iw4\mp_tu6\main.cpp" />
 
-      <ClCompile Include="src\game\iw5\mp\main.cpp" />
-      <ClCompile Include="src\game\iw5\mp\components\branding.cpp" />
-      <ClCompile Include="src\game\iw5\mp\components\devtools.cpp" />
-      <ClCompile Include="src\game\iw5\mp\components\bots.cpp" />
-      <ClCompile Include="src\game\iw5\mp\components\events.cpp" />
-      <ClCompile Include="src\game\iw5\mp\components\patches.cpp" />
-      <ClCompile Include="src\game\iw5\mp\components\pm.cpp" />
-      <ClCompile Include="src\game\iw5\mp\components\gsc.cpp" />
+      <!-- IW5: every translation unit is built with the CUSTOM MAPS profile (the menu, the gate and the
+           start hooks in components/custom_maps/) and its include folder, without the precompiled header (the
+           custom_maps sources do not include pch.h, and the profile macros must reach every IW5 unit). -->
+      <ClCompile Include="src\game\iw5\mp\main.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\branding.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\devtools.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\bots.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\events.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\patches.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\pm.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\gsc.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\usermaps.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\overrides.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\custom_maps.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\custom_maps\runtime.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\custom_maps\loader\loader_gate.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\custom_maps\loader\loader_gate_xenon.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\custom_maps\loader\file_adapter.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\custom_maps\loader\file_guard.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\custom_maps\loader\binding_check.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\custom_maps\hooks\continuations.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\custom_maps\hooks\generic_continuations.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\custom_maps\menu\category\category_continuations.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
 
       <ClCompile Include="src\game\t4\mp\main.cpp" />
       <ClCompile Include="src\game\t4\mp\symbols.cpp" />

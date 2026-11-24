@@ -8,6 +8,16 @@
 #include "components/gsc.h"
 #include "components/bots.h"
 #include "components/events.h"
+#include "components/usermaps.h"
+#include "components/overrides.h"
+#if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
+#include "components/custom_maps.h"
+namespace iw5_normal_file
+{
+void WaitForNativeActivationRelease();
+void WaitForNativeProfileRelease();
+} // namespace iw5_normal_file
+#endif
 
 namespace iw5
 {
@@ -218,30 +228,100 @@ bool DB_IsXAssetDefault_Hook(XAssetType type, const char *name)
     return DB_IsXAssetDefault_Detour.GetOriginal<DB_IsXAssetDefault_t>()(type, name);
 }
 
+namespace
+{
+
+// Bisect switch: codxe:\modules_off.txt (games\iw5\modules_off.txt on the console) names modules to leave out, one
+// per line or separated by spaces: events, branding, patches, pm, gsc, bots, usermaps, overrides, custommaps. Config
+// and DevTools always load. Read once when the plugin starts; a missing file leaves everything on.
+char g_modulesOff[512] = {0};
+
+void ReadModulesOff()
+{
+    HANDLE file = CreateFileA("codxe:\\modules_off.txt", GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    DWORD read = 0;
+    g_modulesOff[0] = ' ';
+    if (!ReadFile(file, g_modulesOff + 1, sizeof(g_modulesOff) - 3, &read, nullptr))
+        read = 0;
+    CloseHandle(file);
+    g_modulesOff[read + 1] = ' ';
+    g_modulesOff[read + 2] = '\0';
+    for (char *c = g_modulesOff; *c; ++c)
+    {
+        if (*c == '\r' || *c == '\n' || *c == '\t' || *c == ',')
+            *c = ' ';
+        else if (*c >= 'A' && *c <= 'Z')
+            *c = static_cast<char>(*c - 'A' + 'a');
+    }
+    DbgPrint("[codxe][IW5] modules_off:%s\n", g_modulesOff);
+}
+
+bool ModuleOn(const char *name)
+{
+    char token[32];
+    _snprintf_s(token, sizeof(token), _TRUNCATE, " %s ", name);
+    if (std::strstr(g_modulesOff, token) == nullptr)
+        return true;
+    DbgPrint("[codxe][IW5] module %s left out (modules_off.txt)\n", name);
+    return false;
+}
+
+} // namespace
+
 IW5_MP_Plugin::IW5_MP_Plugin()
 {
     RegisterModule(new Config());
-    RegisterModule(new Events());
-    RegisterModule(new Branding());
+    ReadModulesOff();
+    if (ModuleOn("events"))
+        RegisterModule(new Events());
+    if (ModuleOn("branding"))
+        RegisterModule(new Branding());
     // Command mailbox and cx_drawfps, from the per-frame screen draw.
     RegisterModule(new DevTools());
-    RegisterModule(new patches());
-    RegisterModule(new PlayerMovement());
-    RegisterModule(new GSC());
-    RegisterModule(new Bots());
+    if (ModuleOn("patches"))
+        RegisterModule(new patches());
+    if (ModuleOn("pm"))
+        RegisterModule(new PlayerMovement());
+    if (ModuleOn("gsc"))
+        RegisterModule(new GSC());
+    if (ModuleOn("bots"))
+        RegisterModule(new Bots());
+    // Registered before the custom-map menu: the menu's check of the reader's begin routine expects
+    // the usermaps module not to have hooked it (see usermaps.cpp).
+    if (ModuleOn("usermaps"))
+        RegisterModule(new Usermaps());
+    // Drop-in overrides from the active mod folder (rawfiles, string tables, images, mod.ff).
+    if (ModuleOn("overrides"))
+        RegisterModule(new Overrides());
 
+#if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
+    // The custom-map menu verifies the asset lookup code byte for byte (DB_FindXAssetHeader and its
+    // neighbours), so the asset-alias detours below are not installed in this build.
+    if (ModuleOn("custommaps"))
+        RegisterModule(new CustomMaps());
+#else
     DB_FindXAssetHeader_Detour = Detour(DB_FindXAssetHeader, DB_FindXAssetHeader_Hook);
     DB_FindXAssetHeader_Detour.Install();
 
     DB_IsXAssetDefault_Detour = Detour(DB_IsXAssetDefault, DB_IsXAssetDefault_Hook);
     DB_IsXAssetDefault_Detour.Install();
+#endif
 }
 
 IW5_MP_Plugin::~IW5_MP_Plugin()
 {
     ResetLoadedScripts(true);
+#if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
+    // The custom-map menu goes first: its entries are taken out of the title and its state is reset
+    // before the other modules remove their own patches (the menu code checks the engine code they patch).
+    CustomMaps::Teardown();
+#else
     DB_FindXAssetHeader_Detour.Remove();
     DB_IsXAssetDefault_Detour.Remove();
+#endif
 }
 
 } // namespace mp

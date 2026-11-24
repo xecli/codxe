@@ -1,0 +1,421 @@
+#include "pch.h"
+#include "custom_maps.h"
+#include "devtools.h"
+
+#include <cstdarg>
+
+#include "custom_maps/hooks/catalog_abi.h"
+#include "custom_maps/hooks/continuations.h"
+#include "custom_maps/hooks/entry_count.h"
+
+// Markers around the menu code's writable data (see custom_maps/resident_state.h).
+#pragma section(".cmst$a", read, write)
+#pragma section(".cmst$z", read, write)
+__declspec(allocate(".cmst$a")) unsigned char g_menu_state_begin[16] = {0};
+__declspec(allocate(".cmst$z")) unsigned char g_menu_state_end[16] = {0};
+extern "C" volatile LONG LoaderInside = 0;
+
+// Bounded writer for every menu line (custom_maps/resident_state.h maps DbgPrint to it in the menu code).
+extern "C" volatile LONG CustomMapsLogLines = 0;
+const LONG CUSTOM_MAPS_LOG_LIMIT = 1500;
+extern "C" void CustomMapsLog(const char *format, ...)
+{
+    const LONG line = InterlockedIncrement(&CustomMapsLogLines);
+    if (line > CUSTOM_MAPS_LOG_LIMIT)
+    {
+        if (line == CUSTOM_MAPS_LOG_LIMIT + 1)
+            DbgPrint("[codxe][IW5][CustomMaps] log limit of %d lines reached; further menu lines are not printed "
+                     "until the next launch\n",
+                     static_cast<int>(CUSTOM_MAPS_LOG_LIMIT));
+        return;
+    }
+    char text[384];
+    va_list args;
+    va_start(args, format);
+    const int written = _vsnprintf_s(text, sizeof(text), _TRUNCATE, format, args);
+    va_end(args);
+    if (written < 0)
+        text[sizeof(text) - 2] = '\n';
+    DbgPrint("%s", text);
+}
+
+// Diagnostic lines (raw words, step traces): written only when codxe:\diagnostics.txt was present at plugin start.
+extern "C" void DiagPrint(const char *format, ...)
+{
+    if (!::iw5::mp::DevToolsDiagnostics())
+        return;
+    char text[384];
+    va_list args;
+    va_start(args, format);
+    const int written = _vsnprintf_s(text, sizeof(text), _TRUNCATE, format, args);
+    va_end(args);
+    if (written < 0)
+        text[sizeof(text) - 2] = '\n';
+    CustomMapsLog("%s", text);
+}
+
+// Entry points the engine stubs branch to. Their bodies live in custom_maps/ (the same translation
+// units that shipped as the standalone loader build 1678); only the binding changed: the stubs are
+// written here at plugin start instead of being baked into a mutated title image.
+namespace iw5_normal_file
+{
+bool InitializeStandaloneProfile();
+unsigned char *HeldPageArena();
+void RestoreTitleWrites();
+void AdoptPageArena(unsigned char *arena);
+void StandaloneFrame(int localClient);
+void StandaloneStart(int localClient);
+unsigned StandalonePartyStartCustom();
+const char *StandaloneCategoryMapName(int row);
+const char *StandaloneCategoryMapText(unsigned client, uint32_t arg4, int row, int column, uint32_t arg7);
+const char *StandaloneCategoryMapInfo(const char *column, const char *map);
+int StandaloneCatalogCount(unsigned client, float feeder);
+int StandaloneMapCount();
+int StandaloneMapRow(int row);
+int StandaloneMapRowByName(const char *name);
+int StandaloneLobbyMapMaterial(int index);
+const char *StandaloneMapImageByName(const char *name);
+void StandaloneCatalogSelection(unsigned client, float feeder, int row);
+const char *StandaloneCatalogText(unsigned client, CatalogNativeWord item, float feeder, int row, int column,
+                                  CatalogNativeWord p8, CatalogNativeWord p9, CatalogNativeWord p10,
+                                  CatalogNativeWord p54, CatalogNativeWord p5C, float auxiliary);
+void NativeHeaderHook(void *output, void *record);
+void NativeAuthRouteHook(unsigned __int64 argument);
+} // namespace iw5_normal_file
+
+extern "C" void LoaderFrame(int localClient)
+{
+    EntryInside inside;
+    iw5_normal_file::StandaloneFrame(localClient);
+}
+extern "C" const char *LoaderCategoryMapName(int row)
+{
+    EntryInside inside;
+    return iw5_normal_file::StandaloneCategoryMapName(row);
+}
+extern "C" const char *LoaderCategoryMapText(unsigned client, uint32_t arg4, int row, int column, uint32_t arg7)
+{
+    EntryInside inside;
+    return iw5_normal_file::StandaloneCategoryMapText(client, arg4, row, column, arg7);
+}
+extern "C" const char *LoaderCategoryMapInfo(const char *column, const char *map)
+{
+    EntryInside inside;
+    return iw5_normal_file::StandaloneCategoryMapInfo(column, map);
+}
+extern "C" int LoaderCatalogCount(unsigned client, float feeder)
+{
+    EntryInside inside;
+    return iw5_normal_file::StandaloneCatalogCount(client, feeder);
+}
+extern "C" void LoaderCatalogSelection(unsigned client, float feeder, int row)
+{
+    EntryInside inside;
+    iw5_normal_file::StandaloneCatalogSelection(client, feeder, row);
+}
+extern "C" const char *LoaderCatalogText(unsigned client, CatalogNativeWord item, float feeder, int row, int column,
+                                         CatalogNativeWord p8, CatalogNativeWord p9, CatalogNativeWord p10,
+                                         CatalogNativeWord p54, CatalogNativeWord p5C, float auxiliary)
+{
+    EntryInside inside;
+    return iw5_normal_file::StandaloneCatalogText(client, item, feeder, row, column, p8, p9, p10, p54, p5C, auxiliary);
+}
+extern "C" int LoaderMapCount()
+{
+    EntryInside inside;
+    return iw5_normal_file::StandaloneMapCount();
+}
+extern "C" int LoaderMapRow(int row)
+{
+    EntryInside inside;
+    return iw5_normal_file::StandaloneMapRow(row);
+}
+extern "C" int LoaderMapRowByName(const char *name)
+{
+    EntryInside inside;
+    return iw5_normal_file::StandaloneMapRowByName(name);
+}
+extern "C" int LoaderLobbyMapMaterial(int index)
+{
+    EntryInside inside;
+    return iw5_normal_file::StandaloneLobbyMapMaterial(index);
+}
+extern "C" const char *LoaderMapImageByName(const char *name)
+{
+    EntryInside inside;
+    return iw5_normal_file::StandaloneMapImageByName(name);
+}
+extern "C" void LoaderStart(int localClient)
+{
+    EntryInside inside;
+    iw5_normal_file::StandaloneStart(localClient);
+}
+extern "C" void LoaderPartyStart()
+{
+    EntryInside inside;
+    const unsigned decision = iw5_normal_file::StandalonePartyStartCustom();
+    if (decision == 1)
+        iw5_normal_file::StandaloneStart(0);
+    if (decision)
+        return; // 2: a catalog map in a mode its map.arena does not list; refused before anything loads
+    PartyStartOriginal();
+}
+
+namespace iw5
+{
+namespace mp
+{
+namespace tu24
+{
+// This plugin build contains none of the asset-substitution providers; the guard rechecks the
+// engine on every operation regardless.
+bool NormalFileSubstitutionsInactive()
+{
+    return true;
+}
+} // namespace tu24
+
+namespace
+{
+bool g_installed = false;
+// Run-length copy of the menu code's data as it was when the plugin was first constructed: pairs of
+// (zero bytes to skip, literal bytes that follow). Taken once per boot; put back by Teardown.
+unsigned char *g_state_copy = nullptr;
+size_t g_state_copy_bytes = 0;
+bool g_state_stuck = false;
+
+unsigned char *StateBegin()
+{
+    return g_menu_state_begin + sizeof(g_menu_state_begin);
+}
+size_t StateBytes()
+{
+    return static_cast<size_t>(g_menu_state_end - StateBegin());
+}
+
+size_t EncodeState(unsigned char *out)
+{
+    const unsigned char *p = StateBegin();
+    const size_t n = StateBytes();
+    size_t i = 0, used = 0;
+    while (i < n)
+    {
+        size_t zeros = 0;
+        while (i + zeros < n && p[i + zeros] == 0)
+            ++zeros;
+        i += zeros;
+        // A literal run ends at the first stretch of 16 zero bytes.
+        size_t literal = 0, run = 0;
+        while (i + literal < n && run < 16)
+        {
+            run = p[i + literal] == 0 ? run + 1 : 0;
+            ++literal;
+        }
+        if (run >= 16)
+            literal -= run;
+        if (out)
+        {
+            const UINT32 header[2] = {static_cast<UINT32>(zeros), static_cast<UINT32>(literal)};
+            memcpy(out + used, header, sizeof(header));
+            memcpy(out + used + sizeof(header), p + i, literal);
+        }
+        used += 2 * sizeof(UINT32) + literal;
+        i += literal;
+    }
+    return used;
+}
+
+void CaptureState()
+{
+    if (g_state_copy)
+        return;
+    g_state_copy_bytes = EncodeState(nullptr);
+    g_state_copy = static_cast<unsigned char *>(malloc(g_state_copy_bytes ? g_state_copy_bytes : 1));
+    if (g_state_copy)
+        EncodeState(g_state_copy);
+    DiagPrint("[codxe][IW5][CustomMaps] step=state-captured section=%08X bytes=%08X copy-bytes=%08X ok=%d\n",
+             reinterpret_cast<DWORD>(StateBegin()), static_cast<DWORD>(StateBytes()),
+             static_cast<DWORD>(g_state_copy_bytes), g_state_copy ? 1 : 0);
+}
+
+void RestoreState()
+{
+    unsigned char *p = StateBegin();
+    const size_t n = StateBytes();
+    size_t i = 0, used = 0;
+    while (used + 2 * sizeof(UINT32) <= g_state_copy_bytes && i < n)
+    {
+        UINT32 header[2];
+        memcpy(header, g_state_copy + used, sizeof(header));
+        used += sizeof(header);
+        if (header[0] > n - i || header[1] > n - i - header[0] || header[1] > g_state_copy_bytes - used)
+            break;
+        memset(p + i, 0, header[0]);
+        memcpy(p + i + header[0], g_state_copy + used, header[1]);
+        i += header[0] + header[1];
+        used += header[1];
+    }
+    if (i < n)
+        memset(p + i, 0, n - i);
+}
+
+// The sixteen TU24 entry sites. 'before' is the stock 16-byte prologue each site must still hold;
+// the displaced prologues are replayed by the static continuations in custom_maps/.
+struct EntrySite
+{
+    const char *role;
+    UINT32 address;
+    UINT32 before[4];
+    void *target;
+};
+
+const EntrySite ENTRY_SITES[] = {
+    {"frame", 0x82175EB8, {0x7D8802A6, 0x483E2419, 0x9421FF80, 0x3D608271}, (void *)&LoaderFrame},
+    {"header",
+     0x821AC230,
+     {0x7D8802A6, 0x483AC089, 0x9421FEF0, 0x7C962378},
+     (void *)&iw5_normal_file::NativeHeaderHook},
+    {"auth",
+     0x821AD040,
+     {0x7D8802A6, 0x9181FFF8, 0x9421FFA0, 0x3D608289},
+     (void *)&iw5_normal_file::NativeAuthRouteHook},
+    {"start", 0x822EE0C8, {0x7D8802A6, 0x9181FFF8, 0xFBE1FFF0, 0x9421FFA0}, (void *)&LoaderStart},
+    {"categoryMapName", 0x8230A090, {0x7D8802A6, 0x9181FFF8, 0x9421FFA0, 0x3D60830D}, (void *)&LoaderCategoryMapName},
+    {"categoryMapText", 0x8230A2F0, {0x7D8802A6, 0x9181FFF8, 0x9421FFA0, 0x2B060001}, (void *)&LoaderCategoryMapText},
+    {"categoryMapInfo", 0x822ED2C0, {0x7D8802A6, 0x4826B005, 0x9421FF60, 0x7C791B78}, (void *)&LoaderCategoryMapInfo},
+    {"catalogCount", 0x822F6E80, {0x7D8802A6, 0x48261459, 0xDBE1FFD8, 0x9421FF80}, (void *)&LoaderCatalogCount},
+    {"catalogText", 0x822F7398, {0x7D8802A6, 0x48260F35, 0xDBE1FFC0, 0x9421FF60}, (void *)&LoaderCatalogText},
+    {"catalogSelection", 0x822F3EC8, {0x7D8802A6, 0x48264411, 0xDBE1FFD8, 0x9421FF80}, (void *)&LoaderCatalogSelection},
+    {"partyStart", 0x82172EC0, {0x7D8802A6, 0x9181FFF8, 0xFBE1FFF0, 0x9421FFA0}, (void *)&LoaderPartyStart},
+    // The map list's row routines: the CUSTOM MAPS row is an extra row after BONUS MAPS.
+    {"mapCount", 0x8230F648, {0x3D60836E, 0x38600000, 0x816B5AB4, 0x894B0008}, (void *)&LoaderMapCount},
+    {"mapRow", 0x82309F80, {0x7D8802A6, 0x4824E34D, 0x9421FF70, 0x3D60830D}, (void *)&LoaderMapRow},
+    {"mapRowByName", 0x8230A128, {0x7D8802A6, 0x4824E1A5, 0x9421FF70, 0x3D60830D}, (void *)&LoaderMapRowByName},
+    // The lobby's map preview material by map index: answered only for a selected custom map.
+    {"lobbyMapMaterial", 0x822ECF08, {0x7D8802A6, 0x9181FFF8, 0xFBE1FFF0, 0x9421FFA0}, (void *)&LoaderLobbyMapMaterial},
+    // The map image name by map name, which the lobby background turns into "<image>_vote".
+    {"mapImageByName", 0x822ED1E0, {0x7D8802A6, 0x4826B0F5, 0x9421FF80, 0x7C7C1B78}, (void *)&LoaderMapImageByName},
+};
+
+bool SiteHoldsStockPrologue(const EntrySite &site)
+{
+    const UINT32 *words = reinterpret_cast<const UINT32 *>(site.address);
+    for (int i = 0; i < 4; ++i)
+        if (words[i] != site.before[i])
+            return false;
+    return true;
+}
+} // namespace
+
+bool CustomMaps::Installed()
+{
+    return g_installed;
+}
+
+bool CustomMaps::InstallEntryStubs()
+{
+    // Refuse unless every site still carries its stock prologue; a partially patched title is
+    // never patched further. All-or-nothing keeps the subsystem's own byte verification meaningful.
+    for (size_t i = 0; i < ARRAYSIZE(ENTRY_SITES); ++i)
+    {
+        if (!SiteHoldsStockPrologue(ENTRY_SITES[i]))
+        {
+            DbgPrint("[codxe][IW5][CustomMaps] entry site %s at %08X does not hold the stock prologue\n",
+                     ENTRY_SITES[i].role, ENTRY_SITES[i].address);
+            return false;
+        }
+    }
+    for (size_t i = 0; i < ARRAYSIZE(ENTRY_SITES); ++i)
+    {
+        // lis r11 / ori r11 / mtctr r11 / bctr: byte-identical to the fixed stubs the subsystem verifies.
+        Detour::WriteFarBranchEx(reinterpret_cast<void *>(ENTRY_SITES[i].address), ENTRY_SITES[i].target, false, false,
+                                 POWERPC_BRANCH_OPTIONS_ALWAYS, 0, 11);
+        KeFlushCacheRange(reinterpret_cast<void *>(ENTRY_SITES[i].address), 16);
+    }
+    return true;
+}
+
+CustomMaps::CustomMaps()
+{
+    if (g_state_stuck)
+    {
+        // A thread was still inside the menu code when the last title left; its state was not put back.
+        DbgPrint("[codxe][IW5][CustomMaps] gate=rebind refused reason=previous-teardown-incomplete\n");
+        g_installed = false;
+        return;
+    }
+    InterlockedExchange(&CustomMapsLogLines, 0);
+    CaptureState();
+    // Bind the resident continuations and hook table to this module, then expose the entry stubs.
+    // Activation itself is driven by the frame entry through the subsystem's startup state machine,
+    // exactly as in the standalone deployment.
+    const bool bound = iw5_normal_file::InitializeStandaloneProfile();
+    const bool stubs = bound && InstallEntryStubs();
+    g_installed = bound && stubs;
+    DbgPrint("[codxe][IW5][CustomMaps] bound=%d stubs=%d frame=%08X\n", bound ? 1 : 0, stubs ? 1 : 0,
+             reinterpret_cast<DWORD>(&LoaderFrame));
+}
+
+CustomMaps::~CustomMaps()
+{
+    // Teardown runs first, from the plugin destructor, before the other modules remove their patches.
+}
+
+void CustomMaps::Teardown()
+{
+    DiagPrint("[codxe][IW5][CustomMaps] teardown step=begin installed=%d inside=%d thread=%08X\n", g_installed ? 1 : 0,
+             static_cast<int>(LoaderInside), GetCurrentThreadId());
+    if (!g_installed)
+    {
+        DiagPrint("[codxe][IW5][CustomMaps] teardown step=done nothing-installed\n");
+        return;
+    }
+    // 1. No new entries: every site gets its stock prologue back.
+    unsigned restored = 0;
+    for (size_t i = 0; i < ARRAYSIZE(ENTRY_SITES); ++i)
+    {
+        UINT32 *words = reinterpret_cast<UINT32 *>(ENTRY_SITES[i].address);
+        for (int k = 3; k >= 0; --k)
+            words[k] = ENTRY_SITES[i].before[k];
+        KeFlushCacheRange(words, 16);
+        if (SiteHoldsStockPrologue(ENTRY_SITES[i]))
+            ++restored;
+    }
+    g_installed = false;
+    DiagPrint("[codxe][IW5][CustomMaps] teardown step=prologues-restored sites=%u of %u\n", restored,
+             static_cast<unsigned>(ARRAYSIZE(ENTRY_SITES)));
+    // 2. Threads that were already inside leave on their own. Bounded: a thread the menu code has parked
+    // after a failed check never leaves, and the unload must not wait for it.
+    const DWORD start = GetTickCount();
+    unsigned quiet = 0;
+    while (GetTickCount() - start < 3000)
+    {
+        quiet = LoaderInside == 0 ? quiet + 1 : 0;
+        if (quiet >= 5)
+            break;
+        Sleep(10);
+    }
+    const LONG inside = LoaderInside;
+    DiagPrint("[codxe][IW5][CustomMaps] teardown step=entries-quiet inside=%d waited-ms=%u\n", static_cast<int>(inside),
+             static_cast<unsigned>(GetTickCount() - start));
+    // 3. Title data written by the menu (commands, localize and rawfile pointers, colours, motd) is put back.
+    iw5_normal_file::RestoreTitleWrites();
+    // 4. State back to start-up contents, so the next launch binds from scratch. The page arena is kept.
+    if (inside != 0 || !g_state_copy)
+    {
+        g_state_stuck = true;
+        DbgPrint("[codxe][IW5][CustomMaps] teardown step=state-kept reason=%s (no menu until reboot)\n",
+                 inside != 0 ? "thread-inside" : "no-copy");
+    }
+    else
+    {
+        unsigned char *arena = iw5_normal_file::HeldPageArena();
+        RestoreState();
+        iw5_normal_file::AdoptPageArena(arena);
+        DiagPrint("[codxe][IW5][CustomMaps] teardown step=state-reset bytes=%08X arena=%08X\n",
+                 static_cast<DWORD>(StateBytes()), reinterpret_cast<DWORD>(arena));
+    }
+    DiagPrint("[codxe][IW5][CustomMaps] teardown step=done\n");
+}
+} // namespace mp
+} // namespace iw5
