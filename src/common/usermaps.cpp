@@ -69,10 +69,30 @@ std::string FastfilePath(const char *zoneName)
         folder.erase(folder.size() - 5);
     else if (EndsWith(folder, "_patch"))
         folder.erase(folder.size() - 6);
+    else if (EndsWith(folder, "_preview"))
+        folder.erase(folder.size() - 8);
     if (!IsMultiplayerName(folder.c_str()))
         return std::string();
     const std::string directory = filesystem::JoinPath(GetDirectory(), folder.c_str());
     return filesystem::JoinPath(directory.c_str(), (filename + ".ff").c_str());
+}
+
+std::string ZoneNameFromFastfilePath(const char *path)
+{
+    if (!path || !*path)
+        return std::string();
+
+    const char *basename = path;
+    for (const char *cursor = path; *cursor; ++cursor)
+    {
+        if (*cursor == '\\' || *cursor == '/' || *cursor == ':')
+            basename = cursor + 1;
+    }
+
+    const size_t length = std::strlen(basename);
+    if (length <= 3 || _stricmp(basename + length - 3, ".ff") != 0)
+        return std::string();
+    return std::string(basename, length - 3);
 }
 
 bool ReadMetadata(const std::string &directory, const std::string &map, std::string &name, std::string &description)
@@ -84,6 +104,21 @@ bool ReadMetadata(const std::string &directory, const std::string &map, std::str
     {
         const std::string text = ReadSmallFile(filesystem::JoinPath(directory.c_str(), filenames[i]));
         if (arena::Parse(text, map, name, description))
+            return true;
+    }
+    return false;
+}
+
+// map.arena, else <map>.arena, in the map's folder: the first file with a block for this map.
+bool ReadArenaEntry(const std::string &directory, const std::string &map, arena::Entry &entry)
+{
+    const char *filenames[] = {"map.arena", nullptr};
+    const std::string named = map + ".arena";
+    filenames[1] = named.c_str();
+    for (size_t i = 0; i < ARRAYSIZE(filenames); ++i)
+    {
+        const std::string text = ReadSmallFile(filesystem::JoinPath(directory.c_str(), filenames[i]));
+        if (arena::ParseEntry(text, map, entry))
             return true;
     }
     return false;
@@ -103,7 +138,7 @@ std::vector<Entry> ScanMultiplayer()
             continue;
         const std::string map = data.cFileName;
         // Companion-zone folders are never standalone map entries.
-        if (EndsWith(map, "_load") || EndsWith(map, "_patch"))
+        if (EndsWith(map, "_load") || EndsWith(map, "_patch") || EndsWith(map, "_preview"))
             continue;
         const std::string directory = filesystem::JoinPath(GetDirectory(), map.c_str());
         const std::string main = filesystem::JoinPath(directory.c_str(), (map + ".ff").c_str());
