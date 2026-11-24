@@ -18,6 +18,10 @@ To run CoD Xe, you will need one of the following:
 > [!IMPORTANT]
 > This guide requires **Xenia Canary**. Plugin support is not available in Xenia master builds.
 
+## Installation
+
+Download the latest `codxe-<version>.zip` from the [releases page](https://github.com/XeCLI/codxe/releases) and follow [docs/install.md](docs/install.md).
+
 ## Supported Games
 
 | Game                                 | Title Update | Singleplayer | Multiplayer | Supported Region                                |
@@ -38,12 +42,15 @@ Feature support varies by game and mode. See the game-specific docs below for mo
 
 ## Documentation
 
+- [Installation](docs/install.md)
 - [Installing title updates](docs/title-updates.md)
 - [Feature overview](docs/features.md)
+- [Usermap metadata](docs/usermaps.md)
 - [Call of Duty 2 (IW2)](docs/iw2.md)
 - [Call of Duty 4: Modern Warfare (IW3)](docs/iw3.md)
 - [Call of Duty: World at War (T4)](docs/t4.md)
 - [Call of Duty: Modern Warfare 2 (IW4)](docs/iw4.md)
+- [Call of Duty: Modern Warfare 3 (IW5)](docs/iw5.md)
 - [007: Quantum of Solace](docs/qos.md)
 
 ## Included Mods
