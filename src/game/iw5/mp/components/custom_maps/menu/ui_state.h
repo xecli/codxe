@@ -219,8 +219,9 @@ class Observer
         if (!Need(Range(selectedTechnique, 4u) && !(selectedTechnique & 3u)))
             return r_;
         r_.stage = 6;
-        if (!Lookup(8u, "loadscreen_mp_codex_room01", r_.image) || !Need(Be(tex + 8u) == r_.image) ||
-            !Read(r_.image, image, 112u))
+        // The load screen image is the one the briefing material draws, whatever the map names it.
+        r_.image = Be(tex + 8u);
+        if (!Need(Range(r_.image, 112u)) || !Read(r_.image, image, 112u))
             return r_;
         if (!Need(Be(image + 52u) == 0x1a200152u && image[56u] == 3u && image[57u] == 0u && image[58u] == 3u &&
                   image[59u] == 0u && Be(image + 60u) == 491520u && image[64u] == 5u && image[65u] == 0u &&

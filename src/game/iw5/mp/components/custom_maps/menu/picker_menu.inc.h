@@ -234,12 +234,12 @@ bool PickerLookupProvider(void *, unsigned type, const char *name, unsigned allo
 {
     out = 0;
     const bool allowed =
-        name && ((type == 5u && (!std::strcmp(name, "preview_mp_dome") || !std::strcmp(name, "white") ||
-                                 !std::strcmp(name, "iw5_custom_maps_category") ||
+        name && ((type == 5u && (!std::strcmp(name, native_picker::category_page::kStockPreviewName) ||
+                                 !std::strcmp(name, "white") || !std::strcmp(name, "iw5_custom_maps_category") ||
                                  (PickerMaterialLookupName[0] && !std::strcmp(name, PickerMaterialLookupName)))) ||
                  (type == 7u && (!std::strcmp(name, "2d") || !std::strcmp(name, "iw5_custom_maps_2d"))) ||
-                 (type == 8u &&
-                  (!std::strcmp(name, "preview_mp_dome") || !std::strcmp(name, "iw5_custom_maps_category_image"))));
+                 (type == 8u && (!std::strcmp(name, native_picker::category_page::kStockPreviewName) ||
+                                 !std::strcmp(name, "iw5_custom_maps_category_image"))));
     if (allowDefault || !allowed)
         return PickerLookupFailure(native_picker::UiRefused);
     if (!PickerCoreReady())
@@ -514,7 +514,7 @@ native_picker::BindingOutcome BindPickerArtwork(void *, const native_picker::Ent
         if (entry.prelude != &pair[ManifestPrelude] || entry.main != &pair[ManifestMain] ||
             entry.prelude->file.bytes != 509181u || !ValidManifest(entry.prelude->file) ||
             std::strcmp(entry.loadscreen.material, "$levelbriefing") ||
-            std::strcmp(entry.loadscreen.image, "loadscreen_mp_dome") || entry.loadscreen.width != 1280u ||
+            std::strcmp(entry.loadscreen.image, entry.loadscreen.material) || entry.loadscreen.width != 1280u ||
             entry.loadscreen.height != 720u || entry.loadscreen.pixelBytes != 491520u)
         {
             LoaderSelectGate = 0x21u;
@@ -1185,7 +1185,7 @@ bool PickerPreflightValuesBody(PickerPageSource &s, const PageView &v)
     if (s.dvarCount != 116u)
         return PickerPageFailure(s, native_picker::UiRefused);
     PickerProviderLookupState = native_picker::UiReady;
-    if (!PickerLookupProvider(0, 5u, "preview_mp_dome", 0u, s.preview))
+    if (!PickerLookupProvider(0, 5u, native_picker::category_page::kStockPreviewName, 0u, s.preview))
         return PickerPageFailure(s, PickerProviderLookupState);
     if (!PickerCategoryBaseReady() || !PickerPageSourceCurrent(s))
         return PickerPageFailure(s, native_picker::UiPending);
@@ -1576,18 +1576,12 @@ extern "C" volatile unsigned LoaderAcceptDiag[4];
 extern "C" volatile unsigned LoaderPairDiag[2];
 extern "C" volatile unsigned LoaderScopeDiag[8];
 extern "C" volatile unsigned LoaderCustomReadyDiag[6];
-// 1673: measured on 1671, three of four Test Room presses returned NativeBusy from Select. Each native
+// 1673: measured on 1671, three of four accept presses returned NativeBusy from Select. Each native
 // callback records which gate refused; the accept command retries a bounded number of times.
 extern "C" volatile unsigned LoaderSelectGate;
 extern "C" volatile unsigned LoaderSelectTrace[16];
 extern "C" volatile unsigned LoaderSelectTraceCount;
 extern "C" volatile unsigned LoaderStartHookDiag[6];
-// 1678: deferred-select latch. A press arms it; PickerServicePendingSelect (called every frame)
-// completes the select on the first frame where the engine is not repainting the menu. All of these are
-// touched only on the owner thread, so plain globals are sufficient.
-unsigned PickerPendingSelect = 0u, PickerPendingDeadline = 0u, PickerPendingAttempts = 0u;
-bool PickerServicing = false;
-void PickerServicePendingSelect();
 // Where the custom page sits in the menu stack of client 0: its position from the bottom, or -1; depth in *depth.
 int PickerCustomStackPosition(unsigned *depth)
 {
@@ -1683,52 +1677,6 @@ bool PickerPartyRoute()
     const std::uint32_t node = reinterpret_cast<std::uint32_t>(
         reinterpret_cast<tu24::Cmd_FindCommand_TU24_t>(0x82288A60u)("xupdatepartystate"));
     return node == 0x82713ECCu && PickerCoreReady();
-}
-bool PickerSet(void *, const char *zone, const char *mode)
-{
-    if (!zone || !mode || std::strcmp(zone, ZoneName) || std::strcmp(mode, "dm"))
-    {
-        LoaderSelectGate = 0x41u;
-        return false;
-    }
-    if (!PickerTop("iw5_custom_maps"))
-    {
-        LoaderSelectGate = 0x42u;
-        return false;
-    }
-    if (!PickerPartyRoute())
-    {
-        LoaderSelectGate = 0x43u;
-        return false;
-    }
-    native_picker::StartString mapBefore = {}, gameBefore = {};
-    if (!PickerString("ui_mapname", 0x836E5A18u, 63u, mapBefore) ||
-        !PickerString("ui_gametype", 0x836E5ACCu, 15u, gameBefore))
-    {
-        LoaderSelectGate = 0x44u;
-        return false;
-    }
-    const native_picker::Session session = PickerSession();
-    if (session == native_picker::UnsupportedSession)
-    {
-        LoaderSelectGate = 0x45u;
-        return false;
-    }
-    static const char script[] = "\"setdvar\" \"ui_gametype\" \"dm\" ; \"setdvar\" \"ui_mapname\" \"mp_codex_room01\" "
-                                 "; \"execnow\" \"xupdatepartystate\" ;";
-    if (!PickerRunFixedScript(script) || !PickerPartyRoute() || PickerSession() != session)
-    {
-        LoaderSelectGate = 0x46u;
-        return false;
-    }
-    native_picker::StartString mapAfter = {}, gameAfter = {};
-    const bool persisted = PickerString("ui_mapname", 0x836E5A18u, 63u, mapAfter) &&
-                           PickerString("ui_gametype", 0x836E5ACCu, 15u, gameAfter) &&
-                           mapAfter.object == mapBefore.object && gameAfter.object == gameBefore.object &&
-                           !std::strcmp(mapAfter.text, ZoneName) && !std::strcmp(gameAfter.text, "dm");
-    if (!persisted)
-        LoaderSelectGate = 0x47u;
-    return persisted;
 }
 
 // Paint uses current bounded publication identity. Action paths below retain
@@ -2204,7 +2152,8 @@ void PickerReopenRepair()
     if (PickerReopenLines < 24u)
     {
         ++PickerReopenLines;
-        DiagPrint("[codxe][IW5][CustomMaps] page-restore code=%u at=%u word=%08X/%08X ok=%u changed=%u first=%u last=%u "
+        DiagPrint(
+            "[codxe][IW5][CustomMaps] page-restore code=%u at=%u word=%08X/%08X ok=%u changed=%u first=%u last=%u "
                  "after=%u\n",
                  code, where, actual, shadow, restored ? 1u : 0u, changed, first, last, again);
     }
@@ -2255,104 +2204,6 @@ bool PickerSameCatalogScope(const native_picker::CatalogScope &a, const native_p
     return a.menu == b.menu && a.listItem == b.listItem && a.ownerThread == b.ownerThread &&
            a.lifetimeSerial == b.lifetimeSerial && a.client == b.client;
 }
-bool PickerCatalogAcceptReady(const native_picker::CatalogScope &scope, const native_picker::CatalogEntry &entry,
-                              unsigned index)
-{
-    if (index || !entry.zone || !entry.label || !entry.thumbnail || !entry.loadscreen ||
-        std::strcmp(entry.zone, ZoneName) || std::strcmp(entry.label, "Test Room") ||
-        std::strcmp(entry.thumbnail, "preview_mp_dome") || std::strcmp(entry.loadscreen, "loadscreen_mp_dome") ||
-        !PickerObject)
-    {
-        LoaderScopeDiag[0] = 1u;
-        return false;
-    }
-    if (!PickerCustomReady(0, native_picker::CategoryView()))
-    {
-        LoaderScopeDiag[1] = 1u;
-        return false;
-    }
-    native_picker::CatalogScope now = {};
-    if (!PickerCatalogScope(0u, scope.listItem, now) || !PickerSameCatalogScope(scope, now))
-    {
-        LoaderScopeDiag[2] = 1u;
-        return false;
-    }
-    const native_picker::Session session = PickerSession();
-    const ManifestEntry(&pair)[2] = FixedManifestPair();
-    if (!native_picker::SupportedSession(session))
-    {
-        LoaderScopeDiag[3] = 1u;
-        return false;
-    }
-    if (!PickerPartyRoute())
-    {
-        LoaderScopeDiag[4] = 1u;
-        return false;
-    }
-    if (!PickerFixedPair(0, pair[ManifestPrelude], pair[ManifestMain]))
-    {
-        LoaderScopeDiag[5] = 1u;
-        return false;
-    }
-    LoaderScopeDiag[6] = 1u;
-    return true;
-}
-bool PickerCatalogAccept(const native_picker::CatalogScope &scope, const native_picker::CatalogEntry &entry,
-                         unsigned index)
-{
-    {
-        NativeTransportObservation pt = {};
-        PairObservation pp = {};
-        const bool psnap = NativePairObservationSnapshot(pt, pp);
-        LoaderPairDiag[0] = (psnap ? 0x40u : 0u) | (pt.valid ? 1u : 0u) | (pp.configured ? 2u : 0u) |
-                            (pp.sealed ? 4u : 0u) | (pp.active ? 8u : 0u) | (pt.idleEnabled ? 0x10u : 0u) |
-                            (pt.completedConsumed ? 0x20u : 0u);
-        LoaderPairDiag[1] = static_cast<unsigned>(PickerSession());
-        LoaderAcceptDiag[1] =
-            (psnap && pt.valid && pp.configured && !pp.sealed && !pp.active && (pt.idleEnabled || pt.completedConsumed))
-                ? 1u
-                : 0u;
-        LoaderAcceptDiag[3] = LoaderPairDiag[1];
-    }
-    if (!PickerCatalogAcceptReady(scope, entry, index) || InterlockedCompareExchange(&PickerSelectionBusy, 1, 0) != 0)
-        return false;
-    bool accepted = false;
-    const native_picker::Session session = PickerSession();
-    native_picker::Result sr =
-        native_picker::Ready; // only a real Select below can set NativeBusy and arm the deferred latch
-    if (native_picker::SupportedSession(session))
-    {
-        // One attempt only. Select re-verifies the published menu against the live UI; while the engine is
-        // repainting the menu (up to ~1s after it opens/scrolls) that re-verification transiently mismatches
-        // and returns NativeBusy. Sleeping here cannot help, because it blocks the very UI thread that would
-        // settle the menu. Instead a NativeBusy arms the deferred latch below and the per-frame service retries
-        // on later frames, when the thread is not blocked and the menu is stable, so one press is enough.
-        LoaderSelectGate = 0u;
-        sr = PickerObject->Select(session, 0u, "dm");
-        LoaderSelectTrace[LoaderSelectTraceCount++ & 15u] =
-            ((PickerPendingAttempts++ & 0xFFu) << 24) | ((LoaderSelectGate & 0xFFFFu) << 8) | static_cast<unsigned>(sr);
-        LoaderAcceptDiag[2] = static_cast<unsigned>(sr);
-        if (sr == native_picker::Ready)
-        {
-            const bool closed = PickerCloseChildAndParent();
-            native_picker::StartString map = {}, mode = {};
-            accepted = closed && PickerString("ui_mapname", 0x836E5A18u, 63u, map) &&
-                       PickerString("ui_gametype", 0x836E5ACCu, 15u, mode) && !std::strcmp(map.text, ZoneName) &&
-                       !std::strcmp(mode.text, "dm") && PickerSession() == session;
-            DiagPrint("[codxe][MapList] explicit-selection closed=%u map-and-mode-persisted=%u no-start=1\n",
-                     closed ? 1u : 0u, accepted ? 1u : 0u);
-        }
-    }
-    InterlockedExchange(&PickerSelectionBusy, 0);
-    if (accepted)
-        PickerPendingSelect = 0u; // completed on this frame
-    else if (sr == native_picker::NativeBusy && !PickerServicing)
-    {
-        PickerPendingSelect = 1u;
-        PickerPendingDeadline = GetTickCount() + 3000u;
-    } // retry from the frame hook within a 3s budget
-    return accepted;
-}
 bool PickerChildOpenedObserved = false;
 void PickerOpenedCommand()
 {
@@ -2392,15 +2243,19 @@ bool InitializePicker()
     if (PickerConstructed)
         return true;
     const ManifestEntry(&pair)[2] = FixedManifestPair();
-    PickerEntry.displayName = "Test Room";
+    PickerEntry.displayName = "Custom Maps";
     PickerEntry.prelude = &pair[ManifestPrelude];
     PickerEntry.main = &pair[ManifestMain];
     PickerEntry.gametypes = PickerModes;
     PickerEntry.gametypeCount = PickerModeCount;
-    const native_picker::Artwork thumbnail = {
-        "preview_mp_dome", "preview_mp_dome", 324u, 184u, 49152u, native_picker::StockImagePlaceholder};
+    const native_picker::Artwork thumbnail = {native_picker::category_page::kStockPreviewName,
+                                              native_picker::category_page::kStockPreviewName,
+                                              324u,
+                                              184u,
+                                              49152u,
+                                              native_picker::StockImagePlaceholder};
     const native_picker::Artwork loadscreen = {
-        "$levelbriefing", "loadscreen_mp_dome", 1280u, 720u, 491520u, native_picker::StockImagePlaceholder};
+        "$levelbriefing", "$levelbriefing", 1280u, 720u, 491520u, native_picker::StockImagePlaceholder};
     PickerEntry.thumbnail = thumbnail;
     PickerEntry.loadscreen = loadscreen;
     PickerOps.user = 0;
@@ -2411,7 +2266,6 @@ bool InitializePicker()
     PickerOps.open = PickerOpen;
     PickerOps.closeToStock = PickerClose;
     PickerOps.fixedPairMatches = PickerFixedPair;
-    PickerOps.setSelectionAndUpdateParty = PickerSet;
     PickerReadOps.user = 0;
     PickerReadOps.guard = PickerReadGuard;
     PickerReadOps.currentThread = PickerCurrentThread;
@@ -2586,7 +2440,6 @@ void PickerFrameBody()
         PickerTrace(0u, "picker-frame", 1u, 0u, 0u);
         return;
     }
-    PickerServicePendingSelect(); // 1678: complete a deferred select on the first stable frame
     const DWORD tick = GetTickCount();
     if (PickerMaintenanceBegun && static_cast<DWORD>(tick - PickerMaintenanceTick) < 250u)
         return;
@@ -2720,7 +2573,7 @@ void PickerFrameBody()
     }
     // Frontend publication never fabricates a party/session. Explicit selection
     // and Start still read and validate the actual supported session afresh.
-    // The catalog (Test Room plus the usermaps scan) must exist before the page is published with its count.
+    // The catalog (the usermaps scan) must exist before the page is published with its count.
     if (!PickerCatalogReadyForInstall())
     {
         PickerTrace(0u, "picker-frame", 14u, 0u, 0u);
@@ -2816,16 +2669,11 @@ bool PickerCustomGameStarted = false;
 // LoaderPartyStart), System Link and Split Screen through the menu's StartServer (the start hook, LoaderStart),
 // which had no decision of its own. The catalog decision is therefore made here for every session: a
 // catalog map outside the map table starts only in a mode its map.arena lists and with its _load zone (otherwise
-// refused with the same message as in Private Match, nothing loads), and only such a map, or Test Room, marks the
-// game as a custom game. Stock and DLC maps, also catalog maps that replace one, load as before.
+// refused with the same message as in Private Match, nothing loads), and only such a map marks the game as a
+// custom game. Stock and DLC maps, also catalog maps that replace one, load as before.
 void PickerLoad(void *, int client, const char *map, int a, int b)
 {
-    if (map && !std::strcmp(map, ZoneName))
-    {
-        PickerCustomGameStarted = true;
-        PickerClearDlcSearchTimer("custom-start");
-    }
-    else if (PickerScannedPartyStart(map) == 2u)
+    if (PickerScannedPartyStart(map) == 2u)
         return; // refused before anything loads; the reason is on screen
     typedef void (*Load)(int, const char *, int, int);
     reinterpret_cast<Load>(0x822C4EF0u)(client, map, a, b);

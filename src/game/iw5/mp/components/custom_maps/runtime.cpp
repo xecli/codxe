@@ -114,7 +114,6 @@ bool StartupReadyPrinted = false;
 bool ProbeReadyBusyPrinted = false;
 volatile LONG ProbeClaim = 0, CommandCalls = 0, ActivationClaim = 0;
 const char CommandName[] = "iw5_native_file_probe";
-const char ZoneName[] = "mp_codex_room01";
 tu24::cmd_function_s CommandNode = {};
 const std::uint32_t Entries[2] = {0x821AC230u, 0x821AD040u};
 const unsigned char HeaderOriginal[16] = {0x7D, 0x88, 0x02, 0xA6, 0x48, 0x3A, 0xC0, 0x89,
@@ -332,9 +331,6 @@ struct ServerLoadContext
 ServerLoadContext ServerSecondContext = {2u};
 EngineCheck ServerReloadIdleEnvironment();
 MapCommandContext ServerContext = {0};
-const char ServerSetupText[] = "xrequiresignin\nexec default_systemlink.cfg\nexec dvar_defaults.cfg\nset onlinegame "
-                               "0\nset splitscreen 0\nset systemlink 1\nset systemlink_host 1\nset xblive_privatematch "
-                               "0\nset ui_gametype dm\nset ui_mapname mp_codex_room01\n";
 const char ServerStartToken[] = "StartServer";
 const char *ServerStartCursor = ServerStartToken;
 // Fixed supported pristine profile: controller0/native getter result1 only. No pointer
@@ -683,6 +679,8 @@ std::uint32_t ServerObservationFind(void *, const char *name)
 }
 // First unload retains its immutable result and resident hooks/storage.
 // Only the separate generation741 controller may consume that result later.
+// The usermap zone of the last custom start (empty until one starts): the unload observation is about this zone.
+char ServerStartedZone[32] = {};
 NormalUnloadPolicy ServerUnload;
 struct ServerUnloadContext
 {
@@ -793,8 +791,12 @@ EngineCheck ServerUnloadEntryAbsent(void *, unsigned type, const char *name, boo
     absent = false;
     bool selected = false;
     for (unsigned i = 0; i < 7u; ++i)
-        if (type == UnloadRoots[i].type && !std::strcmp(name, UnloadRoots[i].name))
+    {
+        char root[48];
+        if (type == UnloadRootTypes[i] && name && UnloadRootName(ServerStartedZone, i, root, sizeof(root)) &&
+            !std::strcmp(name, root))
             selected = true;
+    }
     if (ServerUnloadQuarantined || !selected || !ServerIdentity() || !ServerUnloadCodeReady())
         return EngineInvalid;
     // Validate the fixed, aligned reader/writer object before atomic access. The
@@ -837,7 +839,8 @@ UnloadObservation ServerReloadUnloaded(void *, bool idle)
                                       MapRead,
                                       ServerUnloadFrontend,
                                       ServerUnloadZoneLoaded,
-                                      ServerUnloadEntryAbsent};
+                                      ServerUnloadEntryAbsent,
+                                      ServerStartedZone};
     return ReadUnloadObservation(ops); // fresh local snapshot; no first-unload evidence mutation
 }
 EngineCheck ServerReloadIdleEnvironment()
@@ -972,8 +975,7 @@ void *PickerOverrideFind(void *, int type, const char *name)
         return 0;
     typedef void *(*Find)(unsigned, const char *, int);
     if (PickerPass != PickerPassNone)
-        return PickerPass == PickerPassReady
-                   ? reinterpret_cast<Find>(0x821EEBF0u)(static_cast<unsigned>(type), name, 0)
+        return PickerPass == PickerPassReady ? reinterpret_cast<Find>(0x821EEBF0u)(static_cast<unsigned>(type), name, 0)
                    : 0;
     if (!PickerLookupReady(false))
         return 0;
@@ -1480,7 +1482,8 @@ const ::iw5_custom_map_menu::MenuColourRule *PickerColourRule(std::uint32_t item
     for (unsigned probe = 0; probe < 8u; ++probe, slot = (slot + 1u) & (size - 1u))
     {
         if (PickerColourCache[slot].material == mat)
-            return PickerColourCache[slot].rule ? &::iw5_custom_map_menu::MenuColourRules[PickerColourCache[slot].rule - 1u]
+            return PickerColourCache[slot].rule
+                       ? &::iw5_custom_map_menu::MenuColourRules[PickerColourCache[slot].rule - 1u]
                                                 : 0;
         if (!PickerColourCache[slot].material)
             break;
@@ -1821,8 +1824,8 @@ void PickerReportAltMenu()
                 if (Word(context + 0xA38u + i * 4u, menu) && menu == open)
                     position = i;
             }
-            PickerAltLine("open state: priority %u flags %08X cursor %d stack position/depth %04X", priorityWord >> 24, flags, cursor,
-                          (position << 8) | depth);
+            PickerAltLine("open state: priority %u flags %08X cursor %d stack position/depth %04X", priorityWord >> 24,
+                          flags, cursor, (position << 8) | depth);
         }
     }
 }
@@ -1900,7 +1903,8 @@ void ServerFrameHook(int localClient)
         if (!connection && lastConnection && lastConnection != ~0u)
         {
             // A custom start that falls back to the menu before the game runs (connection states 9 and 10
-            // follow a successful load) tells the player, instead of returning silently (for example a TDM start on a dm map).
+            // follow a successful load) tells the player, instead of returning silently (for example a TDM start on a
+            // dm map).
             if (PickerCustomGameStarted && PickerStartMap[0] && PickerStartDeepest < 9u)
             {
                 char text[64];
@@ -1934,8 +1938,8 @@ void ServerFrameHook(int localClient)
 #endif
 #if defined(IW5_NATIVE_PICKER)
     // The look (side panel text, ticker, cloud tint, asterisk) from the first frontend frame of the title, not only
-    // after custom-map activation (otherwise grey clouds and the stock ticker show for about 10 s): each step checks the code
-    // and data it writes, and the asset lookups refuse while the DB is busy. Overrides and the map texts wait.
+    // after custom-map activation (otherwise grey clouds and the stock ticker show for about 10 s): each step checks
+    // the code and data it writes, and the asset lookups refuse while the DB is busy. Overrides and the map texts wait.
     // An images-folder or mod image noted at its registration is written on the first frame its texture is set
     // up (no database lookup), before the periodic pass below.
     if (localClient == 0 && XamGetCurrentTitleId() == 0x415608CBu)
@@ -2197,7 +2201,8 @@ void StartupWaitTrace(const AdmissionResult &result)
     StartupWaitLast = key;
     StartupWaitTick = now;
     ++StartupWaitLines;
-    DiagPrint("[codxe][Loader] activation-wait state=%u phase=%u reason=%s detail=%u frames=%u ms=%u frontend=%s top=%s "
+    DiagPrint(
+        "[codxe][Loader] activation-wait state=%u phase=%u reason=%s detail=%u frames=%u ms=%u frontend=%s top=%s "
              "depth=%u connection=%u db=%s field=%s address=%08X actual=%08X\n",
              static_cast<unsigned>(result.state), static_cast<unsigned>(StartupState.phase()),
              AdmissionReasonName(result.reason), result.detail, StartupState.frames(),
@@ -2684,8 +2689,8 @@ bool PickerBuildCatalog()
     {
         ScanSlot &slot = PickerScanSlots[i];
         native_picker::CatalogEntry &e = PickerCatalogEntries[i];
-        // A longname key that a loaded zone translates gives the row its translated text (Test Room's
-        // MPUI_CODEX_ROOM01 shows "Test Room"); the name made from the folder stays only for a key that is not loaded.
+        // A longname key that a loaded zone translates gives the row its translated text; the name made from the
+        // folder stays only for a key that is not loaded.
         if (slot.longnameKey[0])
         {
             struct LocalizeEntry
@@ -2752,7 +2757,7 @@ bool PickerCatalogReadyForInstall()
     return (PickerCatalogBuilt || PickerBuildCatalog()) && PickerCatalogCount;
 }
 // The game loads its map table on first use (sub_822EA680, from the map feeders), which can be after the
-// catalog is built, which would find stock maps such as mp_dome in no table. The stock flags are read again
+// catalog is built, which would find the stock maps in no table. The stock flags are read again
 // whenever the table's map count changes (checked every frontend frame, and before a scanned accept).
 void PickerRefreshStockFlags()
 {
@@ -2765,17 +2770,16 @@ void PickerRefreshStockFlags()
         ScanSlot &slot = PickerScanSlots[i];
         ScanSetStock(slot, PickerStockMapZone(0, slot.zone));
         PickerCatalogEntries[i].stockZone = slot.stockZone;
-        DiagPrint("[codxe][IW5][CustomMaps] catalog-stock index=%u zone=%s table-maps=%u stock=%u dm=%u\n", i, slot.zone,
-                 count, slot.stockZone ? 1u : 0u, slot.dm ? 1u : 0u);
+        DiagPrint("[codxe][IW5][CustomMaps] catalog-stock index=%u zone=%s table-maps=%u stock=%u dm=%u\n", i,
+                  slot.zone, count, slot.stockZone ? 1u : 0u, slot.dm ? 1u : 0u);
     }
 }
 unsigned PickerCatalogEntryCount()
 {
     return PickerCatalogCount;
 }
-// A scanned map: the selection writes ui_gametype dm and ui_mapname <zone> and updates the party, exactly as
-// the Test Room selection does with its fixed script; the game's party start then starts it with its files
-// from the usermaps folder (the stock start hook only takes over for Test Room).
+// A scanned map: the selection writes ui_gametype dm and ui_mapname <zone> and updates the party; the
+// game's party start then starts it with its files from the usermaps folder.
 unsigned PickerScanAcceptLines = 0u;
 bool PickerScannedAcceptReady(const native_picker::CatalogScope &scope, unsigned index)
 {
@@ -2822,8 +2826,8 @@ void PickerNotify(const char *text)
 // lists the lobby's mode, else refused before anything loads, with a message. 0 = not such a map.
 // The gametype the party start really uses. The party start (0x821966D8, 0x82198110) sets g_gametype from
 // 0x8218EBE0: the match rules' gametype when the lobby uses match rules (the TU24 private match: the GAME TYPE menu
-// runs setMatchRulesData(gametype, ...)), else ui_gametype. ui_gametype is not used: the catalog accept may have set it to
-// dm, so a lobby switched to TEAM DEATHMATCH would start a dm-only map in war and fall back to the menu.
+// runs setMatchRulesData(gametype, ...)), else ui_gametype. ui_gametype is not used: the catalog accept may have set it
+// to dm, so a lobby switched to TEAM DEATHMATCH would start a dm-only map in war and fall back to the menu.
 const unsigned char PickerPartyGametypeWindow[64] = {
     0x7d, 0x88, 0x02, 0xa6, 0x91, 0x81, 0xff, 0xf8, 0x94, 0x21, 0xff, 0xa0, 0x48, 0x30, 0x78, 0x2d,
     0x81, 0x63, 0x00, 0x04, 0x2f, 0x0b, 0x00, 0x00, 0x41, 0x9a, 0x00, 0x1c, 0x80, 0x63, 0x00, 0x08,
@@ -2866,6 +2870,7 @@ unsigned PickerScannedPartyStart(const char *map)
         PickerCustomGameStarted = true;
         PickerClearDlcSearchTimer("party-start");
         strncpy_s(PickerStartMap, sizeof(PickerStartMap), map, _TRUNCATE);
+        strncpy_s(ServerStartedZone, sizeof(ServerStartedZone), map, _TRUNCATE);
         strncpy_s(PickerStartMode, sizeof(PickerStartMode), known ? mode.text : "?", _TRUNCATE);
         PickerStartDeepest = 0u;
     } // a refusal loads nothing
@@ -3296,7 +3301,8 @@ const char *StandaloneCategoryMapInfo(const char *column, const char *map)
         if (first)
         {
             first = false;
-            DiagPrint("[codxe][IW5][CustomMaps] trace=category-map-info first column=%s map=%s result=%s installed=%u\n",
+            DiagPrint(
+                "[codxe][IW5][CustomMaps] trace=category-map-info first column=%s map=%s result=%s installed=%u\n",
                      column ? column : "(null)", map ? map : "(null)", v ? v : "(null)", PickerInstalled ? 1u : 0u);
         }
     }

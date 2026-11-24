@@ -27,8 +27,7 @@ struct UiNativeOps
 inline bool UiFixedName(unsigned type, const char *name)
 {
     return name && ((type == 23u && !std::strcmp(name, "ui_mp/code.txt")) ||
-                    (type == 5u && !std::strcmp(name, "$levelbriefing")) || (type == 7u && !std::strcmp(name, "2d")) ||
-                    (type == 8u && !std::strcmp(name, "loadscreen_mp_codex_room01")));
+                    (type == 5u && !std::strcmp(name, "$levelbriefing")) || (type == 7u && !std::strcmp(name, "2d")));
 }
 class UiNativeAdapter
 {

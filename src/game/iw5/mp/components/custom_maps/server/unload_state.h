@@ -2,16 +2,21 @@
 #include "server_sample.h"
 namespace iw5_normal_file
 {
-struct UnloadRoot
+// The root assets every map zone owns, by asset type: six world assets named maps/mp/<zone>.d3dbsp and the map
+// script maps/mp/<zone>. The names are made from the zone the observation is asked about.
+static const unsigned UnloadRootTypes[7] = {12u, 13u, 14u, 15u, 18u, 19u, 37u};
+inline bool UnloadRootName(const char *zone, unsigned ordinal, char *out, std::size_t bytes)
 {
-    unsigned type;
-    const char *name;
-};
-static const UnloadRoot UnloadRoots[] = {
-    {12u, "maps/mp/mp_codex_room01.d3dbsp"}, {13u, "maps/mp/mp_codex_room01.d3dbsp"},
-    {14u, "maps/mp/mp_codex_room01.d3dbsp"}, {15u, "maps/mp/mp_codex_room01.d3dbsp"},
-    {18u, "maps/mp/mp_codex_room01.d3dbsp"}, {19u, "maps/mp/mp_codex_room01.d3dbsp"},
-    {37u, "maps/mp/mp_codex_room01"}};
+    static const char prefix[] = "maps/mp/", world[] = ".d3dbsp";
+    const std::size_t n = zone ? std::strlen(zone) : 0u, tail = ordinal < 6u ? sizeof(world) - 1u : 0u;
+    if (!n || ordinal >= 7u || sizeof(prefix) - 1u + n + tail + 1u > bytes)
+        return false;
+    std::memcpy(out, prefix, sizeof(prefix) - 1u);
+    std::memcpy(out + sizeof(prefix) - 1u, zone, n);
+    std::memcpy(out + sizeof(prefix) - 1u + n, world, tail);
+    out[sizeof(prefix) - 1u + n + tail] = 0;
+    return true;
+}
 struct UnloadObservationOps
 {
     void *user;
@@ -21,6 +26,7 @@ struct UnloadObservationOps
     std::uint32_t (*frontend)(void *);
     bool (*zoneLoaded)(void *, const char *);
     EngineCheck (*entryAbsent)(void *, unsigned, const char *, bool &);
+    const char *zone; // the usermap zone last started; empty when none was
 };
 struct UnloadObservation
 {
@@ -160,7 +166,8 @@ inline UnloadObservation ReadUnloadObservation(const UnloadObservationOps &o, Un
     r.state = UnloadMetadata(o);
     if (r.state != EngineReady)
         return r;
-    const bool loaded = o.zoneLoaded(o.user, "mp_codex_room01");
+    const bool started = o.zone && o.zone[0];
+    const bool loaded = started && o.zoneLoaded(o.user, o.zone);
     if (details)
     {
         details->zoneLoaded = loaded ? 1u : 0u;
@@ -174,7 +181,7 @@ inline UnloadObservation ReadUnloadObservation(const UnloadObservationOps &o, Un
         r.state = EngineBusy;
         return r;
     }
-    for (unsigned i = 0; i < 7u; ++i)
+    for (unsigned i = 0; started && i < 7u; ++i)
     {
         if (details)
         {
@@ -188,7 +195,10 @@ inline UnloadObservation ReadUnloadObservation(const UnloadObservationOps &o, Un
         if (r.state != EngineReady)
             return r;
         bool absent = false;
-        const EngineCheck entry = o.entryAbsent(o.user, UnloadRoots[i].type, UnloadRoots[i].name, absent);
+        char rootName[48];
+        const EngineCheck entry = UnloadRootName(o.zone, i, rootName, sizeof(rootName))
+                                      ? o.entryAbsent(o.user, UnloadRootTypes[i], rootName, absent)
+                                      : EngineInvalid;
         if (details)
         {
             details->valid |= 16u;

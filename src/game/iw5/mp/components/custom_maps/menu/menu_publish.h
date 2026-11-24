@@ -1,4 +1,5 @@
 #pragma once
+#include "category_page/stock_assets.h"
 #include "menu_read.h"
 #include <cstddef>
 #include <cstdint>
@@ -260,7 +261,7 @@ class NativeUiPublisher
             return UiRefused;
         UiProviders p = {};
         p.bold = s.boldFont;
-        UiReadState r = Lookup(5, "preview_mp_dome", p.material);
+        UiReadState r = Lookup(5, category_page::kStockPreviewName, p.material);
         if (r != UiReady)
             return r;
         r = Read(p.material, p.materialWire, 88);
@@ -286,7 +287,7 @@ class NativeUiPublisher
             return r;
         if (!Range(Be(p.techniqueWire + 28), 4))
             return UiRefused;
-        r = Lookup(8, "preview_mp_dome", p.image);
+        r = Lookup(8, category_page::kStockPreviewName, p.image);
         if (r != UiReady)
             return r;
         if (Be(p.textureWire + 8) != p.image)
@@ -334,10 +335,10 @@ class NativeUiPublisher
             return r;
         if (std::memcmp(again, p.imageDescriptor, 20))
             return UiPending;
-        r = Name(p.material, 0, "preview_mp_dome");
+        r = Name(p.material, 0, category_page::kStockPreviewName);
         if (r != UiReady)
             return r;
-        r = Name(p.image, 108, "preview_mp_dome");
+        r = Name(p.image, 108, category_page::kStockPreviewName);
         if (r != UiReady)
             return r;
         r = Name(p.white, 0, "white");

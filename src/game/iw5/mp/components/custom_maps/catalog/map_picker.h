@@ -109,7 +109,6 @@ struct Ops
     bool (*open)(void *, const char *);
     bool (*closeToStock)(void *, const char *);
     bool (*fixedPairMatches)(void *, const ManifestEntry &, const ManifestEntry &);
-    bool (*setSelectionAndUpdateParty)(void *, const char *, const char *);
 };
 inline bool Bounded(const char *p, std::size_t max)
 {
@@ -262,7 +261,7 @@ class Picker
         if (binding != BindingReady || !font.nativeMappingQualified || !Bounded(font.assetName, 127) ||
             font.fontEnum != 4u || std::strcmp(font.assetName, "fonts/boldFont"))
             return MissingBoldFontBinding;
-        if (!o_.publish || !o_.open || !o_.closeToStock || !o_.fixedPairMatches || !o_.setSelectionAndUpdateParty)
+        if (!o_.publish || !o_.open || !o_.closeToStock || !o_.fixedPairMatches)
             return MissingNativeMenuBinding;
         const TopButton button = {"iw5_custom_maps_button",
                                   "Custom Maps",
@@ -302,34 +301,11 @@ class Picker
             return check;
         return o_.open(o_.user, "iw5_custom_maps") && o_.qualified(o_.user) ? Ready : NativeBusy;
     }
-    Result Select(Session session, std::size_t index, const char *gametype)
-    {
-        selected_ = false;
-        if (!installed_)
-            return MissingNativeMenuBinding;
-        if (index != 0u)
-            return InvalidCatalog;
-        const Result check = Check(session);
-        if (check != Ready)
-            return check;
-        if (!Supports(e_, gametype))
-            return UnsupportedGametype;
-        if (!o_.fixedPairMatches(o_.user, *e_.prelude, *e_.main) || !o_.qualified(o_.user))
-            return NativeBusy;
-        // Selection updates lobby state only. No StartServer, map, exec map, store,
-        // manual preload, marker setter, or automatic verifier is called here.
-        if (!o_.setSelectionAndUpdateParty(o_.user, e_.main->name, gametype) || !o_.qualified(o_.user))
-            return NativeBusy;
-        std::memcpy(selectedGametype_, gametype, std::strlen(gametype) + 1u);
-        selectedSession_ = session;
-        selected_ = true;
-        return Ready;
-    }
     Result BeforeStart(Session session, const char *selectedZone, const char *currentGametype)
     {
         // 1476/1484: the accepted selection is intent keyed to the ZONE. Everything else the stock UI owns can
         // move under it, and refusing on those differences made Start silently do nothing until the map was
-        // re-selected. Measured on 1474 while Start was dead: native map text still mp_codex_room01, recorded
+        // re-selected. Measured on 1474 while Start was dead: native map text still the custom zone, recorded
         // gametype dm, current ui_gametype war, StartDiag lastResult 5 (rejected). The session identity also
         // reclassifies (Split Screen 2 to 3 after a match). So refresh the recorded session before Check() can
         // treat it as a mode change, accept the gametype the stock UI currently shows as long as the entry

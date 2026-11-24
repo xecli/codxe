@@ -1,4 +1,5 @@
 #pragma once
+#include "stock_assets.h"
 #include <cstdint>
 namespace iw5_custom_map_menu
 {
@@ -1247,7 +1248,7 @@ static const External kExternals[kExternalCount] = {
     {0, 0x00040000u, 0x00000000u, "navbar_tick"},
     {1, 0x08000000u, 0x00000030u, ",navbar_selection_bar_shadow"},
     {1, 0x10000000u, 0x00000000u, ",navbar_selection_bar"},
-    {0, 0x00000000u, 0x00000008u, "preview_mp_dome"},
+    {0, 0x00000000u, 0x00000008u, kStockPreviewName},
 };
 static const Relocation kRelocations[kRelocationCount] = {
     {0, 1, 0},       {4, 3, 0},       {184, 2, 0},     {892, 5, 0},     {896, 6, 0},     {900, 7, 0},

@@ -1,15 +1,13 @@
 // Included in selected profile's private namespace AFTER native category glue.
 // Policy/ABI/immutable-word headers must be included outside all namespaces.
 bool PickerCatalogScope(unsigned, std::uint32_t, native_picker::CatalogScope &);
-bool PickerCatalogAcceptReady(const native_picker::CatalogScope &, const native_picker::CatalogEntry &, unsigned);
-bool PickerCatalogAccept(const native_picker::CatalogScope &, const native_picker::CatalogEntry &, unsigned);
 #if defined(_XBOX)
 #include "catalog_bindings.inc.h"
 #else
 // HOST composition supplies an actual binding-result test double only.
 bool PickerCatalogOriginalBinding();
 #endif
-// Entry 0: the compiled Test Room (custom start, pinned pair). Entries 1..: the usermaps folder scan, built once
+// Every entry comes from the usermaps folder scan, built once
 // per launch on the frame thread before the page is published (PickerBuildCatalog); the page's catalog
 // count is the number of entries. folder_scan.h has the rules.
 const char PickerCatalogEmpty[] = "";
@@ -49,7 +47,7 @@ const char *PickerCatalogInfoOriginal(void *, const char *column, const char *ma
 }
 bool PickerScannedAcceptReady(const native_picker::CatalogScope &, unsigned);
 bool PickerScannedAccept(const native_picker::CatalogScope &, unsigned);
-// Every catalog index is a scanned map (Test Room included): readiness and accept both go through the scanned accept.
+// Every catalog index is a scanned map: readiness and accept both go through the scanned accept.
 bool PickerCatalogReady(void *, const native_picker::CatalogScope &s, const native_picker::CatalogEntry &e,
                         unsigned index)
 {
@@ -115,7 +113,7 @@ void PickerCatalogSelectionBody(unsigned client, float feeder, int row)
                     name[i] = (selected.text[i] >= 0x20 && selected.text[i] < 0x7F) ? selected.text[i] : '?';
             }
             DiagPrint("[codxe][IW5][CustomMaps] map-select feeder=%u row=%d selected=%s custom-row=%u\n",
-                     bits == 0x3F800000u ? 1u : 48u, row, ok ? name : "-", PickerCustomRowActive() ? 1u : 0u);
+                      bits == 0x3F800000u ? 1u : 48u, row, ok ? name : "-", PickerCustomRowActive() ? 1u : 0u);
         }
         return;
     }
@@ -154,7 +152,7 @@ void PickerCatalogAcceptCommand()
     for (unsigned i = 0; i < 8u; ++i)
         LoaderScopeDiag[i] = 0u;
     const native_picker::CatalogAction action = PickerCatalog->Accept();
-    // action: 0 refused, 1 busy, 3 accepted. scope: the first refusing check of PickerCatalogAcceptReady (bits).
+    // action: 0 refused, 1 busy, 3 accepted. scope: the first refusing check of the accept (bits).
     if (PickerAcceptLines < 64u)
     {
         ++PickerAcceptLines;
@@ -163,36 +161,9 @@ void PickerCatalogAcceptCommand()
             if (LoaderScopeDiag[i])
                 scope |= 1u << i;
         DiagPrint("[codxe][IW5][CustomMaps] accept n=%u action=%u index=%u scope=%02X select=%u gate=%02X\n",
-                 LoaderAcceptDiag[0], static_cast<unsigned>(action), PickerCatalog->selectedIndex(), scope,
-                 LoaderAcceptDiag[2], LoaderSelectGate & 0xFFu);
+                  LoaderAcceptDiag[0], static_cast<unsigned>(action), PickerCatalog->selectedIndex(), scope,
+                  LoaderAcceptDiag[2], LoaderSelectGate & 0xFFu);
     }
-}
-// 1678: service a deferred select. PickerCatalogAccept arms PickerPendingSelect when a press
-// raced the menu repaint (NativeBusy). Here, on later frames, we re-attempt with the servicing flag set
-// so a fresh NativeBusy does not extend the budget. The child catalog page stays open until Select
-// succeeds and closes it, or the 3s budget expires.
-unsigned PickerPendingServiceTick = 0u;
-void PickerServicePendingSelect()
-{
-    if (!PickerPendingSelect)
-        return;
-    const unsigned now = static_cast<unsigned>(GetTickCount());
-    if (static_cast<int>(now - PickerPendingDeadline) >= 0)
-    {
-        PickerPendingSelect = 0u;
-        return;
-    }
-    if (PickerPendingServiceTick && static_cast<unsigned>(now - PickerPendingServiceTick) < 40u)
-        return; // ~25 attempts/sec, not every 60fps frame
-    PickerPendingServiceTick = now;
-    if (!PickerObject || !InitializeCatalog())
-        return;
-    native_picker::CatalogScope scope = {};
-    if (!PickerCatalogScope(0u, 0u, scope))
-        return; // child catalog page not currently open; keep waiting within the budget
-    PickerServicing = true;
-    PickerCatalogAccept(scope, PickerCatalogEntries[0], 0u);
-    PickerServicing = false;
 }
 // Set when the open CUSTOM MAPS page answered the hover column (an empty answer then stays empty).
 bool PickerCatalogAnswered = false;
@@ -220,7 +191,7 @@ const char *PickerCatalogPresentationInfo(const char *column, const char *map)
         // 1677: ONLY the CUSTOM MAPS category row (map == the "iw5_custom_maps" sentinel) gets the resident
         // category banner material (mw3.png). This hook sees every map's mapimage; 1676 returned the custom
         // material for all of them because it was not gated on the sentinel name. Every stock map and the
-        // child Test Room preview (scope-open branch above) are left untouched.
+        // child page preview (scope-open branch above) are left untouched.
         if (column && map && !std::strcmp(column, "mapimage") && !std::strcmp(map, "iw5_custom_maps"))
         {
             ++LoaderMapInfoDiag[1];

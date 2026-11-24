@@ -4,8 +4,8 @@
 #include <cstring>
 namespace iw5_normal_file
 {
-// CUSTOM MAPS child list from the usermaps folder scan (stage 2b). Entry 0 is always the compiled Test Room;
-// the scanned maps follow in folder-name order. Everything an entry shows belongs to that map:
+// CUSTOM MAPS child list from the usermaps folder scan (stage 2b). The scanned maps are listed
+// in folder-name order. Everything an entry shows belongs to that map:
 //  - the zone is the folder name;
 //  - the hover texts are the localize keys its map.arena declares (longname, description), else empty (the
 //    hover pane takes keys only);
@@ -15,7 +15,7 @@ namespace iw5_normal_file
 enum
 {
     ScanCatalogCap = 16u
-}; // entries in all, Test Room included; further maps are refused (counted)
+}; // entries in all; further maps are refused (counted)
 enum ScanPreview
 {
     ScanPreviewNone = 0,
@@ -137,7 +137,7 @@ inline bool ScanPlainText(const char *in, char *out, std::size_t cap)
     return n != 0;
 }
 // The display name of a map without a longname: the zone without "mp_", underscores as spaces, each word with
-// a capital first letter (mp_cx_testmap01 -> "Cx Testmap01", mp_codex_room01 -> "Codex Room01").
+// a capital first letter (mp_cx_testmap01 -> "Cx Testmap01").
 inline void ScanZoneTitle(const char *zone, char *out, std::size_t cap)
 {
     std::size_t n = 0;
@@ -269,7 +269,7 @@ inline void ScanFilterModes(ScanSlot &s, const char *supported)
     s.arenaDm = s.arena && ScanGametypeListed(s.gametypes, "dm");
     ScanSetStock(s, s.stockZone);
 }
-// Fills out[0..cap-1] with scanned slots (Test Room is not among them). Returns the slots written; refused
+// Fills out[0..cap-1] with scanned slots. Returns the slots written; refused
 // counts maps left out because the catalog is full, plus folders whose name is not a zone name or repeats.
 // noPreview is the neutral fill drawn when a map has no loaded preview (may be empty).
 inline unsigned BuildScanCatalog(const ScanInput *in, unsigned n, const char *testZone, const char *noPreview,
@@ -326,7 +326,7 @@ inline unsigned BuildScanCatalog(const ScanInput *in, unsigned n, const char *te
     }
     return used;
 }
-// Where an accepted catalog row goes: catalog index i is scanned map i (Test Room is an ordinary usermap too).
+// Where an accepted catalog row goes: catalog index i is scanned map i.
 // A scanned map in the game's map table starts through the game's own party start; a scanned map outside the
 // table starts through the custom start path (the party start hook calls the start routine, which loads the
 // map by name). Either way its files come from its usermaps folder through the redirect and the run-time
