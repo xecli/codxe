@@ -94,6 +94,7 @@
 
       <ClCompile Include="src\common\brush_collision_tracker.cpp" />
       <ClCompile Include="src\common\config.cpp" />
+      <ClCompile Include="src\common\sha256.cpp" />
       <ClCompile Include="src\common\usermaps.cpp" />
       <ClCompile Include="src\common\endian.cpp" />
       <ClCompile Include="src\common\gsc_loader.cpp" />
@@ -267,6 +268,7 @@
       <ClInclude Include="src\common\brush_collision_tracker.h" />
       <ClInclude Include="src\common\config.h" />
       <ClInclude Include="src\common\arena.h" />
+      <ClInclude Include="src\common\sha256.h" />
       <ClInclude Include="src\common\usermaps.h" />
       <ClInclude Include="src\common\endian.h" />
       <ClInclude Include="src\common\gsc_loader.h" />

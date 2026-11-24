@@ -97,19 +97,26 @@ inline std::string Lower(std::string value)
     return value;
 }
 
+// One map's block of an .arena file: the fields the custom-map menus read.
+struct Entry
+{
+    std::string map, longname, description, mapimage, gametype;
+};
+
 // Metadata never changes the folder/fastfile used to launch a map.
-inline bool Parse(const std::string &text, const std::string &folder, std::string &name, std::string &description)
+inline bool ParseEntry(const std::string &text, const std::string &folder, Entry &entry)
 {
     if (text.size() > 65536 || text.find('\0') != std::string::npos)
         return false;
     Tokens tokens(text);
-    std::string token, selectedName, selectedDescription;
+    std::string token;
+    Entry selected;
     bool found = false;
     while (tokens.Next(token))
     {
         if (token != "{" || tokens.quoted)
             return false;
-        std::string map, longname, detail;
+        Entry block;
         bool closed = false;
         while (tokens.Next(token))
         {
@@ -124,25 +131,37 @@ inline bool Parse(const std::string &text, const std::string &folder, std::strin
             if (!tokens.Next(token) || (!tokens.quoted && (token == "{" || token == "}")))
                 return false;
             if (key == "map")
-                map = token;
+                block.map = token;
             else if (key == "longname")
-                longname = token;
+                block.longname = token;
             else if (key == "description")
-                detail = token;
+                block.description = token;
+            else if (key == "mapimage")
+                block.mapimage = token;
+            else if (key == "gametype")
+                block.gametype = token;
         }
         if (!closed)
             return false;
-        if (!found && Lower(map) == Lower(folder))
+        if (!found && Lower(block.map) == Lower(folder))
         {
             found = true;
-            selectedName = longname;
-            selectedDescription = detail;
+            selected = block;
         }
     }
     if (!tokens.valid || !found)
         return false;
-    name = selectedName;
-    description = selectedDescription;
+    entry = selected;
+    return true;
+}
+
+inline bool Parse(const std::string &text, const std::string &folder, std::string &name, std::string &description)
+{
+    Entry entry;
+    if (!ParseEntry(text, folder, entry))
+        return false;
+    name = entry.longname;
+    description = entry.description;
     return true;
 }
 } // namespace arena
