@@ -1,7 +1,7 @@
 #include "pch.h"
 #include "events.h"
 
-#include "main.h"
+#include "../main.h"
 #include "pm.h"
 
 namespace iw5

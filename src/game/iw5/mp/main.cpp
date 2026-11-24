@@ -1,12 +1,12 @@
 #include "pch.h"
 #include "common/endian.h"
-#include "branding.h"
+#include "components/branding.h"
 #include "main.h"
-#include "patches.h"
-#include "pm.h"
-#include "gsc.h"
-#include "bots.h"
-#include "events.h"
+#include "components/patches.h"
+#include "components/pm.h"
+#include "components/gsc.h"
+#include "components/bots.h"
+#include "components/events.h"
 
 namespace iw5
 {
