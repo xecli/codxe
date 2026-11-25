@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "common/log.h"
 #include "usermaps.h"
 #include "overrides.h"
 
@@ -127,7 +128,7 @@ bool RefreshManifestFile(const char *zone, char (&path)[PATH_CAPACITY])
     {
         if (g_manifest_count >= MAX_MANIFEST_FILES)
         {
-            DbgPrint("[codxe][IW5][Usermaps] manifest full (%u files); %s not redirected\n",
+            codxe_log::Print("[codxe][IW5][Usermaps] manifest full (%u files); %s not redirected\n",
                      static_cast<unsigned>(MAX_MANIFEST_FILES), zone);
             return false;
         }
@@ -171,7 +172,7 @@ void RememberOpenFastfile(HANDLE handle, const char *zone)
     if (slot == MAX_OPEN_FASTFILES)
     {
         slot = g_next_open_fastfile;
-        DbgPrint("[codxe][IW5][Usermaps] %u fastfile opens wait for their read; %s pushed out\n",
+        codxe_log::Print("[codxe][IW5][Usermaps] %u fastfile opens wait for their read; %s pushed out\n",
                  static_cast<unsigned>(MAX_OPEN_FASTFILES), g_open_fastfiles[slot].zone);
     }
     g_open_fastfiles[slot].handle = handle;
@@ -312,7 +313,7 @@ bool AdmitUsermapFastfile(const DBFile *file)
     if ((low == INVALID_FILE_SIZE && GetLastError() != NO_ERROR) ||
         ((static_cast<ULONGLONG>(high) << 32) | low) != size)
     {
-        DbgPrint("[codxe][IW5][Usermaps] %s changed after it was opened; not admitted\n", path);
+        codxe_log::Print("[codxe][IW5][Usermaps] %s changed after it was opened; not admitted\n", path);
         PostNotice(zone, "file changed while loading");
         return false;
     }
@@ -321,7 +322,7 @@ bool AdmitUsermapFastfile(const DBFile *file)
     {
         if (!HashFile(path, size, digest))
         {
-            DbgPrint("[codxe][IW5][Usermaps] could not hash %s; not admitted\n", path);
+            codxe_log::Print("[codxe][IW5][Usermaps] could not hash %s; not admitted\n", path);
             PostNotice(zone, "file could not be read");
             return false;
         }
@@ -336,7 +337,7 @@ bool AdmitUsermapFastfile(const DBFile *file)
 
     char hex[2 * sha256::DIGEST_SIZE + 1];
     usermaps_paths::Hex(digest, sha256::DIGEST_SIZE, hex);
-    DbgPrint("[codxe][IW5][Usermaps] admitted %s size=%I64u sha256=%s\n", path, size, hex);
+    codxe_log::Print("[codxe][IW5][Usermaps] admitted %s size=%I64u sha256=%s\n", path, size, hex);
     RecordLoadingZone(file, zone);
     return true;
 }
@@ -358,10 +359,10 @@ HANDLE CreateFileA_Hook(const char *filename, DWORD desiredAccess, DWORD shareMo
             if (handle != INVALID_HANDLE_VALUE)
             {
                 RememberOpenFastfile(handle, zone);
-                DbgPrint("[codxe][IW5][Usermaps] redirecting %s to %s\n", filename, path);
+                codxe_log::Print("[codxe][IW5][Usermaps] redirecting %s to %s\n", filename, path);
                 return handle;
             }
-            DbgPrint("[codxe][IW5][Usermaps] could not open %s\n", path);
+            codxe_log::Print("[codxe][IW5][Usermaps] could not open %s\n", path);
         }
     }
 
@@ -386,7 +387,7 @@ bool BeginUsermapFastfileRead(int isSigned)
     *g_fastfile_decoder_mode = 1;
     if (DB_InitFastfileDecoder(g_load_stream, 0, file->name) == 0)
         return true;
-    DbgPrint("[codxe][IW5][Usermaps] decoder setup failed for %s\n", file->name);
+    codxe_log::Print("[codxe][IW5][Usermaps] decoder setup failed for %s\n", file->name);
     return false;
 }
 
@@ -423,7 +424,7 @@ XAssetEntry *DB_LinkXAssetEntry_Hook(XAssetType type, XAssetHeader *header)
         script.header = *header;
         const char *scriptName = DB_GetXAssetName(&script);
         if (scriptName && scriptName[0] != ',' && OverridesServeScript(scriptName, header->data))
-            DbgPrint("[codxe][IW5][Usermaps] script %s served from the mod\n", scriptName);
+            codxe_log::Print("[codxe][IW5][Usermaps] script %s served from the mod\n", scriptName);
         return original(type, header);
     }
     if (type == ASSET_TYPE_IMAGE && header && header->data)
@@ -465,7 +466,7 @@ XAssetEntry *DB_LinkXAssetEntry_Hook(XAssetType type, XAssetHeader *header)
         XAssetEntry *const existing = DB_FindXAssetEntry(type, name);
         if (existing && existing->asset.header.data && existing->asset.header.data != header->data)
         {
-            DbgPrint("[codxe][IW5][Usermaps] kept the game's %s %s: zone %s may not replace it\n", AssetTypeLabel(type),
+            codxe_log::Print("[codxe][IW5][Usermaps] kept the game's %s %s: zone %s may not replace it\n", AssetTypeLabel(type),
                      name, zone);
             char reason[80];
             _snprintf_s(reason, sizeof(reason), _TRUNCATE, "replaces %s, kept the game's", name);
@@ -588,7 +589,7 @@ unsigned ScanFolderNow(UsermapScanItem *out, unsigned capacity, unsigned &total)
         // start, so it is not listed and the player is told.
         if (name.size() >= sizeof(UsermapScanItem().zone))
         {
-            DbgPrint("[codxe][IW5][Usermaps] map folder %s not listed: name longer than %u characters\n", name.c_str(),
+            codxe_log::Print("[codxe][IW5][Usermaps] map folder %s not listed: name longer than %u characters\n", name.c_str(),
                      static_cast<unsigned>(sizeof(UsermapScanItem().zone) - 1));
             char shortName[24];
             CopyText(shortName, sizeof(shortName), name.c_str());
@@ -725,7 +726,7 @@ Usermaps::Usermaps()
         WIN32_FILE_ATTRIBUTE_DATA attributes;
         g_codxeUiPresent = GetFileAttributesExA(CODXE_UI_PATH, GetFileExInfoStandard, &attributes) &&
                            !(attributes.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
-        DbgPrint("[codxe][IW5][Usermaps] menu zone %s: %s\n", CODXE_UI_PATH,
+        codxe_log::Print("[codxe][IW5][Usermaps] menu zone %s: %s\n", CODXE_UI_PATH,
                  g_codxeUiPresent ? "present (loaded with the preview zones)" : "absent (not requested)");
     }
 
@@ -733,7 +734,7 @@ Usermaps::Usermaps()
     // was written against.
     if (!HoldsExpectedPrologue())
     {
-        DbgPrint("[codxe][IW5][Usermaps] unexpected code at %p; usermaps are disabled\n", DB_BeginFastfileRead);
+        codxe_log::Print("[codxe][IW5][Usermaps] unexpected code at %p; usermaps are disabled\n", DB_BeginFastfileRead);
         return;
     }
 
@@ -747,10 +748,10 @@ Usermaps::Usermaps()
     {
         DB_LinkXAssetEntry_Detour = Detour(DB_LinkXAssetEntry, DB_LinkXAssetEntry_Hook);
         DB_LinkXAssetEntry_Detour.Install();
-        DbgPrint("[codxe][IW5][Usermaps] asset registration hooked (global assets kept, per-map images)\n");
+        codxe_log::Print("[codxe][IW5][Usermaps] asset registration hooked (global assets kept, per-map images)\n");
     }
     else
-        DbgPrint("[codxe][IW5][Usermaps] unexpected asset registration code; global assets are not kept\n");
+        codxe_log::Print("[codxe][IW5][Usermaps] unexpected asset registration code; global assets are not kept\n");
 
 #if !defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
     DB_BeginFastfileRead_Detour = Detour(DB_BeginFastfileRead, DB_BeginFastfileRead_Hook);

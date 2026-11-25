@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Xbox 360">
@@ -98,6 +98,7 @@
 
       <ClCompile Include="src\common\brush_collision_tracker.cpp" />
       <ClCompile Include="src\common\config.cpp" />
+      <ClCompile Include="src\common\log.cpp" />
       <ClCompile Include="src\common\sha256.cpp" />
       <ClCompile Include="src\common\usermaps.cpp" />
       <ClCompile Include="src\common\endian.cpp" />
@@ -368,6 +369,7 @@
       <ClInclude Include="src\common\brush_collision_tracker.h" />
       <ClInclude Include="src\common\config.h" />
       <ClInclude Include="src\common\arena.h" />
+      <ClInclude Include="src\common\log.h" />
       <ClInclude Include="src\common\sha256.h" />
       <ClInclude Include="src\common\usermaps.h" />
       <ClInclude Include="src\common\endian.h" />

@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "custom_maps.h"
 #include "devtools.h"
+#include "common/log.h"
 
 #include <cstdarg>
 
@@ -18,17 +19,24 @@ extern "C" volatile LONG LoaderInside = 0;
 // Bounded writer for every menu line (custom_maps/resident_state.h maps DbgPrint to it in the menu code).
 extern "C" volatile LONG CustomMapsLogLines = 0;
 const LONG CUSTOM_MAPS_LOG_LIMIT = 1500;
-extern "C" void CustomMapsLog(const char *format, ...)
+// One menu line to the debug link and the log file (level 'I', or 'D' for diagnostics), within the line limit.
+static void CustomMapsEmit(char level, const char *text)
 {
     const LONG line = InterlockedIncrement(&CustomMapsLogLines);
     if (line > CUSTOM_MAPS_LOG_LIMIT)
     {
         if (line == CUSTOM_MAPS_LOG_LIMIT + 1)
-            DbgPrint("[codxe][IW5][CustomMaps] log limit of %d lines reached; further menu lines are not printed "
-                     "until the next launch\n",
-                     static_cast<int>(CUSTOM_MAPS_LOG_LIMIT));
+            codxe_log::Print("[codxe][IW5][CustomMaps] log limit of %d lines reached; further menu lines are not printed "
+                             "until the next launch\n",
+                             static_cast<int>(CUSTOM_MAPS_LOG_LIMIT));
         return;
     }
+    DbgPrint("%s", text);
+    codxe_log::Line(level, text);
+}
+
+extern "C" void CustomMapsLog(const char *format, ...)
+{
     char text[384];
     va_list args;
     va_start(args, format);
@@ -36,7 +44,7 @@ extern "C" void CustomMapsLog(const char *format, ...)
     va_end(args);
     if (written < 0)
         text[sizeof(text) - 2] = '\n';
-    DbgPrint("%s", text);
+    CustomMapsEmit('I', text);
 }
 
 // Diagnostic lines (raw words, step traces): written only when codxe:\diagnostics.txt was present at plugin start.
@@ -51,7 +59,7 @@ extern "C" void DiagPrint(const char *format, ...)
     va_end(args);
     if (written < 0)
         text[sizeof(text) - 2] = '\n';
-    CustomMapsLog("%s", text);
+    CustomMapsEmit('D', text);
 }
 
 // Entry points the engine stubs branch to. Their bodies live in custom_maps/ (the same translation

@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "common/endian.h"
+#include "common/log.h"
 #include "components/branding.h"
 #include "components/devtools.h"
 #include "main.h"
@@ -72,7 +73,7 @@ void *AllocateGSCData(unsigned int size, unsigned int alignment)
     const unsigned int offset = (g_gsc_arena_used + alignment - 1) & ~(alignment - 1);
     if (offset < g_gsc_arena_used || offset > GSC_ARENA_SIZE || size > GSC_ARENA_SIZE - offset)
     {
-        DbgPrint("[codxe][IW5][GSCLoader] arena exhausted: requested=%u used=%u capacity=%u\n", size, g_gsc_arena_used,
+        codxe_log::Print("[codxe][IW5][GSCLoader] arena exhausted: requested=%u used=%u capacity=%u\n", size, g_gsc_arena_used,
                  GSC_ARENA_SIZE);
         return nullptr;
     }
@@ -144,14 +145,14 @@ ScriptFile *LoadGSCBin(const char *path, const char *name)
     if (strncmp(header.magic, "GSC\0", sizeof(header.magic)) != 0 || header.compressedLen > payloadSize ||
         header.bytecodeLen != payloadSize - header.compressedLen)
     {
-        DbgPrint("[codxe][IW5][GSCLoader] invalid GSC file: %s\n", path);
+        codxe_log::Print("[codxe][IW5][GSCLoader] invalid GSC file: %s\n", path);
         CloseHandle(file);
         return nullptr;
     }
 
     if (g_loaded_script_count >= MAX_LOADED_SCRIPTS)
     {
-        DbgPrint("[codxe][IW5][GSCLoader] registry exhausted: capacity=%u\n", MAX_LOADED_SCRIPTS);
+        codxe_log::Print("[codxe][IW5][GSCLoader] registry exhausted: capacity=%u\n", MAX_LOADED_SCRIPTS);
         CloseHandle(file);
         return nullptr;
     }
@@ -182,7 +183,7 @@ ScriptFile *LoadGSCBin(const char *path, const char *name)
     scriptFile->bytecode = bytecode;
 
     g_loaded_scripts[g_loaded_script_count++] = scriptFile;
-    DbgPrint("[codxe][IW5][GSCLoader] loaded override: %s\n", path);
+    codxe_log::Print("[codxe][IW5][GSCLoader] loaded override: %s\n", path);
     return scriptFile;
 }
 } // namespace
@@ -256,7 +257,7 @@ void ReadModulesOff()
         else if (*c >= 'A' && *c <= 'Z')
             *c = static_cast<char>(*c - 'A' + 'a');
     }
-    DbgPrint("[codxe][IW5] modules_off:%s\n", g_modulesOff);
+    codxe_log::Print("[codxe][IW5] modules_off:%s\n", g_modulesOff);
 }
 
 bool ModuleOn(const char *name)
@@ -265,7 +266,7 @@ bool ModuleOn(const char *name)
     _snprintf_s(token, sizeof(token), _TRUNCATE, " %s ", name);
     if (std::strstr(g_modulesOff, token) == nullptr)
         return true;
-    DbgPrint("[codxe][IW5] module %s left out (modules_off.txt)\n", name);
+    codxe_log::Print("[codxe][IW5] module %s left out (modules_off.txt)\n", name);
     return false;
 }
 
@@ -274,6 +275,13 @@ bool ModuleOn(const char *name)
 IW5_MP_Plugin::IW5_MP_Plugin()
 {
     RegisterModule(new Config());
+    // The log file a user can send (codxe:\codxe.log); everything after this point is in it.
+    codxe_log::Start("IW5 MP (Modern Warfare 3 TU24)");
+    {
+        const char *mod = ::Config::GetActiveMod();
+        codxe_log::Print("[codxe][IW5] active mod: %s; diagnostics %s\n", mod && mod[0] ? mod : "none",
+                         DevToolsDiagnostics() ? "on" : "off");
+    }
     ReadModulesOff();
     if (ModuleOn("events"))
         RegisterModule(new Events());
@@ -322,6 +330,7 @@ IW5_MP_Plugin::~IW5_MP_Plugin()
     DB_FindXAssetHeader_Detour.Remove();
     DB_IsXAssetDefault_Detour.Remove();
 #endif
+    codxe_log::Stop();
 }
 
 } // namespace mp

@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "common/log.h"
 #include "patches.h"
 
 namespace iw5
@@ -53,7 +54,7 @@ Detour CL_ConsolePrint_Detour;
 void CL_ConsolePrint_Hook(LocalClientNum_t localClientNum, int channel, const char *txt, unsigned int duration,
                           unsigned int pixelWidth, int flags)
 {
-    DbgPrint("[codxe][IW5][CL_ConsolePrint] %s\n", txt);
+    codxe_log::Print("[codxe][IW5][CL_ConsolePrint] %s\n", txt);
     CL_ConsolePrint_Detour.GetOriginal<CL_ConsolePrint_t>()(localClientNum, channel, txt, duration, pixelWidth, flags);
 }
 #endif

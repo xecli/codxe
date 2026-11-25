@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "common/log.h"
 #include "devtools.h"
 
 namespace iw5
@@ -58,7 +59,7 @@ void PollMailbox()
 
         // One call with the newline appended: the same as adding the text and then "\n", under one lock.
         Cbuf_AddText(0, g_mailbox_command);
-        DbgPrint("[codxe][IW5][DevTools] mailbox command %u queued (%u bytes)\n", g_mailbox.seq + 1, length);
+        codxe_log::Print("[codxe][IW5][DevTools] mailbox command %u queued (%u bytes)\n", g_mailbox.seq + 1, length);
     }
 
     g_mailbox.seq = g_mailbox.seq + 1;
@@ -262,7 +263,7 @@ bool DevToolsDiagnostics()
     if (state < 0)
     {
         state = GetFileAttributesA("codxe:\\diagnostics.txt") != 0xFFFFFFFFu ? 1 : 0; // -1: not found
-        DbgPrint("[codxe][IW5] diagnostics %s (codxe:\\diagnostics.txt)\n", state ? "on" : "off");
+        codxe_log::Print("[codxe][IW5] diagnostics %s (codxe:\\diagnostics.txt)\n", state ? "on" : "off");
     }
     return state == 1;
 }
@@ -276,7 +277,7 @@ void DevTools::OnDvarInit()
 
 DevTools::DevTools()
 {
-    DbgPrint("[codxe][IW5][DevTools] mailbox at %08X (%u bytes: magic, seq, ready, text[%u])\n",
+    codxe_log::Print("[codxe][IW5][DevTools] mailbox at %08X (%u bytes: magic, seq, ready, text[%u])\n",
              reinterpret_cast<unsigned int>(&g_mailbox), static_cast<unsigned int>(sizeof(g_mailbox)),
              MAILBOX_TEXT_SIZE);
 

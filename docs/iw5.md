@@ -234,6 +234,23 @@ raises a script error.
 - `botremoteangles(float <pitch>, float <yaw>)`: view angles while the bot
   controls a remote device.
 
+## Log file
+
+Each launch writes `_codxe/games/iw5/codxe.log`: the CodXe version, the active
+mod, what the mod folder, images folder and usermaps catalog loaded or refused
+and why, the custom maps menu and map loads. The previous launch is kept as
+`codxe.prev.log`; when that launch did not exit cleanly (a freeze or a crash),
+the new log's first lines say so and quote its last line. When reporting a
+problem, send both files.
+
+The log holds no gamertag, XUID, console ID or network address. It is written
+by a low-priority thread, never from the game's own threads, and is limited to
+256 KB per launch. With the diagnostics switch on it also carries the menu's
+step traces (level `D`).
+
+Each line is `seconds level [module] text`, with level `E` error, `W` warning,
+`I` info or `D` detail.
+
 ## Development
 
 ##### Diagnostics switch

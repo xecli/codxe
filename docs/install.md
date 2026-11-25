@@ -53,6 +53,12 @@ CoD Xe runs without configuration. To set options, copy `_codxe\games\iw5\codxe.
 `codxe.json` in the same folder (the file is not created automatically) and edit it. A missing file
 leaves the defaults. For example, `"active_mod": "codjumper"` selects the mod folder to load.
 
+## Problems
+
+Each launch writes `_codxe\games\iw5\codxe.log`, and keeps the launch before as `codxe.prev.log`
+([Log file](iw5.md#log-file)). Send both files with a problem report; they hold no gamertag or
+console ID.
+
 ## Folder layout
 
 See [Installation / folder layout](iw5.md#installation--folder-layout). Maps go in

@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "common/log.h"
 #include "gsc.h"
 #include "bots.h"
 #include "common/gsc_registry.h"
@@ -25,7 +26,7 @@ void GScr_OpenFile()
 {
     if (Scr_GetNumParam() != 2)
     {
-        DbgPrint("[codxe][IW5][GSC] openfile expects 2 parameters\n");
+        codxe_log::Print("[codxe][IW5][GSC] openfile expects 2 parameters\n");
         Scr_ErrorInternal();
         return;
     }
@@ -40,7 +41,7 @@ void GScr_OpenFile()
         file_mode = "at";
     else
     {
-        DbgPrint("[codxe][IW5][GSC] openfile received invalid mode '%s'\n", mode);
+        codxe_log::Print("[codxe][IW5][GSC] openfile received invalid mode '%s'\n", mode);
         Scr_AddInt(0);
         return;
     }
@@ -53,7 +54,7 @@ void GScr_OpenFile()
     int handle = script_files::Open(path.c_str(), file_mode);
     if (handle == script_files::NO_FREE_HANDLES)
     {
-        DbgPrint("[codxe][IW5][GSC] openfile exhausted its file handles\n");
+        codxe_log::Print("[codxe][IW5][GSC] openfile exhausted its file handles\n");
         handle = script_files::OPEN_FAILED;
     }
 
@@ -64,7 +65,7 @@ void GScr_CloseFile()
 {
     if (Scr_GetNumParam() != 1)
     {
-        DbgPrint("[codxe][IW5][GSC] closefile expects 1 parameter\n");
+        codxe_log::Print("[codxe][IW5][GSC] closefile expects 1 parameter\n");
         Scr_ErrorInternal();
         return;
     }
@@ -72,7 +73,7 @@ void GScr_CloseFile()
     const int handle = Scr_GetInt(0);
     if (!script_files::IsValidHandle(handle))
     {
-        DbgPrint("[codxe][IW5][GSC] closefile received invalid handle %d\n", handle);
+        codxe_log::Print("[codxe][IW5][GSC] closefile received invalid handle %d\n", handle);
         Scr_AddInt(0);
         return;
     }
@@ -91,7 +92,7 @@ void GScr_ReadLine()
 {
     if (Scr_GetNumParam() != 1)
     {
-        DbgPrint("[codxe][IW5][GSC] freadln expects 1 parameter\n");
+        codxe_log::Print("[codxe][IW5][GSC] freadln expects 1 parameter\n");
         Scr_ErrorInternal();
         return;
     }
@@ -100,7 +101,7 @@ void GScr_ReadLine()
     FILE *file = script_files::Get(handle);
     if (!file)
     {
-        DbgPrint("[codxe][IW5][GSC] freadln received invalid handle %d\n", handle);
+        codxe_log::Print("[codxe][IW5][GSC] freadln received invalid handle %d\n", handle);
         Scr_AddUndefined();
         return;
     }
@@ -123,7 +124,7 @@ void GScr_WriteLine()
 {
     if (Scr_GetNumParam() != 2)
     {
-        DbgPrint("[codxe][IW5][GSC] fprintln expects 2 parameters\n");
+        codxe_log::Print("[codxe][IW5][GSC] fprintln expects 2 parameters\n");
         Scr_ErrorInternal();
         return;
     }
@@ -132,7 +133,7 @@ void GScr_WriteLine()
     FILE *file = script_files::Get(handle);
     if (!file)
     {
-        DbgPrint("[codxe][IW5][GSC] fprintln received invalid handle %d\n", handle);
+        codxe_log::Print("[codxe][IW5][GSC] fprintln received invalid handle %d\n", handle);
         Scr_AddInt(0);
         return;
     }

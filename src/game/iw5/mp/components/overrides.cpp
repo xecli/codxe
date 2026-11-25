@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "common/log.h"
 #include "overrides.h"
 
 #include <algorithm>
@@ -260,7 +261,7 @@ void Log(const char *format, ...)
     va_start(args, format);
     _vsnprintf_s(text, sizeof(text), _TRUNCATE, format, args);
     va_end(args);
-    DbgPrint("[codxe][IW5][Overrides] %s\n", text);
+    codxe_log::Print("[codxe][IW5][Overrides] %s\n", text);
 }
 
 void Copy(char *out, size_t capacity, const char *text)
