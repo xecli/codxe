@@ -2353,11 +2353,11 @@ unsigned char *HeldPageArena()
 void AdoptPageArena(unsigned char *arena)
 {
 #if defined(IW5_NATIVE_PICKER)
+    // Kept as it is: the title still holds the published page in its menu registry (and looks menus up by name
+    // through it) until it exits, so the page must stay intact. The next binding clears it before building
+    // (AcquirePickerPageArena).
     if (arena)
-    {
-        std::memset(arena, 0, PickerPageStorageBytes);
         PickerPageStorage = arena;
-    }
 #else
     (void)arena;
 #endif

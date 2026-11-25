@@ -67,6 +67,8 @@ bool AcquirePickerPageArena()
 {
     if (PickerPageStorage)
     {
+        // A held arena (kept through a teardown, when the old title could still read it) starts this binding empty.
+        std::memset(PickerPageStorage, 0, PickerPageStorageBytes);
         DiagPrint("[codxe][IW5][CustomMaps] gate=page-arena passed held=%08X bytes=%08X\n",
                  reinterpret_cast<unsigned>(PickerPageStorage), static_cast<unsigned>(PickerPageStorageBytes));
         return true;
