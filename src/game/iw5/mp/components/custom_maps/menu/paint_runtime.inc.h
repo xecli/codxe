@@ -461,12 +461,17 @@ class CategoryPublisher
                 ++headers;
                 continue;
             }
-            if (rectY >= 16u || !CategoryColumnOverlap(item, w))
+            if (rectY >= 16u)
                 continue;
-            // A highlight candidate: its one rect-y expression must be a sum with one top-level constant.
+            // A highlight candidate: an item with one rect-y expression that sits in the list's column or names the
+            // list in that expression (the selection icon beside the rows starts just past the column), and whose
+            // expression is a sum with a top-level constant.
+            const bool column = CategoryColumnOverlap(item, w);
             unsigned char st[CategoryStatementBytes], en[12u * CategoryMaxTokens];
             if (!CategoryDataPointer(statement, CategoryStatementBytes))
             {
+                if (!column)
+                    continue;
                 ok = false;
                 break;
             }
@@ -475,11 +480,15 @@ class CategoryPublisher
             const std::uint32_t numEntries = Be(st), entries = Be(st + 4);
             if (!numEntries || numEntries > CategoryMaxTokens || !CategoryDataPointer(entries, 12u * numEntries))
             {
+                if (!column)
+                    continue;
                 ok = false;
                 break;
             }
             if ((r = b.Read(entries, en, 12u * numEntries)) != UiReady)
                 return r;
+            if (!column && !CategoryNamesList(en, numEntries, Be(item)))
+                continue;
             unsigned token = numEntries;
             std::uint32_t original = 0u, patched = 0u;
             const unsigned result = CategoryTopLevelConstant(en, numEntries, s.elementHeight, token, original, patched);

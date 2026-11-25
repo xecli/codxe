@@ -107,21 +107,36 @@ inline bool CategoryHeaderOfList(const unsigned char *list, const unsigned char 
     return CategoryPlainFloat(ly) && CategoryPlainFloat(y) && CategoryPlainFloat(h) && h > 0.0f && list[40] == w[40] &&
            list[41] == w[41] && CategoryColumnOverlap(list, w) && y + h <= ly + eh * 0.5f && y >= ly - 2.0f * eh;
 }
+// An expression that takes the list's name (window name, item +0) as a string operand, as the selection highlight
+// and icon do to read the list's cursor and scroll position. Strings are compared by pointer: the menu's operands and
+// window names come from the same zone string data.
+inline bool CategoryNamesList(const unsigned char *entries, unsigned count, std::uint32_t listName)
+{
+    if (!entries || !listName || count > CategoryMaxTokens)
+        return false;
+    for (unsigned i = 0; i < count; ++i)
+    {
+        const unsigned char *e = entries + 12u * i;
+        if (UiReadBatch::Be(e) == 1u && UiReadBatch::Be(e + 4) == 2u && UiReadBatch::Be(e + 8) == listName)
+            return true;
+    }
+    return false;
+}
 // Why an expression was refused (0 = accepted), for the log.
 enum CategoryOperandResult
 {
     CategoryOperandOk = 0u,
     CategoryOperandShape,     // a token type or nesting that is not a well-formed expression
     CategoryOperandOperator,  // a top-level operator other than add or subtract
-    CategoryOperandCount,     // not exactly one top-level number
+    CategoryOperandCount,     // no top-level number
     CategoryOperandNeighbour, // the number is not between add/subtract operators (or an end)
     CategoryOperandValue      // the number cannot be moved by one row (not plain, or an int and a fractional row)
 };
 // Expression entries are 12 bytes: type +0 (0 operator, 1 operand), then the operator, or the operand's data type
 // (0 int, 1 float, 2 string, 3 function), at +4, and the operand's value at +8. Operators: 0x10 '(', 1 ')', 5 add,
 // 6 subtract, and 0x17 and above a function call that is closed by ')'. Only an expression whose top level is a sum
-// is accepted: its top-level operators are all add or subtract, and it has exactly one top-level number. That
-// number then moves the result by exactly what is added to it, so it is made one row smaller (one row larger when a
+// is accepted: its top-level operators are all add or subtract, with at least one top-level number. The last such
+// number moves the result by exactly what is added to it, so it is made one row smaller (one row larger when a
 // subtract comes right before it) to move the item one row up.
 inline unsigned CategoryTopLevelConstant(const unsigned char *entries, unsigned count, std::uint32_t elementBits,
                                          unsigned &token, std::uint32_t &original, std::uint32_t &patched)
@@ -129,47 +144,57 @@ inline unsigned CategoryTopLevelConstant(const unsigned char *entries, unsigned 
     token = count;
     if (!entries || !count || count > CategoryMaxTokens || !CategoryRowHeight(elementBits))
         return CategoryOperandShape;
-    unsigned depth = 0u, numbers = 0u;
+    // First pass: nesting only. The game closes brackets still open at the end of an expression (stock map-list
+    // highlights have one), so plain '(' tokens that open the expression and are never closed wrap all of it; the
+    // expression proper starts after them. Any other unclosed opener is refused.
+    unsigned depth = 0u, stack[CategoryMaxTokens] = {};
     for (unsigned i = 0; i < count; ++i)
+    {
+        const unsigned char *e = entries + 12u * i;
+        const std::uint32_t type = UiReadBatch::Be(e), what = UiReadBatch::Be(e + 4);
+        if (type == 0u && (what == 0x10u || what >= 0x17u))
+            stack[depth++] = i;
+        else if (type == 0u && what == 1u)
+        {
+            if (!depth)
+                return CategoryOperandShape;
+            --depth;
+        }
+        else if (type == 1u ? what > 3u : type != 0u)
+            return CategoryOperandShape;
+    }
+    const unsigned base = depth;
+    for (unsigned k = 0; k < base; ++k)
+        if (stack[k] != k || UiReadBatch::Be(entries + 12u * k + 4u) != 0x10u)
+            return CategoryOperandShape;
+    // Second pass: the top level (depth == base) must be a sum; its last number is the one moved. In a sum every
+    // top-level number moves the result by exactly what is added to it, so any one of them can carry the row.
+    unsigned numbers = 0u;
+    depth = base;
+    for (unsigned i = base; i < count; ++i)
     {
         const unsigned char *e = entries + 12u * i;
         const std::uint32_t type = UiReadBatch::Be(e), what = UiReadBatch::Be(e + 4);
         if (type == 0u)
         {
             if (what == 0x10u || what >= 0x17u)
-            {
-                if (++depth > CategoryMaxTokens)
-                    return CategoryOperandShape;
-            }
+                ++depth;
             else if (what == 1u)
-            {
-                if (!depth)
-                    return CategoryOperandShape;
                 --depth;
-            }
-            else if (!depth && what != 5u && what != 6u)
+            else if (depth == base && what != 5u && what != 6u)
                 return CategoryOperandOperator;
         }
-        else if (type == 1u)
+        else if (depth == base && what <= 1u)
         {
-            if (what > 3u)
-                return CategoryOperandShape;
-            if (!depth && what <= 1u)
-            {
-                ++numbers;
-                token = i;
-            }
+            ++numbers;
+            token = i;
         }
-        else
-            return CategoryOperandShape;
     }
-    if (depth)
-        return CategoryOperandShape;
-    if (numbers != 1u)
+    if (!numbers)
         return CategoryOperandCount;
     // Right before and right after the number: an add or subtract operator, or the end of the expression.
     const unsigned char *e = entries + 12u * token;
-    const bool first = token == 0u, last = token + 1u == count;
+    const bool first = token == base, last = token + 1u == count;
     const std::uint32_t before = first ? 0u : UiReadBatch::Be(e - 8), after = last ? 0u : UiReadBatch::Be(e + 16);
     if ((!first && (UiReadBatch::Be(e - 12) != 0u || (before != 5u && before != 6u))) ||
         (!last && (UiReadBatch::Be(e + 12) != 0u || (after != 5u && after != 6u))))
