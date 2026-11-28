@@ -4,6 +4,7 @@
 #include "../main.h"
 #include "pm.h"
 #include "devtools.h"
+#include "gsc.h"
 
 namespace iw5
 {
@@ -21,6 +22,7 @@ const EventHandler dvarInitHandlers[] = {
 
 const VMShutdownHandler vmShutdownHandlers[] = {
     IW5_MP_Plugin::OnVMShutdown,
+    GSC::OnVMShutdown,
 };
 } // namespace
 

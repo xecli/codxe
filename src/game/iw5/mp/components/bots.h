@@ -14,6 +14,10 @@ void PlayerCmd_BotMovement(scr_entref_t entref);
 void PlayerCmd_BotMeleeParams(scr_entref_t entref);
 void PlayerCmd_BotRemoteAngles(scr_entref_t entref);
 void PlayerCmd_BotAngles(scr_entref_t entref);
+void PlayerCmd_BotNative(scr_entref_t entref);
+void PlayerCmd_BotCandidates(scr_entref_t entref);
+void PlayerCmd_BotLookAt(scr_entref_t entref);
+void PlayerCmd_BotCanSee(scr_entref_t entref);
 class Bots : public Module
 {
   public:
