@@ -23,6 +23,13 @@ REQUIRED_ZONES = {
     "iw3": ("patch_mp",),
     "t4": ("code_post_gfx", "common", "patch", "patch_ui", "patch_mp", "patch_ui_mp"),
 }
+# Other files a game's data folder must ship, relative to its _codxe folder.
+REQUIRED_FILES = {
+    "iw5": ("codxe_ui.ff",),
+}
+# Games whose release ships no mods: their mods folder is left empty, and the mods kept under
+# resources/<game>/_codxe/mods are distributed separately (for IW5, in the Starter Pack).
+RELEASE_WITHOUT_MODS = ("iw5",)
 
 
 def read_git_version():
@@ -33,8 +40,16 @@ def read_git_version():
 
 
 def copy_game_data(game, destination):
-    shutil.copytree(RESOURCES_PATH / game / "_codxe", destination,
-                    ignore=shutil.ignore_patterns("codxe.json"))
+    source = RESOURCES_PATH / game / "_codxe"
+    skip_config = shutil.ignore_patterns("codxe.json")
+
+    def ignore(directory, names):
+        ignored = set(skip_config(directory, names))
+        if game in RELEASE_WITHOUT_MODS and Path(directory) == source:
+            ignored.add("mods")
+        return ignored
+
+    shutil.copytree(source, destination, ignore=ignore)
     (destination / "mods").mkdir(exist_ok=True)
     (destination / "usermaps").mkdir(exist_ok=True)
 
@@ -46,6 +61,11 @@ def package():
             zone = RESOURCES_PATH / game / "_codxe/zone" / (name + ".ff")
             if not zone.is_file() or not zone.stat().st_size:
                 raise FileNotFoundError(f"Required {game.upper()} zone missing or empty: {zone}")
+    for game, names in REQUIRED_FILES.items():
+        for name in names:
+            path = RESOURCES_PATH / game / "_codxe" / name
+            if not path.is_file() or not path.stat().st_size:
+                raise FileNotFoundError(f"Required {game.upper()} file missing or empty: {path}")
 
     if STAGING_DIR.exists():
         if STAGING_DIR.resolve().parent != (ROOT / "build").resolve():
@@ -65,6 +85,16 @@ def package():
         updates = RESOURCES_PATH / game / "Title Updates"
         if updates.is_dir():
             shutil.copytree(updates, STAGING_DIR / "title-updates" / game)
+
+    # The release ships no maps: every usermaps folder holds only its README.
+    for usermaps in STAGING_DIR.rglob("usermaps"):
+        extra = [p for p in usermaps.rglob("*") if p.is_file() and p.name != "README.txt"]
+        if extra:
+            raise RuntimeError(f"A usermaps folder of the release holds files: {extra[:5]}")
+    for game in RELEASE_WITHOUT_MODS:
+        for mods in STAGING_DIR.rglob(f"games/{game}/mods"):
+            if any(mods.iterdir()):
+                raise RuntimeError(f"The {game.upper()} mods folder of the release is not empty: {mods}")
 
     shutil.copy2(ROOT / "LICENSE", STAGING_DIR / "LICENSE")
     licenses = STAGING_DIR / "LICENSES"
