@@ -330,6 +330,57 @@ bool TileTextureLevel(uint32_t width, uint32_t height, uint32_t mipLevel, uint32
     return true;
 }
 
+bool TileTextureRows(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
+                     void *destination, size_t destinationSize, const void *source, size_t sourceSize,
+                     uint32_t sourceRowPitch, uint32_t firstRow, uint32_t rowCount, size_t *extent)
+{
+    const TextureFormatInfo *formatInfo = GetTextureFormatInfo(gpuFormat);
+    if (formatInfo == NULL || destination == NULL || source == NULL || sourceRowPitch == 0)
+    {
+        return false;
+    }
+
+    const TextureLevelLayout layout = CalculateLevelLayout(width, height, mipLevel, *formatInfo, basePitch);
+    if (sourceRowPitch < layout.widthBlocks * formatInfo->bytesPerBlock || firstRow > layout.heightBlocks ||
+        rowCount > layout.heightBlocks - firstRow)
+    {
+        return false;
+    }
+
+    const uint32_t log2BytesPerBlock = CalculateLog2BytesPerBlock(formatInfo->bytesPerBlock);
+    const unsigned char *sourceBytes = static_cast<const unsigned char *>(source);
+    unsigned char *destinationBytes = static_cast<unsigned char *>(destination);
+
+    for (uint32_t row = 0; row < rowCount; ++row)
+    {
+        const uint32_t y = firstRow + row;
+        const uint32_t destinationRowOffset = TiledOffset2DRow(y, layout.storedWidthBlocks, log2BytesPerBlock);
+
+        for (uint32_t x = 0; x < layout.widthBlocks; ++x)
+        {
+            uint32_t tiledOffset = TiledOffset2DColumn(x, y, log2BytesPerBlock, destinationRowOffset);
+            tiledOffset >>= log2BytesPerBlock;
+
+            const size_t sourceOffset =
+                static_cast<size_t>(row) * sourceRowPitch + static_cast<size_t>(x) * formatInfo->bytesPerBlock;
+            const size_t destinationOffset = static_cast<size_t>(tiledOffset) * formatInfo->bytesPerBlock;
+            if (sourceOffset + formatInfo->bytesPerBlock > sourceSize ||
+                destinationOffset + formatInfo->bytesPerBlock > destinationSize)
+            {
+                return false;
+            }
+
+            memcpy(destinationBytes + destinationOffset, sourceBytes + sourceOffset, formatInfo->bytesPerBlock);
+            if (extent != NULL && destinationOffset + formatInfo->bytesPerBlock > *extent)
+            {
+                *extent = destinationOffset + formatInfo->bytesPerBlock;
+            }
+        }
+    }
+
+    return true;
+}
+
 bool UntileTextureLevel(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
                         void *destination, uint32_t destinationRowPitch, const void *source)
 {

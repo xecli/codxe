@@ -35,6 +35,11 @@ bool TileTextureLevel(uint32_t width, uint32_t height, uint32_t mipLevel, uint32
 bool TileTextureLevel(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
                       void *destination, size_t destinationSize, const void *source, size_t sourceSize,
                       uint32_t sourceRowPitch);
+// Tiles rowCount rows of blocks of a level, from row firstRow on; source holds only those rows, so a level can be
+// tiled from a small buffer. extent (may be null) is raised to the end of the last block written.
+bool TileTextureRows(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
+                     void *destination, size_t destinationSize, const void *source, size_t sourceSize,
+                     uint32_t sourceRowPitch, uint32_t firstRow, uint32_t rowCount, size_t *extent);
 bool UntileTextureLevel(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
                         void *destination, uint32_t destinationRowPitch, const void *source);
 bool UntileTextureLevel(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
