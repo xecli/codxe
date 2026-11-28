@@ -1,6 +1,6 @@
 # Global Thermonuclear War: the maps it starts on. One line per map:
 # <map> 1  the mode starts on the map;  <map> 0  it is refused in the lobby.
-# CoD Xe adds a map that is not listed when the map loads (1 when its entities hold
+# CodXe IW5 adds a map that is not listed when the map loads (1 when its entities hold
 # a nuke site) and never changes a line. Edit a line to change the answer.
 #
 # Maps on the disc

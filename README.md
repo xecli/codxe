@@ -36,7 +36,7 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
 <table>
   <tr>
     <td align="center" width="33%"><a href="docs/images/custom-maps-list.jpg"><img src="docs/images/custom-maps-list.jpg" width="280" alt="Private Match map list with the CUSTOM MAPS row and its preview card"></a><br><sub>The <b>CUSTOM MAPS</b> row in the map list</sub></td>
-    <td align="center" width="33%"><a href="docs/images/xbox-live-menu.jpg"><img src="docs/images/xbox-live-menu.jpg" width="280" alt="Xbox Live menu with the CodXe side panel, custom map count and ticker"></a><br><sub>Xbox Live menu: release, custom maps and ticker</sub></td>
+    <td align="center" width="33%"><a href="docs/images/xbox-live-menu.jpg"><img src="docs/images/xbox-live-menu.jpg" width="280" alt="Xbox Live menu with the CodXe IW5 side panel, custom map count and ticker"></a><br><sub>Xbox Live menu: release, custom maps and ticker</sub></td>
     <td align="center" width="33%"><a href="docs/images/private-match-lobby.jpg"><img src="docs/images/private-match-lobby.jpg" width="280" alt="Private Match lobby set to Terminal in Global Thermonuclear War"></a><br><sub>Private Match: Terminal in Global Thermonuclear War</sub></td>
   </tr>
 </table>
@@ -61,6 +61,8 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
 | Game | Call of Duty: Modern Warfare 3 with **title update 24** (TU24); the update is in the release zip ([Installing title updates](docs/title-updates.md)) |
 | Mode | Multiplayer (Private Match, System Link, Split Screen). Single player and Spec Ops are not supported |
 
+**Use offline only:** CodXe IW5 is for private matches, split screen and System Link, not for Xbox Live.
+
 ## Download and install
 
 1. Download `codxe-iw5-v0.1.0-beta.1.zip` from the [Releases page](https://github.com/xecli/codxe/releases).
@@ -77,7 +79,7 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
 5. Start the game and open multiplayer.
 
 The release zip is the plugin on its own: no mods, no maps and the stock menu look. The Starter Pack adds the optional
-content (Global Thermonuclear War, the menu fonts, the CodXe menu theme, a menu background and two test rooms); copy
+content (Global Thermonuclear War, the menu fonts, the CodXe IW5 menu theme, a menu background and two test rooms); copy
 its `_codxe` folder over yours. Xenia Canary, options, upgrading and removal are covered in [docs/install.md](docs/install.md).
 
 ## Features
@@ -148,8 +150,8 @@ rocket jumps.
 
 | Feature | Details |
 |---|---|
-| Global Thermonuclear War | `gtnw` is offered in **Alternate game modes** (a seventh slot from CodXe's menu zone). The lobby refuses maps without a nuke site; `mapsites.txt` lists them and can be edited. The mode itself is in the Starter Pack. [Global Thermonuclear War](docs/iw5.md#global-thermonuclear-war) |
-| Menu texts | The Xbox Live menu side panel and ticker show the CodXe release, the number of custom maps and the active mod. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
+| Global Thermonuclear War | `gtnw` is offered in **Alternate game modes** (a seventh slot from CodXe IW5's menu zone). The lobby refuses maps without a nuke site; `mapsites.txt` lists them and can be edited. The mode itself is in the Starter Pack. [Global Thermonuclear War](docs/iw5.md#global-thermonuclear-war) |
+| Menu texts | The Xbox Live menu side panel and ticker show the CodXe IW5 release, the number of custom maps and the active mod. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
 | Menu theme | `"menu_theme": "codxe"` recolours every frontend menu; without it the menus keep the stock colours. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
 | Menu background | DDS files in `_codxe/games/iw5/images/` replace menu images. [Images folder](docs/iw5.md#images-folder) |
 | Rocket jumps | CoD4-style rocket jumps (`bg_rocketJump`). [Dvars](docs/iw5.md#bg_rocketjump-bool) |
@@ -190,8 +192,8 @@ A privacy-safe log file, a frame-time overlay, a command mailbox, diagnostics sw
 
 ### Starter Pack
 
-A separate zip on the same release with optional content: the Global Thermonuclear War mode (`mods/gtnw`), the CodXe
-menu fonts (`mods/cxfonts`, redrawn menu and HUD fonts with Xbox button icons), the CodXe menu theme, a menu
+A separate zip on the same release with optional content: the Global Thermonuclear War mode (`mods/gtnw`), the CodXe IW5
+menu fonts (`mods/cxfonts`, redrawn menu and HUD fonts with Xbox button icons), the CodXe IW5 menu theme, a menu
 background and promo panel picture, two small test rooms for mods and bots (`usermaps/mp_testroom` and
 `usermaps/mp_testroom2`: Free-for-all, Team Deathmatch and Kill Confirmed), and a `codxe.json` that turns them on. Each part can be removed on its own. See
 [Installation / folder layout](docs/iw5.md#installation--folder-layout).
@@ -231,7 +233,7 @@ background and promo panel picture, two small test rooms for mods and bots (`use
 Open an issue on [xecli/codxe](https://github.com/xecli/codxe/issues) (not on upstream CoD Xe) with:
 
 1. the release tag, `iw5-v0.1.0-beta.1`;
-2. the CodXe build string from the first line of `_codxe/games/iw5/codxe.log`;
+2. the CodXe IW5 build string from the first line of `_codxe/games/iw5/codxe.log`;
 3. `codxe.log` and `codxe.prev.log` from `_codxe/games/iw5/`;
 4. what you did, the map and mode, and the mods in your `codxe.json`.
 
@@ -258,7 +260,8 @@ CodXe IW5 is free. If you would like to support its further development and test
 This repository is a fork of [CoD Xe](https://github.com/michaeloliverx/codxe) by
 [michaeloliverx](https://github.com/michaeloliverx). Upstream provides the plugin itself and support for the other
 games, and its IW5 TU24 base: the GSC loader, bot and file functions, client and entity flags, rocket jumps and the
-`codjumper` mod. This fork adds the Modern Warfare 3 work described above. Upstream's README, with its credits
+`codjumper` mod. This fork adds the Modern Warfare 3 work described above. It builds on upstream commit
+[`8b96893`](https://github.com/michaeloliverx/codxe/commit/8b96893e25e818f2872992dc298ba104977d339b) (2026-11-08). Upstream's README, with its credits
 (callofduty4x, IW4x, kej, ClementDreptin, cOz and the xkelib contributors), is kept as
 [README.upstream.md](README.upstream.md).
 

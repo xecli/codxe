@@ -146,7 +146,7 @@ limit of the [images folder](iw5.md#images-folder).
   - Without `description` there is none.
 - `mapimage` names a material used as the preview when neither
   `preview_<map>` nor `loadscreen_<map>` is loaded.
-- CoD Xe keeps at most 47 characters of `longname`, `description` and
+- CodXe IW5 keeps at most 47 characters of `longname`, `description` and
   `mapimage`, and at most 95 of `gametype`. Longer values are cut, so a cut
   key or material name is not found. Keep keys and image names to 47
   characters or fewer.
@@ -183,7 +183,7 @@ targetname. They are not copied from the stock maps' mode lists. For example,
 they are settings of a mode the map already supports.
 
 The 16 mode names are `dm war sd dom koth sab ctf dd conf grnd tdef infect gun
-oic jugg tjugg`. CoD Xe reads at most 95 characters of the `gametype` value and
+oic jugg tjugg`. CodXe IW5 reads at most 95 characters of the `gametype` value and
 of the `.modes` line. That is enough for all 16 names, which take 70 characters.
 
 ### Preview images
@@ -209,7 +209,7 @@ a player owns, so a copy hides the other players' DLC maps (they open the store
 prompt instead). The map's own metadata belongs in `map.arena` next to the
 fastfile. Fonts are global in the same way.
 
-CoD Xe refuses these replacements: while a usermap zone loads, an `.arena`
+CodXe IW5 refuses these replacements: while a usermap zone loads, an `.arena`
 rawfile or a font that the game has already loaded is kept, the map's copy is
 not used, and a notice names the map and the asset
 (`mp_example: replaces mp/basemaps.arena, kept the game's`). An `.arena` rawfile

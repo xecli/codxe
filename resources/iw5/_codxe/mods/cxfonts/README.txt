@@ -1,4 +1,4 @@
-CoD Xe menu fonts (optional mod)
+CodXe IW5 menu fonts (optional mod)
 
 Replaces the five menu and HUD fonts (smallFont, normalFont, hudSmallFont,
 hudBigFont, objectiveFont) with redrawn ones and Xbox button icons that read

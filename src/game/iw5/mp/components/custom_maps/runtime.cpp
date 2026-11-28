@@ -1389,7 +1389,7 @@ void PickerSetIotd(bool frontend)
 const char PickerFeedName[] = "news/mp_newsfeed1.news";
 const char *const PickerFeedLinesOut[5] = {
     "Support CodXe IW5: ^2patreon.com/XeCLI", "Custom maps, mods and OAT Xbox 360 support by ^2@XeCLI",
-    "Based on CodXe by ^2@michaeloliverx", "OpenAssetTools by ^2@Laupetin",
+    "Based on CoD Xe by ^2@michaeloliverx", "OpenAssetTools by ^2@Laupetin",
     "Drop maps in ^2usermaps/^7 to see them in ^2Custom Maps!"};
 const std::uint32_t PickerNewsfeed = 0x82725250u;
 // The ticker's advance (0x82187940), as the line rule above was read from it.

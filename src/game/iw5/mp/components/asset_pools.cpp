@@ -637,8 +637,8 @@ void MaterialPlannerSave()
     g_plannerDirty = false;
     static char text[8192];
     int at = _snprintf_s(text, sizeof(text), _TRUNCATE,
-                         "# CoD Xe material budget record, written by CoD Xe. Delete the file to forget it.\r\n"
-                         "# map <map> <pool use> <sorted use> <CodXe zones' materials then>\r\n"
+                         "# CodXe IW5 material budget record, written by CodXe IW5. Delete the file to forget it.\r\n"
+                         "# map <map> <pool use> <sorted use> <CodXe IW5 zones' materials then>\r\n"
                          "# zone <mod folder, codxe_ui or preview zones> <materials>\r\n");
     for (unsigned i = 0; i < g_plannerMapCount && at > 0; ++i)
     {

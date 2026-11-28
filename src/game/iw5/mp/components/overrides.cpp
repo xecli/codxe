@@ -2206,7 +2206,7 @@ void OverridesSaveMapSites()
         at = _snprintf_s(text, sizeof(text), _TRUNCATE,
                          "# Global Thermonuclear War: the maps it starts on. One line per map:\r\n"
                          "# <map> 1  the mode starts on the map;  <map> 0  it is refused in the lobby.\r\n"
-                         "# CoD Xe adds a map that is not listed when the map loads (1 when its entities hold\r\n"
+                         "# CodXe IW5 adds a map that is not listed when the map loads (1 when its entities hold\r\n"
                          "# a nuke site) and never changes a line. Edit a line to change the answer.\r\n");
     else if (ready)
     {
