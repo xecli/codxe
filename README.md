@@ -1,6 +1,26 @@
-# CodXe IW5: Modern Warfare 3 (Xbox 360, TU24) for CoD Xe
+<!-- header: docs/images/header.png (888x350, owner) -->
+<!-- <p align="center"><img src="docs/images/header.png" alt="CodXe IW5 header" width="888"></p> -->
 
-**Release: CodXe IW5 v0.1.0-beta.1** (pre-release, tag `iw5-v0.1.0-beta.1`)
+<h1 align="center">CodXe IW5: Modern Warfare 3 (Xbox 360, TU24) for CoD Xe</h1>
+
+<p align="center">
+  Custom maps, mods, Global Thermonuclear War and bots for Modern Warfare 3 multiplayer on the Xbox 360.
+</p>
+
+<p align="center">
+  <a href="https://github.com/xecli/codxe/releases"><img src="https://img.shields.io/badge/release-v0.1.0--beta.1-orange" alt="Release v0.1.0-beta.1"></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/platform-Xbox%20360%20%7C%20MW3%20TU24-107C10" alt="Platform: Xbox 360, MW3 TU24"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="Licence: GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/xecli/codxe/releases"><b>Download</b></a> ·
+  <a href="#documentation"><b>Documentation</b></a> ·
+  <a href="#reporting-problems"><b>Report a problem</b></a> ·
+  <a href="#credits-and-upstream"><b>Credits</b></a>
+  <br>
+  <sub>Release: CodXe IW5 v0.1.0-beta.1 (pre-release, tag iw5-v0.1.0-beta.1)</sub>
+</p>
 
 CodXe IW5 adds **Call of Duty: Modern Warfare 3 multiplayer (Xbox 360, title update 24)** support to
 [CoD Xe](https://github.com/michaeloliverx/codxe), the open-source plugin for modding the Xbox 360 versions of older
@@ -8,6 +28,26 @@ Call of Duty games. It lets you play custom maps from a **CUSTOM MAPS** row in t
 rawfiles, string tables, images and fastfiles) without touching the game's files, add Global Thermonuclear War as a
 mode, and run bot mods such as Bot Warfare. It is for players with a modded console who want custom content in MW3,
 and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360](https://github.com/xecli/OpenAssetTools).
+
+<table>
+  <tr>
+    <td align="center" width="33%"><a href="docs/images/custom-maps-list.jpg"><img src="docs/images/custom-maps-list.jpg" width="280" alt="Private Match map list with the CUSTOM MAPS row and its preview card"></a><br><sub>The <b>CUSTOM MAPS</b> row in the map list</sub></td>
+    <td align="center" width="33%"><a href="docs/images/xbox-live-menu.jpg"><img src="docs/images/xbox-live-menu.jpg" width="280" alt="Xbox Live menu with the CodXe side panel, custom map count and ticker"></a><br><sub>Xbox Live menu: release, custom maps and ticker</sub></td>
+    <td align="center" width="33%"><a href="docs/images/private-match-lobby.jpg"><img src="docs/images/private-match-lobby.jpg" width="280" alt="Private Match lobby set to Terminal in Global Thermonuclear War"></a><br><sub>Private Match: Terminal in Global Thermonuclear War</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>More screenshots</b></summary>
+<br>
+<table>
+  <tr>
+    <td align="center" width="33%"><a href="docs/images/gtnw-mode.jpg"><img src="docs/images/gtnw-mode.jpg" width="280" alt="Alternate game modes list with Global Thermonuclear War"></a><br><sub>Global Thermonuclear War in Alternate game modes (Starter Pack)</sub></td>
+    <td align="center" width="33%"><a href="docs/images/test-room-loading.jpg"><img src="docs/images/test-room-loading.jpg" width="280" alt="Loading screen of the Test Room 2 custom map"></a><br><sub>Loading Test Room 2, a custom map (Starter Pack)</sub></td>
+    <td align="center" width="33%"><a href="docs/images/promo-panel.jpg"><img src="docs/images/promo-panel.jpg" width="280" alt="Multiplayer menu with the COD XENON promo panel picture"></a><br><sub>Multiplayer menu with the promo picture (Starter Pack)</sub></td>
+  </tr>
+</table>
+</details>
 
 ## Requirements
 
@@ -40,6 +80,11 @@ its `_codxe` folder over yours. Xenia Canary, options, upgrading and removal are
 
 ### Custom maps
 
+Map folders loaded without a signature, a **CUSTOM MAPS** row with previews, per-map game modes and a load summary.
+
+<details>
+<summary>Custom map features</summary>
+
 | Feature | Details |
 |---|---|
 | Usermaps folder | Map fastfiles in `_codxe/games/iw5/usermaps/<map>/` are loaded without a signature; a folder named after a stock map replaces that map, any other name adds a new map. [Custom maps](docs/iw5.md#custom-maps), [IW5 multiplayer](docs/usermaps.md#iw5-multiplayer) |
@@ -49,7 +94,15 @@ its `_codxe` folder over yours. Xenia Canary, options, upgrading and removal are
 | Load summary | A notification with the number of custom maps and files, and the active mod, once per launch. [Custom maps](docs/iw5.md#custom-maps) |
 | Map packages | Built with the `MapPackager` of [OpenAssetTools IW5 Xbox 360](https://github.com/xecli/OpenAssetTools). [Map package](docs/usermaps.md#map-package) |
 
+</details>
+
 ### Mods
+
+Mod folders with base mods, rawfile, string table, image and script replacements, `mod.ff` with new scripts, and a
+material planner.
+
+<details>
+<summary>Mod features</summary>
 
 | Feature | Details |
 |---|---|
@@ -62,7 +115,14 @@ its `_codxe` folder over yours. Xenia Canary, options, upgrading and removal are
 | Script data | Files under a mod's `scriptdata/` are left for the mod's scripts to read and write. [Mod folder](docs/iw5.md#mod-folder) |
 | Material planner | A map and mod combination that would pass the game's 4704 material limit is refused in the lobby with a message, instead of failing during the load. [`cx_material_planner`](docs/iw5.md#cx_material_planner-bool) |
 
+</details>
+
 ### Script functions (GSC)
+
+`replacefunc`, `cmdexec`, file functions, bot control and player methods for mod scripts.
+
+<details>
+<summary>Script functions</summary>
 
 | Function | Details |
 |---|---|
@@ -72,7 +132,15 @@ its `_codxe` folder over yours. Xenia Canary, options, upgrading and removal are
 | `addtestclient` and bot control | Add bots and drive their buttons, movement and aim. [Bot control](docs/iw5.md#bot-control) |
 | Player methods | Client and entity flags, brush collision. [GSC player methods](docs/iw5.md#gsc-player-methods) |
 
+</details>
+
 ### Game modes and menus
+
+Global Thermonuclear War as a seventh alternate mode, live menu texts, an optional menu theme and background, and
+rocket jumps.
+
+<details>
+<summary>Game mode and menu features</summary>
 
 | Feature | Details |
 |---|---|
@@ -82,7 +150,14 @@ its `_codxe` folder over yours. Xenia Canary, options, upgrading and removal are
 | Menu background | DDS files in `_codxe/games/iw5/images/` replace menu images. [Images folder](docs/iw5.md#images-folder) |
 | Rocket jumps | CoD4-style rocket jumps (`bg_rocketJump`). [Dvars](docs/iw5.md#bg_rocketjump-bool) |
 
+</details>
+
 ### Bots and hosting
+
+Freed bot slots, no snapshots for bots, smoother hosting and larger asset pools, each with its own dvar.
+
+<details>
+<summary>Bot and hosting features</summary>
 
 | Feature | Details |
 |---|---|
@@ -90,7 +165,14 @@ its `_codxe` folder over yours. Xenia Canary, options, upgrading and removal are
 | Smoother hosting | Snapshot and clock settings for the console that hosts, the server thread on its own core, and no late-start delay in the frame wait. Each change is on by default and has its own dvar. [`cx_host_smooth`](docs/iw5.md#cx_host_smooth-bool), [`cx_server_core`](docs/iw5.md#cx_server_core-bool), [`cx_frame_nodelay`](docs/iw5.md#cx_frame_nodelay-bool) |
 | Larger asset pools | Extra script, rawfile, string table, localize, effect and technique set entries for mods. [`cx_asset_pools`](docs/iw5.md#cx_asset_pools-bool-cx_asset_pools_scale-float) |
 
+</details>
+
 ### Problem reports and developer tools
+
+A privacy-safe log file, a frame-time overlay, a command mailbox, diagnostics switches and an image dump.
+
+<details>
+<summary>Developer tool features</summary>
 
 | Feature | Details |
 |---|---|
@@ -99,6 +181,8 @@ its `_codxe` folder over yours. Xenia Canary, options, upgrading and removal are
 | Command mailbox | A PC can run console commands over the debug link without a controller. [Command mailbox](docs/iw5.md#command-mailbox) |
 | Diagnostics and modules | `diagnostics.txt` turns on detailed traces; `modules_off.txt` leaves modules out to narrow down a problem. [Development](docs/iw5.md#development) |
 | Image dump | `imagedump <name>` writes loaded images as DDS files. [Console commands](docs/iw5.md#console-commands) |
+
+</details>
 
 ### Starter Pack
 
