@@ -69,8 +69,6 @@ std::string FastfilePath(const char *zoneName)
         folder.erase(folder.size() - 5);
     else if (EndsWith(folder, "_patch"))
         folder.erase(folder.size() - 6);
-    else if (EndsWith(folder, "_preview"))
-        folder.erase(folder.size() - 8);
     if (!IsMultiplayerName(folder.c_str()))
         return std::string();
     const std::string directory = filesystem::JoinPath(GetDirectory(), folder.c_str());
@@ -138,7 +136,7 @@ std::vector<Entry> ScanMultiplayer()
             continue;
         const std::string map = data.cFileName;
         // Companion-zone folders are never standalone map entries.
-        if (EndsWith(map, "_load") || EndsWith(map, "_patch") || EndsWith(map, "_preview"))
+        if (EndsWith(map, "_load") || EndsWith(map, "_patch"))
             continue;
         const std::string directory = filesystem::JoinPath(GetDirectory(), map.c_str());
         const std::string main = filesystem::JoinPath(directory.c_str(), (map + ".ff").c_str());
