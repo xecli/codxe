@@ -1,11 +1,13 @@
 #include "pch.h"
 #include "branding.h"
+#include "../release_version.h"
 
 void DrawBranding(int localClientNum)
 {
     const iw5::mp::ScreenPlacement *placement =
         iw5::mp::ScrPlace_GetActivePlacement((iw5::mp::LocalClientNum_t)localClientNum);
-    const char *text = branding::GetBrandingString();
+    // One plain line: the fork name and release version (the build string is in codxe.log).
+    const char *text = "CodXe IW5 v" CODXE_IW5_VERSION;
     const float color_white_rgba[4] = {1.0f, 1.0f, 1.0f, 0.5f};
 
     const float x = -105.0f;
