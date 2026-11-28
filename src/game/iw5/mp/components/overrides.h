@@ -14,7 +14,9 @@ namespace mp
 //   images/<name>.dds  replaces the pixels of the loaded image <name> (same size, format and mip count)
 //   mod.ff             an override zone, loaded once at the frontend through the usermaps admission
 // The folder is read once, when the plugin starts. The custom-map menu verifies the engine's asset lookup byte for
-// byte, so nothing here hooks it: overrides are written into the loaded assets in place, from the frame.
+// byte, so nothing here hooks it: rawfiles, string tables and scripts are put into the zone's asset as it registers
+// (the usermaps module's registration hook), and a pass from the frame writes what is loaded and does not carry its
+// file yet.
 class Overrides : public Module
 {
   public:
@@ -22,11 +24,16 @@ class Overrides : public Module
     ~Overrides();
 };
 
+// Frees and empties everything read or noted for an earlier launch. The module's constructor does this itself; the
+// plugin calls it for a launch that leaves the module out, so nothing of an earlier launch is served.
+void OverridesResetForLaunch();
+
 // The engine's asset lookup for an exact, loaded asset, or null; supplied by the caller that knows the database
 // is idle (the custom-map menu's frame).
 typedef void *(*OverrideFindAsset)(void *user, int type, const char *name);
 
-// Writes every override whose asset is loaded and does not carry it yet. Frame thread, database idle; no heap.
+// Writes every override whose asset is loaded and does not carry it yet (an asset registered before the registration
+// hook was placed, or with the usermaps module left out). Frame thread, database idle; no heap.
 void OverridesApply(OverrideFindAsset find, void *user);
 // The CoD Xe images folder, games\iw5\images\<name>.dds, read when the plugin starts whether or not a mod is
 // active (an image the active mod also carries is taken from the mod). Writes those images only, from the first
@@ -42,6 +49,14 @@ void OverridesNoteMapImage(const char *map, const char *name, const void *image,
 // Copies the active mod's .gscbin for <name> into the zone script <zoneScript> (its bytecode into the zone's
 // script memory, its buffer and lengths into the zone's ScriptFile). False when there is none or it does not fit.
 bool OverridesServeScript(const char *name, void *zoneScript);
+// A rawfile (type 0x24) or string table (0x26) as it registers: when the active mod has a file for <name>, the
+// zone's asset <zoneAsset> takes the mod's data (prepared when the mod folder was read) before the game's
+// registration routine runs, so a file the game reads while its zone still loads is the mod's. True when it carries
+// the mod's data. Database thread: no heap, no file access.
+bool OverridesServeAsset(int type, const char *name, void *zoneAsset);
+// After the registration of an asset OverridesServeAsset served: <registered> is the asset the zone's slot uses and
+// <loaded> the one the returned entry holds. Notes them for teardown. Database thread: no heap.
+void OverridesNoteServedAsset(int type, const char *name, void *registered, void *loaded);
 // Notes the image <name> as it registers (asset registration hook, database thread) when the images folder
 // or the active mod has a file for it; OverridesApplyPendingImages writes it on the first frame its texture is set
 // up. No heap, no file access.
@@ -64,6 +79,35 @@ void OverridesApplyMatchRulesGametypes(OverrideFindAsset find, void *user);
 // maps/mp/gametypes/gtnw.txt is loaded; only the TU24 list (its stored bytes compared) is changed. Teardown restores
 // the asset. Frame thread, database idle; no heap.
 void OverridesApplyGametypeList(OverrideFindAsset find, void *user);
+// Whether the game will run the gtnw script CodXe serves (mods\gtnw, or a loaded mod's): the overrides
+// module is on and gtnw.gscbin was read and accepted at start. The same for the whole launch. Without it
+// OverridesApplyGametypeList leaves gtnw out of the server's list, so the server runs dm for it instead of the
+// game's own gtnw script (which hangs the load); the mode row, match rules entry and menu zone are as always.
+bool OverridesGtnwScriptServed();
+// The mode's description in the Alternate game modes menu (localize entry OBJECTIVES_GTNW, which the menu shows for
+// the gtnw row): in the frontend, while this module's gtnw row is in the mode table, the game's text followed by a
+// note that the mode needs a map with a nuke site (or that its script is not loaded); the game's own text in a match. Teardown puts it back. Frame
+// thread, database idle; no heap.
+void OverridesApplyModeDescription(OverrideFindAsset find, void *user, bool frontend);
+// A map's entities as they register (asset registration hook, database thread): notes whether they hold the nuke
+// site entity (targetname gtnw_zone), adds a map the nuke site record does not hold to it with that answer, and logs
+// it while gtnw is in the mode lists. No heap.
+void OverridesNoteMapEnts(const void *mapEnts);
+// The nuke site record: 1 when Global Thermonuclear War starts on map, 0 when it does not, -1 when the record does
+// not hold the map. The record is mods\gtnw\mapsites.txt (codxe:\mapsites.txt when the mod folder has none;
+// shipped with every stock map, editable); the plugin never changes an entry of the file and adds a map that is
+// not listed when its entities register. The start hooks of
+// the custom-map menu refuse a gtnw start on a map with 0 before anything loads; behind them the overrides module
+// ends a gtnw start on such a map when the game starts on it (server thread, the game's own error). Any thread.
+int OverridesMapNukeSite(const char *map);
+// The text of that refusal, in the lobby and in the game's error.
+const char *OverridesNoNukeSiteText();
+// Appends the maps the nuke site record's file does not hold yet to it. Frame thread; no heap.
+void OverridesSaveMapSites();
+// Puts back what the gtnw functions above changed and still holds this module's copy; returns how many assets
+// were put back. Called at teardown by the overrides module and by the custom-map menu (which applies them also
+// when the overrides module is left out), while the title is still mapped.
+unsigned OverridesRestoreGametypeAssets();
 // The last state of OverridesApplyGametypeList ("gtnw added", "... not found", the refusal), for the map-load
 // report.
 const char *OverridesGametypeListState();
@@ -76,6 +120,19 @@ unsigned OverridesFileCount();
 const char *OverridesModName();
 // codxe path of the active mod's mod.ff, or empty.
 const char *OverridesModFastfilePath();
+// The mods that are read, in the order their zones load: the base mods ("base_mods" in codxe.json) in list order,
+// then the active mod. A later mod wins over an earlier one. The names and paths are fixed from the module's
+// constructor on; the functions take no heap and no lock.
+unsigned OverridesModCount();
+// The folder name of that mod, or empty.
+const char *OverridesModNameAt(unsigned index);
+bool OverridesModIsActive(unsigned index);
+// codxe path of that mod's mod.ff, or empty when it has none.
+const char *OverridesModFastfilePathAt(unsigned index);
+// The zone that mod's mod.ff is loaded as: "mod" for the active mod, "mod_base<n>" for base mod n.
+const char *OverridesModZoneAt(unsigned index);
+// The mod whose mod.ff is the zone of that name, or -1 (also for a mod without a mod.ff).
+int OverridesModOfZone(const char *zone);
 // imagedump: writes each named image to codxe:\dump\images\<name>.dds. names are the command's arguments; with
 // none, the names come from <mod>\imagedump.txt (one per line).
 void OverridesImageDump(OverrideFindAsset find, void *user, const char *const *names, unsigned count);

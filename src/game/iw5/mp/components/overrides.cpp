@@ -26,11 +26,13 @@ const int TYPE_STRINGTABLE = 0x26;
 const int TYPE_SCRIPTFILE = 0x25;
 const int TYPE_STRUCTURED_DATA_DEF = 0x28;
 const int TYPE_MAP_ENTS = 0x11;
+const int TYPE_LOCALIZE = 0x19;
 
 const unsigned MAX_RAWFILES = 64;
 const unsigned MAX_STRING_TABLES = 32;
 const unsigned MAX_IMAGES = 32;
 const unsigned MAX_SCRIPTS = 64;
+const unsigned SCRIPT_ZONES = 2; // loaded zones that can carry one replaced script at a time
 const unsigned NAME_CAPACITY = 96;
 const unsigned PATH_CAPACITY = 192;
 const unsigned MAP_CAPACITY = 64;
@@ -120,7 +122,7 @@ struct ImageAsset
     unsigned char mapType, semantic, category, flags;
     int cardMemory;                      // 0x3C
     unsigned short width, height, depth; // 0x40
-    unsigned char levelCount, cached;    // 0x46
+    unsigned char levelCount, streaming; // 0x46; streaming: not 0 for an image the game loads in parts
     unsigned char *pixels;               // 0x48
     struct
     {
@@ -133,24 +135,54 @@ static_assert(sizeof(RawFileAsset) == 16 && sizeof(StringTableAsset) == 16 && si
               "asset layout");
 static_assert(sizeof(D3DBaseTexture) == 52 && sizeof(ImageAsset) == 112, "image layout");
 
+// Loaded copies of one rawfile or string table that can carry the mod's data at a time (two zones can hold an asset of
+// the same name, and a zone that loads again registers its copy before the old one is gone).
+const unsigned ASSET_COPIES = 4;
+
+// A repointed rawfile with its own fields (put back by the destructor).
+struct RawStock
+{
+    RawFileAsset *asset;
+    int compressed, length;
+    const char *buffer;
+};
 struct RawOverride
 {
     char name[NAME_CAPACITY];
-    unsigned char *stream; // zlib stream of stored blocks
+    unsigned char *stream; // zlib stream of stored blocks, written when the mod folder is read
     int streamLength, length;
-    RawFileAsset *asset; // the asset repointed, with its own fields (put back by the destructor)
-    int stockCompressed, stockLength;
-    const char *stockBuffer;
+    RawStock held[ASSET_COPIES];
+    RawStock zone;          // the zone's asset as it registered, before it took the mod's data
+    const void *refused;    // the asset last refused for want of a free place in held (logged once)
+    unsigned registrations; // times served at registration (the first few are logged)
 };
 
+// A repointed string table with its own fields (put back by the destructor).
+struct TableStock
+{
+    StringTableAsset *asset;
+    int rows, columns;
+    format::Cell *values;
+};
 struct TableOverride
 {
     char name[NAME_CAPACITY];
-    format::Cell *cells;
+    format::Cell *cells; // cut and hashed when the mod folder is read
+    char *text;          // the file's text; the cell texts point into it
     int rows, columns;
-    StringTableAsset *asset; // the asset repointed, with its own fields (put back by the destructor)
-    int stockRows, stockColumns;
-    void *stockValues;
+    TableStock held[ASSET_COPIES];
+    TableStock zone;
+    const void *refused;
+    unsigned registrations;
+};
+
+// What identifies the texture an image has loaded now: a streamed image changes its size and both blocks from one
+// stream level to the next.
+struct ImageKey
+{
+    const ImageAsset *image;
+    const unsigned char *pixels, *top;
+    unsigned short width, height;
 };
 
 struct ImageOverride
@@ -159,9 +191,37 @@ struct ImageOverride
     char path[PATH_CAPACITY];
     format::DdsInfo info;
     unsigned size;
+    // A streamed image (weapon textures) is loaded at a smaller size first and at its full size later. What the file
+    // was last written into, or refused for: the loaded size and texture memory, so a change of either is written
+    // again; and some of the written texels (appliedAt: null when nothing is compared), so a texture the game filled
+    // again is too. And what the log last said for this image, so each loaded size is logged once.
     const ImageAsset *applied;
-    const unsigned char *appliedPixels;
-    unsigned appliedWord;
+    const unsigned char *appliedPixels, *appliedTop, *appliedAt, *appliedMipAt;
+    unsigned appliedBytes, appliedMipBytes, appliedSamples, appliedSignature;
+    unsigned short appliedWidth, appliedHeight;
+    bool appliedRefused;
+    // The streamed image of that name the periodic pass found loaded; the frame thread follows it every frame
+    // (WatchStreamedImages). seen: its texture at the last look, a change is a stream level change.
+    const void *volatile watch;
+    ImageKey seen;
+    unsigned waitFrames;           // frames the game's texture header has not been set up for the level seen
+    unsigned rewrites;             // writes into the same texture because its texels were no longer the file's
+    DWORD rewriteTick;             // when the last of them started
+    unsigned changedWhileWritten;  // frame-thread writes dropped because the image changed before they ended
+    // What the stream hook (StreamFlush_Hook, on the game's stream threads) last saw of the watched image and did:
+    // hookKey the texture, hookOurs 1 when every level of it above the mip tail holds the file's texels, hookDone 1
+    // when that is so and the frame thread has nothing to write. hookWrites: writes since the last log line.
+    ImageKey hookKey;
+    volatile LONG hookOurs, hookDone, hookWrites;
+    // Parts of the image the game's stream worker has read from its image file (SetStreamPart_Hook), and that count
+    // at the hook's last look: no new part means the texels of a changed texture are the ones that were loaded.
+    volatile LONG loads;
+    LONG hookLoads;
+    unsigned doneFrames; // frames the level seen has been complete and in place
+    unsigned short loggedWidth, loggedHeight;
+    const ImageAsset *logged;
+    const char *loggedRefusal;
+    unsigned unlogged; // writes and refusals at a size already logged, since that line
     char map[MAP_CAPACITY];          // The usermaps folder of a per-map image; empty for the mod's
     const void *volatile registered; // the image a zone of that map registered (database thread)
     bool base;                       // From the CoD Xe images folder (always on, no mod needed)
@@ -190,21 +250,87 @@ struct ScriptOverride
     char name[NAME_CAPACITY];
     unsigned char *data;
     ScriptAsset asset;
-    // The zone script the mod's bytecode was copied into, its own fields and the bytecode bytes overwritten
-    // (backup: bytecodeLen bytes, allocated with the file at start).
+    // The zone scripts the mod's bytecode was copied into (two loaded zones can hold a script of the same name),
+    // each with its own fields and the bytecode bytes overwritten (backup: SCRIPT_ZONES blocks of bytecodeLen bytes,
+    // allocated with the file at start).
     unsigned char *backup;
-    ScriptAsset *zone;
-    ScriptAsset stock;
+    ScriptAsset *zone[SCRIPT_ZONES];
+    ScriptAsset stock[SCRIPT_ZONES];
 };
 ScriptOverride g_scripts[MAX_SCRIPTS];
 unsigned g_scriptServed = 0;
+unsigned g_scriptCheckLines = 0; // lines OverridesScriptCheck has logged this launch
+// Global Thermonuclear War, the one mode this module adds. It ships as the mod folder mods\gtnw, its files at their
+// game paths (maps\mp\gametypes\gtnw.gscbin, and the nuke site record mapsites.txt at the folder root); the folder
+// is read whether or not it is the active mod or a base mod. The names of its assets and files below are made from
+// MODE_NAME. Still specific to this mode until modes are read from their mod folders: its localize keys, the nuke
+// site entity (MODE_SITE_TARGET) and the TU24 site check.
+#define MODE_NAME "gtnw"
+#define MODE_SITE_TARGET MODE_NAME "_zone"
+#define MODE_MOD_FOLDER "codxe:\\mods\\" MODE_NAME
+#define MODE_SCRIPT "maps/mp/gametypes/" MODE_NAME
+
 // The mode table copy with the gtnw row (OverridesApplyModeRows).
 const char *const ModeRowGtnw[6] = {
-    "gtnw", "PLAYERCARDS_TITLE_GLOBALTHERMO", "OBJECTIVES_GTNW", "weapon_missing_image", "1", "1"};
+    MODE_NAME, "PLAYERCARDS_TITLE_GLOBALTHERMO", "OBJECTIVES_GTNW", "weapon_missing_image", "1", "1"};
 format::Cell g_modeCells[64 * 6];
 StringTableAsset *g_modeTable = nullptr;
 format::Cell *g_modeStock = nullptr;
 int g_modeStockRows = 0;
+
+// The mode's script as the game names it, and whether the note that it is not served was logged this launch.
+const char GtnwScriptName[] = MODE_SCRIPT;
+bool g_gtnwMissingLogged = false;
+bool g_gtnwUnseenLogged = false; // a gtnw start with no map entities seen was logged
+
+// The mode's description in the frontend (OverridesApplyModeDescription): the game's own text with a note that the
+// mode needs a map with a nuke site. A localize entry is its value and its name.
+struct LocalizeEntry
+{
+    const char *value;
+    const char *name;
+};
+const char ModeDescriptionKey[] = "OBJECTIVES_GTNW";
+// On a line of its own; the no-script note in red (^1).
+const char ModeDescriptionNote[] = "\nNeeds a map with a nuke site (Terminal).";
+const char ModeDescriptionNoScript[] = "\n^1Not available: its script is not loaded.";
+char g_modeDescription[256];
+LocalizeEntry *g_modeDescriptionEntry = nullptr;
+const char *g_modeDescriptionStock = nullptr;
+bool g_modeDescriptionLogged = false;
+unsigned g_mapEntsLines = 0; // lines OverridesNoteMapEnts has logged this launch
+// The entities that registered last (database thread, while their map's zone loads): their name and whether they
+// hold the nuke site entity (-1 none read yet, 0 no gtnw_zone, 1 found). The server thread reads it when the game
+// starts on that map, after the zone has loaded (GtnwRefuseWithoutSite).
+char g_mapEntsName[NAME_CAPACITY];
+volatile LONG g_mapEntsSite = -1;
+// The nuke site record: per map, whether Global Thermonuclear War may start on it. The game's own map lists do not
+// say it (every map of mp/basemaps.arena lists the same modes, none of them gtnw), and a map's entities are loaded
+// only with its zone, so the lobby asks this record. It is the file mapsites.txt in the mode's mod folder
+// (mods\gtnw\mapsites.txt; its old place codxe:\mapsites.txt is read when the folder has none), read at start. CoD Xe
+// ships it with every stock map (1 for the map whose nuke site can be played, 0 for the others, also for a map
+// whose entities hold a nuke site outside the playable area), and the player may edit it. An entry of the file is never
+// changed by this plugin. A map the file does not list (a new map) is added when its entities register (database
+// thread), from whether they hold a gtnw_zone, and appended to the file from the frame thread
+// (OverridesSaveMapSites). Read by the lobby's start (OverridesMapNukeSite, frame thread) and by the check at the
+// game's start (server thread). Names are stored once and never moved; the count is published last.
+const unsigned MAX_MAP_SITES = 128;
+const unsigned MAP_SITE_NAME = 40;
+const char MAP_SITES_PATH[] = MODE_MOD_FOLDER "\\mapsites.txt";
+const char LEGACY_MAP_SITES_PATH[] = "codxe:\\mapsites.txt";
+const char *g_mapSitesPath = MAP_SITES_PATH; // the file that is read and appended to (ReadMapSites)
+struct MapSite
+{
+    char map[MAP_SITE_NAME]; // lower case
+    volatile LONG site;      // 0 gtnw does not start on it, 1 it does
+    volatile LONG saved;     // the file has this entry
+};
+MapSite g_mapSites[MAX_MAP_SITES];
+volatile LONG g_mapSiteCount = 0;
+volatile LONG g_mapSitesLock = 0;  // writers only
+volatile LONG g_mapSitesDirty = 0; // an entry is not in the file yet
+bool g_mapSitesWriteLogged = false;
+char g_mapSitesText[8192];
 
 // The match rules gametype enum copy with gtnw (OverridesApplyMatchRulesGametypes).
 const unsigned MAX_GAMETYPE_ENTRIES = 64;
@@ -241,15 +367,47 @@ RawOverride g_rawfiles[MAX_RAWFILES];
 TableOverride g_tables[MAX_STRING_TABLES];
 ImageOverride g_images[MAX_IMAGES];
 unsigned g_rawfileCount = 0, g_tableCount = 0, g_imageCount = 0, g_fileCount = 0, g_logLines = 0, g_scriptCount = 0;
+unsigned g_leftAlone = 0; // notes and script data in the mod folder: not overrides
 char g_modFastfile[PATH_CAPACITY] = {};
 char g_modName[NAME_CAPACITY] = {};
+// The mods that are read, in the order their zones load: the base mods ("base_mods" in codxe.json) in list order,
+// then the active mod. The active mod's mod.ff is the zone "mod"; base mod n's is the zone "mod_base<n>".
+const unsigned MAX_MODS = Config::MAX_BASE_MODS + 1;
+struct ModEntry
+{
+    char name[64];
+    char zone[16];
+    char fastfile[PATH_CAPACITY]; // codxe path of its mod.ff, or empty
+    bool active;
+};
+ModEntry g_mods[MAX_MODS];
+unsigned g_modCount = 0;
+unsigned g_readingMod = 0;  // the mod whose folder ReadModFolder is reading
+unsigned g_hiddenFiles = 0; // files of that folder a mod read before it (one that wins over it) also has
 char g_dumpList[PATH_CAPACITY] = {};
-unsigned char *g_staging = nullptr; // the largest replacement image, read at apply time
-// The staging block is used by the frame thread (periodic pass) and the database thread (the image as it
-// registers); whoever takes this flag uses it, the other skips and tries again later.
-volatile LONG g_stagingBusy = 0;
-unsigned g_stagingSize = 0;
 size_t g_loadedBytes = 0;
+// 1 while the lists above are complete and belong to this launch: from the end of the constructor to the start of
+// the destructor. The registration path (database thread) serves nothing outside that time, so it never sees a list
+// that is being read, or the data of an earlier launch that the next constructor frees.
+volatile LONG g_serveReady = 0;
+// 1 while images may be read and written: from the end of the constructor to the first step of the destructor.
+// Every image path (the frame thread's passes, the texture header hook, the worker) looks at it first, and the
+// destructor waits until none of them is inside (g_imageInside) before it goes on.
+volatile LONG g_imagesLive = 0;
+volatile LONG g_imageInside = 0;
+struct ImageGate
+{
+    bool live;
+    ImageGate()
+    {
+        InterlockedIncrement(&g_imageInside);
+        live = g_imagesLive != 0;
+    }
+    ~ImageGate()
+    {
+        InterlockedDecrement(&g_imageInside);
+    }
+};
 
 void Log(const char *format, ...)
 {
@@ -262,6 +420,24 @@ void Log(const char *format, ...)
     _vsnprintf_s(text, sizeof(text), _TRUNCATE, format, args);
     va_end(args);
     codxe_log::Print("[codxe][IW5][Overrides] %s\n", text);
+}
+
+// Lines about streamed images (a stream level change, its write or refusal) have a count of their own: a weapon
+// texture changes its level many times in a match, and those lines must not use up the lines above.
+unsigned g_streamLogLines = 0;
+void StreamLog(const char *format, ...)
+{
+    if (g_streamLogLines >= 192)
+        return;
+    ++g_streamLogLines;
+    char text[256];
+    va_list args;
+    va_start(args, format);
+    _vsnprintf_s(text, sizeof(text), _TRUNCATE, format, args);
+    va_end(args);
+    codxe_log::Print("[codxe][IW5][Overrides] %s\n", text);
+    if (g_streamLogLines == 192)
+        codxe_log::Print("[codxe][IW5][Overrides] further lines about streamed images are not logged\n");
 }
 
 void Copy(char *out, size_t capacity, const char *text)
@@ -291,7 +467,7 @@ bool SameNameNoCase(const char *a, const char *b)
     }
 }
 
-// Reads a whole small file (constructor only: heap).
+// Reads a whole small file (constructor only: heap). A file over a limit is refused and logged.
 unsigned char *ReadWholeFile(const char *path, size_t &size, size_t extra)
 {
     size = 0;
@@ -301,7 +477,12 @@ unsigned char *ReadWholeFile(const char *path, size_t &size, size_t extra)
         return nullptr;
     const DWORD length = GetFileSize(file, nullptr);
     unsigned char *data = nullptr;
-    if (length != INVALID_FILE_SIZE && length <= MAX_FILE_BYTES && g_loadedBytes + length + extra <= MAX_LOADED_BYTES)
+    if (length == INVALID_FILE_SIZE || length > MAX_FILE_BYTES)
+        Log("file %s refused: larger than %u MB", path, static_cast<unsigned>(MAX_FILE_BYTES >> 20));
+    else if (g_loadedBytes + length + extra > MAX_LOADED_BYTES)
+        Log("file %s refused: the mod's rawfiles, string tables and scripts may take %u MB together", path,
+            static_cast<unsigned>(MAX_LOADED_BYTES >> 20));
+    else
     {
         data = static_cast<unsigned char *>(malloc(length + extra + 1));
         DWORD read = 0;
@@ -321,6 +502,16 @@ unsigned char *ReadWholeFile(const char *path, size_t &size, size_t extra)
     return data;
 }
 
+// Frees a block ReadWholeFile returned for a file that is not kept after all (size: the file's size plus its extra),
+// so a refused file takes nothing from the limit for all files.
+void Unread(void *data, size_t size)
+{
+    if (!data)
+        return;
+    free(data);
+    g_loadedBytes -= size;
+}
+
 void AddRawfile(const char *asset, const char *path)
 {
     if (g_rawfileCount >= MAX_RAWFILES)
@@ -332,7 +523,7 @@ void AddRawfile(const char *asset, const char *path)
     unsigned char *stream = static_cast<unsigned char *>(malloc(format::StoredZlibSize(size)));
     if (!stream)
     {
-        free(data);
+        Unread(data, size);
         return;
     }
     RawOverride &o = g_rawfiles[g_rawfileCount++];
@@ -350,28 +541,38 @@ void AddStringTable(const char *asset, const char *path)
     size_t size = 0;
     char *text = reinterpret_cast<char *>(ReadWholeFile(path, size, 0));
     unsigned rows = 0, columns = 0;
-    const bool parsed = text && format::ParseCsv(text, size, nullptr, 0, rows, columns);
-    if (!parsed || !rows || static_cast<unsigned long long>(rows) * columns > MAX_CELLS)
+    // The counting pass takes any table; every limit is checked here, when the file is read, so each refusal has its
+    // log line (a table of more than 256 columns was only refused by the cell pass, without one).
+    const bool counted = text && format::ParseCsv(text, size, nullptr, 0, rows, columns);
+    const char *refused = nullptr;
+    if (!counted)
+        refused = "unreadable";
+    else if (columns > format::MAX_CSV_COLUMNS)
+        refused = "more than 256 columns";
+    else if (!rows)
+        refused = "no rows";
+    else if (static_cast<unsigned long long>(rows) * columns > MAX_CELLS)
+        refused = "more than 16384 cells";
+    format::Cell *cells = nullptr;
+    if (!refused)
     {
-        // C-m6: say why (ParseCsv refuses more than 256 columns).
-        Log("stringtable %s refused: %s", asset,
-            !text     ? "unreadable"
-            : !parsed ? "more than 256 columns"
-            : !rows   ? "no rows"
-                      : "more than 16384 cells");
-        free(text);
-        return;
+        cells = static_cast<format::Cell *>(malloc(sizeof(format::Cell) * rows * columns));
+        if (!cells)
+            refused = "no memory for the cells";
+        else if (!format::ParseCsv(text, size, cells, rows * columns, rows, columns))
+            refused = "not a table";
     }
-    format::Cell *cells = static_cast<format::Cell *>(malloc(sizeof(format::Cell) * rows * columns));
-    if (!cells || !format::ParseCsv(text, size, cells, rows * columns, rows, columns))
+    if (refused)
     {
+        Log("stringtable %s refused: %s", asset, refused);
         free(cells);
-        free(text);
+        Unread(text, size);
         return;
     }
     TableOverride &o = g_tables[g_tableCount++];
     Copy(o.name, sizeof(o.name), asset);
-    o.cells = cells; // the cell texts point into text, which stays allocated
+    o.cells = cells;
+    o.text = text;
     o.rows = static_cast<int>(rows);
     o.columns = static_cast<int>(columns);
 }
@@ -402,8 +603,6 @@ void AddImage(const char *asset, const char *path, const char *map)
     Copy(o.map, sizeof(o.map), map);
     o.registered = nullptr;
     o.base = false;
-    if (size > g_stagingSize)
-        g_stagingSize = size;
     ++g_imageCount;
 }
 
@@ -417,8 +616,8 @@ bool AddScript(const char *asset, const char *path)
     format::GscBinInfo info;
     if (!data || !format::ParseGscBin(data, size, info))
     {
-        free(data);
-        Log("script %s refused: not a gsc-tool .gscbin", asset);
+        Log("script %s refused: %s", asset, data ? "not a gsc-tool .gscbin" : "unreadable");
+        Unread(data, size + 4);
         return false;
     }
     ScriptOverride &o = g_scripts[g_scriptServed];
@@ -436,11 +635,12 @@ bool AddScript(const char *asset, const char *path)
     o.asset.buffer = reinterpret_cast<const char *>(data + 16);
     o.asset.bytecode = bytecode + pad;
     o.seen = -1;
-    o.backup = static_cast<unsigned char *>(malloc(info.bytecodeLen));
-    o.zone = nullptr;
+    o.backup = static_cast<unsigned char *>(malloc(info.bytecodeLen * SCRIPT_ZONES));
+    for (unsigned k = 0; k < SCRIPT_ZONES; ++k)
+        o.zone[k] = nullptr;
     if (!o.backup)
     {
-        free(data);
+        Unread(data, size + 4);
         o.data = nullptr;
         Log("script %s refused: no memory for the bytecode backup", asset);
         return false;
@@ -448,6 +648,37 @@ bool AddScript(const char *asset, const char *path)
     ++g_scriptServed;
     Log("script %s read: %u bytes of bytecode", asset, info.bytecodeLen);
     return true;
+}
+
+// Whether a mod read before this one (the active mod, or a base mod later in the list: either wins over it) already
+// supplied that file. The folders are read from the highest priority down, so the first file of a name stays.
+bool SuppliedBefore(format::FileKind kind, const char *asset)
+{
+    switch (kind)
+    {
+    case format::FILE_IMAGE:
+        for (unsigned i = 0; i < g_imageCount; ++i)
+            if (!g_images[i].map[0] && !g_images[i].base && SameNameNoCase(g_images[i].name, asset))
+                return true;
+        return false;
+    case format::FILE_SCRIPT:
+        for (unsigned i = 0; i < g_scriptServed; ++i)
+            if (SameNameNoCase(g_scripts[i].name, asset))
+                return true;
+        return false;
+    case format::FILE_STRING_TABLE:
+        for (unsigned i = 0; i < g_tableCount; ++i)
+            if (SameNameNoCase(g_tables[i].name, asset))
+                return true;
+        return false;
+    case format::FILE_RAWFILE:
+        for (unsigned i = 0; i < g_rawfileCount; ++i)
+            if (SameNameNoCase(g_rawfiles[i].name, asset))
+                return true;
+        return false;
+    default:
+        return false;
+    }
 }
 
 void ReadModFolder(const std::string &root, const std::string &relative)
@@ -473,10 +704,22 @@ void ReadModFolder(const std::string &root, const std::string &relative)
         std::replace(path.begin(), path.end(), '/', '\\');
         path = filesystem::JoinPath(root.c_str(), path.c_str());
         char asset[NAME_CAPACITY];
-        switch (format::ClassifyModFile(child.c_str(), asset, sizeof(asset)))
+        const format::FileKind kind = format::ClassifyModFile(child.c_str(), asset, sizeof(asset));
+        if (SuppliedBefore(kind, asset))
+        {
+            // Two mods carry the file: the one that wins was read first and keeps it.
+            if (g_hiddenFiles < 8)
+                Log("file %s of mod %s not used: a mod that comes after it has the same file", child.c_str(),
+                    g_mods[g_readingMod].name);
+            ++g_hiddenFiles;
+            continue;
+        }
+        switch (kind)
         {
         case format::FILE_MOD_ZONE:
-            Copy(g_modFastfile, sizeof(g_modFastfile), path.c_str());
+            Copy(g_mods[g_readingMod].fastfile, sizeof(g_mods[g_readingMod].fastfile), path.c_str());
+            if (g_mods[g_readingMod].active)
+                Copy(g_modFastfile, sizeof(g_modFastfile), path.c_str());
             ++g_fileCount;
             break;
         case format::FILE_IMAGE:
@@ -503,6 +746,9 @@ void ReadModFolder(const std::string &root, const std::string &relative)
         default:
             if (format::IsShellFile(child.c_str()))
                 Log("file %s ignored", child.c_str());
+            else if (format::IsModInfoFile(child.c_str()) || format::IsNoteFile(child.c_str()) ||
+                     format::IsScriptDataFile(child.c_str()))
+                ++g_leftAlone;
             break;
         }
     } while (FindNextFileA(search, &data));
@@ -590,30 +836,37 @@ unsigned ReadBaseImages()
 }
 
 #if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
-// CodXe's Global Thermonuclear War script, codxe:\scripts\maps\mp\gametypes\gtnw.gscbin
-// (games\iw5\scripts), read whether or not a mod is active and served like a mod's .gscbin (copied over the
-// zone script's bytecode at its registration, never longer than it). The TU24 gtnw.gsc fires the nuke when a team's
-// capture reaches 100, but TU24's _nuke.gsc no longer ends the match, so the match ran on; the CodXe script ends it
-// for the capturing team once the nuke detonates (level notify "nuke_death"), the way endgame (_gamelogic) still
-// allows for gtnw (level.gtnw, nuke flag). Only that script name is taken from this folder; the active mod's own
-// gtnw.gscbin is used instead when it has one. Constructor only: heap.
-const char BASE_GTNW_SCRIPT[] = "codxe:\\scripts\\maps\\mp\\gametypes\\gtnw.gscbin";
+// CodXe's Global Thermonuclear War script, maps\mp\gametypes\gtnw.gscbin in the mode's mod folder (mods\gtnw), read
+// whether or not that mod is active or a base mod and served like a mod's .gscbin (copied over the zone script's
+// bytecode at its registration, never longer than it). The TU24 gtnw.gsc fires the nuke when a team's capture reaches
+// 100, but TU24's _nuke.gsc no longer ends the match, so the match ran on; the CodXe script ends it for the capturing
+// team once the nuke detonates (level notify "nuke_death"), the way endgame (_gamelogic) still allows for gtnw
+// (level.gtnw, nuke flag). Only that script name is taken from the folder; a loaded mod's own gtnw.gscbin is used
+// instead when it has one. When the folder has no script, its old place codxe:\scripts\maps\mp\gametypes\gtnw.gscbin
+// is read. Constructor only: heap.
+const char MODE_SCRIPT_FILE[] = MODE_MOD_FOLDER "\\maps\\mp\\gametypes\\" MODE_NAME ".gscbin";
+const char LEGACY_MODE_SCRIPT_FILE[] = "codxe:\\scripts\\maps\\mp\\gametypes\\" MODE_NAME ".gscbin";
 void ReadBaseGtnwScript()
 {
-    static const char name[] = "maps/mp/gametypes/gtnw";
     for (unsigned i = 0; i < g_scriptServed; ++i)
-        if (SameNameNoCase(g_scripts[i].name, name))
+        if (SameNameNoCase(g_scripts[i].name, GtnwScriptName))
         {
-            Log("gtnw script: the active mod's file is used, not %s", BASE_GTNW_SCRIPT);
+            Log("gtnw script: the file of a loaded mod is used, not %s", MODE_SCRIPT_FILE);
             return;
         }
-    if (GetFileAttributesA(BASE_GTNW_SCRIPT) == 0xFFFFFFFFu) // no such file
+    const char *path = MODE_SCRIPT_FILE;
+    if (GetFileAttributesA(path) == 0xFFFFFFFFu) // no such file
     {
-        Log("gtnw script: %s not found (the stock gtnw does not end the match on the nuke)", BASE_GTNW_SCRIPT);
-        return;
+        path = LEGACY_MODE_SCRIPT_FILE;
+        if (GetFileAttributesA(path) == 0xFFFFFFFFu)
+        {
+            Log("gtnw script: %s not found (the stock gtnw does not end the match on the nuke)", MODE_SCRIPT_FILE);
+            return;
+        }
+        Log("gtnw script: read from its old place %s; its place is now %s", path, MODE_SCRIPT_FILE);
     }
-    if (AddScript(name, BASE_GTNW_SCRIPT))
-        Log("gtnw script: %s served at registration (the nuke ends the match)", BASE_GTNW_SCRIPT);
+    if (AddScript(GtnwScriptName, path))
+        Log("gtnw script: %s served at registration (the nuke ends the match)", path);
 }
 #endif
 
@@ -661,244 +914,899 @@ format::DdsFormat DdsFormatOf(GPUTEXTUREFORMAT gpu)
 }
 
 // Levels that can be written: every level above the packed mip tail (the tail itself is left as loaded).
-unsigned WritableLevels(const ImageAsset *image, unsigned wanted)
+unsigned WritableLevels(const D3DBaseTexture &texture, unsigned width, unsigned height, unsigned wanted)
 {
-    const unsigned levels = image::xenos_texture::GetTextureLevelCount(&image->texture);
-    const unsigned tail = image->texture.Format.PackedMips
-                              ? image::xenos_texture::GetMipTailBaseLevel(image->width, image->height)
-                              : levels;
+    const unsigned levels = image::xenos_texture::GetTextureLevelCount(&texture);
+    const unsigned tail = texture.Format.PackedMips ? image::xenos_texture::GetMipTailBaseLevel(width, height) : levels;
     unsigned count = wanted < levels ? wanted : levels;
     if (count > tail)
         count = tail;
     return count ? count : 1;
 }
 
-const char *ReplaceImage(const ImageAsset *image, ImageOverride &o)
+// The file's level that has the loaded image's size, and where its data starts in the file. A streamed image is
+// loaded at one of its smaller levels first; the file's level of that size is then the top level written, and the
+// file's smaller levels follow it. False when no level of the file has that size.
+bool FileLevelFor(const ImageOverride &o, unsigned width, unsigned height, GPUTEXTUREFORMAT gpu, unsigned &level,
+                  unsigned &start)
 {
-    if (image->texture.Format.Dimension != GPUDIMENSION_2D)
-        return "not a 2D image";
-    const GPUTEXTUREFORMAT gpu = static_cast<GPUTEXTUREFORMAT>(image->texture.Format.DataFormat);
-    GPUTEXTUREFORMAT wanted;
-    if (!GpuFormat(o.info.format, wanted) || wanted != gpu)
-        return "format differs from the loaded image";
-    if (o.info.width != image->width || o.info.height != image->height)
-        return "size differs from the loaded image";
-    if (!g_staging || o.size > g_stagingSize)
-        return "no staging memory";
-    HANDLE file =
-        CreateFileA(o.path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return "file not readable";
-    DWORD read = 0;
-    const bool ok = ReadFile(file, g_staging, o.size, &read, nullptr) && read == o.size;
-    CloseHandle(file);
-    if (!ok)
-        return "file not readable";
-    const unsigned width = image->width, height = image->height, pitch = image->texture.Format.Pitch;
-    const unsigned levels = WritableLevels(image, o.info.mipCount);
-    unsigned char *base = image::xenos_texture::GetTextureBase(&image->texture, image->pixels);
-    unsigned char *mips = image::xenos_texture::GetTextureMipBase(&image->texture, base, width, height, gpu, 1u);
-    if (!base || (levels > 1 && !mips))
-        return "no texture memory";
-    unsigned offset = 128, textureBytes = image::xenos_texture::CalculateBaseSize(&image->texture, width, height, 1u);
-    for (unsigned level = 1; level < levels; ++level)
-        textureBytes += image::xenos_texture::CalculateTiledLevelSize(width, height, level, gpu, 0u);
-    if (image->cardMemory > 0 && textureBytes > static_cast<unsigned>(image->cardMemory))
-        return "larger than the loaded texture memory";
-    for (unsigned level = 0; level < levels; ++level)
+    start = 128;
+    for (level = 0; level < o.info.mipCount && level < 16u; ++level)
     {
-        const unsigned rowPitch = image::xenos_texture::CalculateLinearRowPitch(width, level, gpu);
-        const unsigned linear = image::xenos_texture::CalculateLinearLevelSize(width, height, level, gpu);
-        const unsigned tiled = image::xenos_texture::CalculateTiledLevelSize(width, height, level, gpu, pitch);
-        if (!rowPitch || !linear || !tiled || offset + linear > o.size)
-            return "mip data missing";
-        image::xenos_texture::ApplyGpuEndian(g_staging + offset, linear,
-                                             static_cast<GPUENDIAN>(image->texture.Format.Endian));
-        unsigned char *destination =
-            level ? mips + image::xenos_texture::CalculateMipLevelOffset(width, height, level, gpu, 1u) : base;
-        if (!image::xenos_texture::TileTextureLevel(width, height, level, gpu, pitch, destination, tiled,
-                                                    g_staging + offset, linear, rowPitch))
-            return "tiling failed";
-        offset += linear;
+        const unsigned w = o.info.width >> level, h = o.info.height >> level;
+        if ((w ? w : 1u) == width && (h ? h : 1u) == height)
+            return true;
+        const unsigned linear = image::xenos_texture::CalculateLinearLevelSize(o.info.width, o.info.height, level, gpu);
+        if (!linear || start + linear >= o.size)
+            return false;
+        start += linear;
     }
-    o.applied = image;
-    o.appliedPixels = image->pixels;
-    o.appliedWord = *reinterpret_cast<const unsigned *>(base);
-    Log("image %s replaced: %ux%u format %u levels %u", o.name, width, height, static_cast<unsigned>(gpu), levels);
+    return false;
+}
+
+// How TU24 streams an image (weapon textures; the image's byte 0x47 is not zero). The image file of a zone holds up
+// to four parts per image (the image's table at 0x4C: width, height, and the bytes up to that part with the level
+// count in the top six bits). The stream worker (0x821F5858) reads a part into memory of the stream pool and then
+// 0x824094A8 copies that part's width, height, level count and byte count into the image, 0x824092A0 stores the
+// block of the smaller levels in the image's pixels pointer (0x48) and 0x824093D0 stores the block of the top level
+// in the image's stream record. The records are 64 bytes per image at 0x82D2CD80, in the order of the image pool
+// (112 bytes per image at 0x82ADA2C4, 0x10C0 images; index function 0x821F0888). An image of 16 texels or less on a
+// side, or with one level, has no block of its own for the top level: everything lies at the pixels pointer.
+// Both functions only mark the image (bit set at 0x83CE2A00). The texture header is built later, by 0x82409B28 on
+// the render side: it clears the header, sets it up for the new size (0x82408700) and gives it the two addresses,
+// base address = top level block, mip address = pixels pointer. Between the two the image already says the new
+// size while the header still describes the old texture. The pool also moves loaded blocks to close gaps
+// (0x8240ADA8), through the same marking. A part is dropped by 0x82409EF0 (one part down) or 0x82409E00 (all: size
+// 1x1, pixels null).
+// So a stream level is complete when the header has the image's size and the record's addresses; that is what the
+// frame thread waits for, every frame, before it writes a replacement.
+const unsigned IMAGE_POOL_ADDRESS = 0x82ADA2C4u, IMAGE_POOL_COUNT = 0x10C0u, STREAM_RECORDS_ADDRESS = 0x82D2CD80u;
+const unsigned char MAPTYPE_2D = 3;
+struct StreamRecord
+{
+    struct
+    {
+        unsigned start, end; // the part's bytes in its image file
+        void *file;
+    } part[4];                                                  // 0x00
+    unsigned short trimPages;                                   // 0x30
+    unsigned short pixelsPages, pixelsHoleStart, pixelsHoleEnd; // 0x32 the block at the pixels pointer, in 4 KB
+                                                                // pages; pages of the mip tail the game left out
+    unsigned short topPages, topSkippedPages;                   // 0x38 the top level's block
+    unsigned char *top;                                         // 0x3C
+};
+static_assert(sizeof(StreamRecord) == 64, "stream record layout");
+int g_streamLayout = 0; // 0 not checked, 1 the game's code is the code read above, 2 it is not
+
+bool StreamLayoutKnown()
+{
+    if (!g_streamLayout)
+    {
+        // 0x821F0888: the image's index in the pool. 0x824093EC: where 0x824093D0 stores the top level's block.
+        static const unsigned index[7] = {0x3D6082AEu, 0x39400070u, 0x396BA2C0u, 0x392B0004u,
+                                          0x7D091850u, 0x7C6853D6u, 0x4E800020u};
+        static const unsigned record[7] = {0x3D6082CDu, 0x546A3032u, 0x392B4880u, 0x7FA3EB78u,
+                                           0x3D690006u, 0x390B853Cu, 0x7FAA412Eu};
+        void *const a = reinterpret_cast<void *>(0x821F0888u), *const b = reinterpret_cast<void *>(0x824093ECu);
+        g_streamLayout = MmIsAddressValid(a) && MmIsAddressValid(b) && !std::memcmp(a, index, sizeof(index)) &&
+                                 !std::memcmp(b, record, sizeof(record))
+                             ? 1
+                             : 2;
+    }
+    return g_streamLayout == 1;
+}
+
+const StreamRecord *StreamRecordOf(const ImageAsset *image)
+{
+    const unsigned offset = reinterpret_cast<unsigned>(image) - IMAGE_POOL_ADDRESS;
+    if (!image->streaming || offset % sizeof(ImageAsset) || offset / sizeof(ImageAsset) >= IMAGE_POOL_COUNT ||
+        !StreamLayoutKnown())
+        return nullptr;
+    return reinterpret_cast<const StreamRecord *>(STREAM_RECORDS_ADDRESS) + offset / sizeof(ImageAsset);
+}
+
+ImageKey KeyOf(const ImageAsset *image)
+{
+    ImageKey key;
+    key.image = image;
+    key.pixels = image->pixels;
+    const StreamRecord *const record = StreamRecordOf(image);
+    key.top = image->streaming ? (record ? record->top : nullptr)
+                               : image::xenos_texture::GetTextureBase(&image->texture, image->pixels);
+    key.width = image->width;
+    key.height = image->height;
+    return key;
+}
+
+bool SameKey(const ImageKey &a, const ImageKey &b)
+{
+    return a.image == b.image && a.pixels == b.pixels && a.top == b.top && a.width == b.width && a.height == b.height;
+}
+
+// Everything a write needs, taken from the image at one moment.
+struct ImagePlan
+{
+    GPUTEXTUREFORMAT gpu;
+    unsigned width, height, pitch, endian;
+    unsigned levels;               // levels written, from the top one
+    unsigned fileLevel, fileStart; // the file's level of the loaded size and where its data starts
+    unsigned char *base, *mips;    // the top level's memory and the smaller levels'
+    unsigned baseLimit, mipLimit;  // bytes the game holds at each
+    unsigned baseBytes;            // tiled bytes of the top level; the smaller levels follow it in the staging block
+    bool streamed;
+};
+
+bool SamePlan(const ImagePlan &a, const ImagePlan &b)
+{
+    return a.gpu == b.gpu && a.width == b.width && a.height == b.height && a.pitch == b.pitch && a.endian == b.endian &&
+           a.levels == b.levels && a.fileLevel == b.fileLevel && a.base == b.base && a.mips == b.mips &&
+           a.baseLimit == b.baseLimit && a.mipLimit == b.mipLimit;
+}
+
+// True when a texture header's address is this block. The game gives the header the block's virtual address
+// (0x824EA528); the block's physical address, as the game derives it at 0x82409888, is accepted as well.
+bool HeaderIs(const unsigned char *header, const unsigned char *block)
+{
+    const unsigned address = reinterpret_cast<unsigned>(block);
+    return header == block ||
+           reinterpret_cast<unsigned>(header) == (address & 0x1FFFF000u) + (((address >> 20u) + 0x200u) & 0x1000u);
+}
+
+// Where the loaded texture's levels are (plan.gpu, width and height are set): null, or why not. wait as PlanImage.
+const char *ImagePlaces(const ImageAsset *image, const D3DBaseTexture &texture, const StreamRecord *record,
+                        ImagePlan &plan, bool &wait)
+{
+    const unsigned headerWidth = static_cast<unsigned>(texture.Format.Size.TwoD.Width) + 1u;
+    const unsigned headerHeight = static_cast<unsigned>(texture.Format.Size.TwoD.Height) + 1u;
+    if (image->streaming)
+    {
+        wait = true;
+        unsigned char *const headerBase =
+            reinterpret_cast<unsigned char *>(static_cast<unsigned>(texture.Format.BaseAddress) << 12u);
+        unsigned char *const headerMips =
+            reinterpret_cast<unsigned char *>(static_cast<unsigned>(texture.Format.MipAddress) << 12u);
+        if (headerWidth != plan.width || headerHeight != plan.height)
+            return "the texture header is not set up for this stream level yet";
+        const unsigned pixelsPages = record->pixelsHoleStart && record->pixelsHoleStart < record->pixelsPages
+                                         ? record->pixelsHoleStart
+                                         : record->pixelsPages;
+        const unsigned pixelsBytes = pixelsPages << 12u;
+        if (record->top)
+        {
+            if (!HeaderIs(headerBase, record->top) ||
+                (texture.Format.MaxMipLevel && !HeaderIs(headerMips, image->pixels)))
+                return "the texture header is not set up for this stream level yet";
+            plan.base = record->top;
+            plan.baseLimit = static_cast<unsigned>(record->topPages) << 12u;
+            plan.mips = image->pixels;
+            plan.mipLimit = pixelsBytes;
+        }
+        else
+        {
+            if (!HeaderIs(headerBase, image->pixels) ||
+                (headerMips &&
+                 (headerMips <= headerBase || static_cast<unsigned>(headerMips - headerBase) > pixelsBytes)))
+                return "the texture header is not set up for this stream level yet";
+            plan.base = image->pixels;
+            plan.mips = headerMips ? image->pixels + (headerMips - headerBase) : nullptr;
+            plan.baseLimit = headerMips ? static_cast<unsigned>(headerMips - headerBase) : pixelsBytes;
+            plan.mipLimit = headerMips ? pixelsBytes - static_cast<unsigned>(headerMips - headerBase) : 0u;
+        }
+        wait = false;
+        if (!plan.baseLimit)
+            return "the game's stream record gives the texture no memory";
+    }
+    else
+    {
+        // The texture the game set up must hold the size the image says is loaded (the write follows that size).
+        if (headerWidth < plan.width || headerHeight < plan.height)
+            return "the loaded texture is smaller than the image says";
+        plan.base = image::xenos_texture::GetTextureBase(&texture, image->pixels);
+        plan.mips = image::xenos_texture::GetTextureMipBase(&texture, plan.base, plan.width, plan.height, plan.gpu, 1u);
+        plan.baseLimit = plan.mipLimit = ~0u;
+    }
     return nullptr;
 }
 
-// The periodic pass prepares an image on a worker thread: the file read, byte swap and tiling (70-100 ms for a
-// 1280x720 image on hardware) go into a private buffer, never into the texture. The frame thread then checks the
-// image is still the one loaded (same asset, pixels and first texture word) and copies the tiled bytes in. One job at
-// a time; it holds the staging block (g_stagingBusy) while it runs, so the registration path waits for it.
-struct ImageJob
+// The checks before a file is written into a loaded image: null with the plan, or why not. wait is set when the
+// reason is that the game has not finished this stream level (see above): not a refusal, the caller looks again on
+// the next frame.
+const char *PlanImage(const ImageAsset *image, const ImageOverride &o, ImagePlan &plan, bool &wait)
 {
-    volatile LONG state; // 0 idle, 1 working, 2 done (error set when refused)
-    ImageOverride *o;
-    const ImageAsset *image;
-    const unsigned char *pixels;
-    unsigned word;
-    unsigned width, height, pitch, levels, endian, size;
-    GPUTEXTUREFORMAT gpu;
-    unsigned char *base, *mips;
-    unsigned baseBytes, mipBytes;
-    unsigned char *tiled; // baseBytes, then mipBytes
-    const char *error;
-    DWORD started, workMs;
-};
-ImageJob g_job = {};
+    wait = false;
+    // The render side rebuilds a streamed image's header while this thread reads it; one copy is checked and used.
+    D3DBaseTexture texture;
+    std::memcpy(&texture, &image->texture, sizeof(texture));
+    const bool streamed = image->streaming != 0;
+    const StreamRecord *const record = StreamRecordOf(image);
+    plan.streamed = streamed;
+    plan.fileLevel = 0;
+    plan.fileStart = 128;
+    plan.gpu = static_cast<GPUTEXTUREFORMAT>(streamed ? image->format & 0x3F : texture.Format.DataFormat);
+    if (streamed)
+    {
+        if (!record)
+            return "a streamed image, and this game's stream records are not the ones this build knows";
+        if (image->mapType != MAPTYPE_2D)
+            return "not a 2D image";
+        wait = true;
+        if (!image->pixels)
+            return "no stream level is loaded";
+        if (texture.Format.Dimension != GPUDIMENSION_2D ||
+            static_cast<GPUTEXTUREFORMAT>(texture.Format.DataFormat) != plan.gpu)
+            return "the texture header is not set up for this stream level yet";
+        wait = false;
+    }
+    else if (texture.Format.Dimension != GPUDIMENSION_2D)
+        return "not a 2D image";
+    GPUTEXTUREFORMAT wanted;
+    if (!GpuFormat(o.info.format, wanted) || wanted != plan.gpu)
+        return "format differs from the loaded image";
+    plan.width = image->width;
+    plan.height = image->height;
+    if (!plan.width || !plan.height)
+        return "the loaded image has no size";
+    const char *const places = ImagePlaces(image, texture, record, plan, wait);
+    if (places)
+        return places;
+    if (!FileLevelFor(o, plan.width, plan.height, plan.gpu, plan.fileLevel, plan.fileStart))
+        return "no level of the file has the loaded image's size";
+    plan.pitch = texture.Format.Pitch;
+    plan.endian = texture.Format.Endian;
+    plan.levels = WritableLevels(texture, plan.width, plan.height, o.info.mipCount - plan.fileLevel);
+    if (!plan.base || !MmIsAddressValid(plan.base) || (plan.levels > 1 && !plan.mips))
+        return "no texture memory";
+    plan.baseBytes = image::xenos_texture::CalculateTiledLevelSize(plan.width, plan.height, 0, plan.gpu, plan.pitch);
+    if (!streamed)
+    {
+        unsigned textureBytes = image::xenos_texture::CalculateBaseSize(&texture, plan.width, plan.height, 1u);
+        for (unsigned level = 1; level < plan.levels; ++level)
+            textureBytes += image::xenos_texture::CalculateTiledLevelSize(plan.width, plan.height, level, plan.gpu, 0u);
+        if (image->cardMemory > 0 && textureBytes > static_cast<unsigned>(image->cardMemory))
+            return "larger than the loaded texture memory";
+    }
+    return nullptr;
+}
 
-DWORD WINAPI ImageJobThread(LPVOID)
+// A few words of the written top level, spread over it: the frame thread compares them every frame for a streamed
+// image, so a level the game loads again into the same memory, or a block it moves over the written one, is written
+// again. 0 when the memory is not readable.
+unsigned ImageSignature(const unsigned char *at, unsigned bytes, unsigned samples)
 {
-    ImageJob &j = g_job;
-    const DWORD begin = GetTickCount();
-    j.error = nullptr;
+    if (!at || bytes < 4u)
+        return 0;
+    unsigned signature = 0x9E3779B9u;
+    const unsigned step = bytes / samples;
+    for (unsigned i = 0; i < samples; ++i)
+    {
+        const unsigned char *const word = at + ((step * i) & ~3u);
+        if (!MmIsAddressValid(const_cast<unsigned char *>(word)))
+            return 0;
+        signature = ((signature << 5u) | (signature >> 27u)) ^ *reinterpret_cast<const unsigned *>(word);
+    }
+    return signature ? signature : 1u;
+}
+
+// The texels compared: of a streamed image eight places of its top level and four of the next one (the game makes
+// the smaller levels of a new stream level from the blocks it had loaded), of any other image its first word.
+unsigned MarkSignature(const ImageOverride &o)
+{
+    const unsigned top = ImageSignature(o.appliedAt, o.appliedBytes, o.appliedSamples);
+    return o.appliedMipAt ? top ^ (ImageSignature(o.appliedMipAt, o.appliedMipBytes, 4u) << 1u) : top;
+}
+
+// What the file was written into or refused for, so the image is left until that changes.
+void MarkImage(ImageOverride &o, const ImageKey &key, const unsigned char *at, unsigned bytes,
+               const unsigned char *mipAt, unsigned mipBytes, bool streamed, bool refused)
+{
+    o.applied = key.image;
+    o.appliedPixels = key.pixels;
+    o.appliedTop = key.top;
+    o.appliedWidth = key.width;
+    o.appliedHeight = key.height;
+    o.appliedRefused = refused;
+    o.appliedAt = at;
+    o.appliedBytes = bytes;
+    o.appliedMipAt = streamed ? mipAt : nullptr;
+    o.appliedMipBytes = mipBytes;
+    o.appliedSamples = streamed ? 8u : 1u;
+    o.appliedSignature = MarkSignature(o);
+}
+
+void MarkRefused(ImageOverride &o, const ImageAsset *image)
+{
+    const ImageKey key = KeyOf(image);
+    // A refusal of an image that is not streamed is kept until its first word changes, as a write is.
+    MarkImage(o, key, image->streaming ? nullptr : key.top, 4u, nullptr, 0u, image->streaming != 0, true);
+}
+
+bool ImageMarked(const ImageOverride &o, const ImageKey &key)
+{
+    if (key.image != o.applied || key.pixels != o.appliedPixels || key.top != o.appliedTop ||
+        key.width != o.appliedWidth || key.height != o.appliedHeight)
+        return false;
+    return !o.appliedAt || MarkSignature(o) == o.appliedSignature;
+}
+
+// One log line per image and loaded size: true when this result (refusal null: written) has not been logged for this
+// loaded image at this size. The game can load a streamed image's level again; a write or refusal at a size already
+// logged is counted, and the next line for the image gives that count (earlier).
+bool ImageLogDue(ImageOverride &o, const ImageAsset *image, const char *refusal, unsigned &earlier)
+{
+    earlier = o.unlogged;
+    if (o.logged == image && o.loggedWidth == image->width && o.loggedHeight == image->height &&
+        o.loggedRefusal == refusal)
+    {
+        ++o.unlogged;
+        return false;
+    }
+    o.logged = image;
+    o.loggedWidth = image->width;
+    o.loggedHeight = image->height;
+    o.loggedRefusal = refusal;
+    o.unlogged = 0;
+    return true;
+}
+
+void LogImageRefused(ImageOverride &o, const ImageAsset *image, const char *refusal, const char *when)
+{
+    unsigned earlier = 0;
+    if (ImageLogDue(o, image, refusal, earlier))
+        (image->streaming ? StreamLog : Log)(
+            "image %s refused%s: %s (loaded %ux%u, file %ux%u with %u levels; %u repeats not logged)", o.name, when,
+            refusal, static_cast<unsigned>(image->width), static_cast<unsigned>(image->height),
+            static_cast<unsigned>(o.info.width), static_cast<unsigned>(o.info.height),
+            static_cast<unsigned>(o.info.mipCount), earlier);
+}
+
+// A file is written into a texture straight from the file: a few rows of blocks are read into a 16 KB buffer and
+// tiled to their place in the texture's memory. No block of memory is taken for images, at start or later, and there
+// is no worker thread. (A block taken by the module's constructor comes out of the system pool, which the
+// dashboard and Xbox Live sign-in share; one taken on a game thread comes out of the title pool, where the game
+// leaves well under 1 MB.)
+unsigned char g_band[16384];       // the frame thread's rows
+unsigned char g_streamBand[16384]; // the rows of the thread inside the stream hook (one at a time)
+const char LARGER[] = "larger than the memory the game holds for this level";
+
+// Tiles the plan's levels from the open file (at the first level's data) into the texture, from <level>, <row> on;
+// both are moved on, level == p.levels when all is written. budget: file bytes this call may read before it
+// returns (the frame thread writes a streamed image over several frames). extents: bytes of each level written so
+// far. Null, or the error; rows written before an error stay.
+const char *TileFromFile(HANDLE file, const ImagePlan &p, unsigned char *band, unsigned bandBytes, unsigned &level,
+                         unsigned &row, unsigned budget, unsigned *extents)
+{
+    unsigned used = 0;
+    while (level < p.levels && level < 16u)
+    {
+        const unsigned rowPitch = image::xenos_texture::CalculateLinearRowPitch(p.width, level, p.gpu);
+        const unsigned linear = image::xenos_texture::CalculateLinearLevelSize(p.width, p.height, level, p.gpu);
+        const unsigned tiled = image::xenos_texture::CalculateTiledLevelSize(p.width, p.height, level, p.gpu, p.pitch);
+        const unsigned mipOffset =
+            level ? image::xenos_texture::CalculateMipLevelOffset(p.width, p.height, level, p.gpu, 1u) : 0u;
+        const unsigned limit = level ? p.mipLimit : p.baseLimit;
+        if (!rowPitch || !linear || !tiled || linear % rowPitch || rowPitch > bandBytes)
+            return "level layout";
+        if (mipOffset >= limit)
+            return LARGER;
+        const unsigned room = limit - mipOffset < tiled ? limit - mipOffset : tiled;
+        unsigned char *const destination = level ? p.mips + mipOffset : p.base;
+        const unsigned rows = linear / rowPitch, rowsPerRead = bandBytes / rowPitch;
+        while (row < rows)
+        {
+            if (used >= budget)
+                return nullptr;
+            if (!g_imagesLive)
+                return "stopped";
+            const unsigned count = rows - row < rowsPerRead ? rows - row : rowsPerRead;
+            DWORD read = 0;
+            if (!ReadFile(file, band, count * rowPitch, &read, nullptr) || read != count * rowPitch)
+                return "mip data missing";
+            image::xenos_texture::ApplyGpuEndian(band, count * rowPitch, static_cast<GPUENDIAN>(p.endian));
+            size_t extent = extents[level];
+            if (!image::xenos_texture::TileTextureRows(p.width, p.height, level, p.gpu, p.pitch, destination, room,
+                                                       band, count * rowPitch, rowPitch, row, count, &extent))
+                return LARGER;
+            extents[level] = static_cast<unsigned>(extent);
+            row += count;
+            used += count * rowPitch;
+        }
+        ++level;
+        row = 0;
+    }
+    return nullptr;
+}
+
+HANDLE OpenAtLevel(const ImageOverride &o, const ImagePlan &plan)
+{
     HANDLE file =
-        CreateFileA(j.o->path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    DWORD read = 0;
+        CreateFileA(o.path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE &&
+        SetFilePointer(file, static_cast<LONG>(plan.fileStart), nullptr, FILE_BEGIN) != plan.fileStart)
+    {
+        CloseHandle(file);
+        file = INVALID_HANDLE_VALUE;
+    }
+    return file;
+}
+
+// Writes all the plan's levels in one go. Null, or the error.
+const char *WriteWhole(const ImageOverride &o, const ImagePlan &plan, unsigned char *band, unsigned bandBytes)
+{
+    HANDLE file = OpenAtLevel(o, plan);
     if (file == INVALID_HANDLE_VALUE)
-        j.error = "file not readable";
+        return "file not readable";
+    unsigned level = 0, row = 0, extents[16] = {};
+    const char *const error = TileFromFile(file, plan, band, bandBytes, level, row, ~0u, extents);
+    CloseHandle(file);
+    return error;
+}
+
+// The image is marked as holding the file: the texels compared later lie in the top level and the next one.
+void MarkWritten(ImageOverride &o, const ImageKey &key, const ImagePlan &p)
+{
+    const unsigned top = image::xenos_texture::CalculateTiledLevelSize(p.width, p.height, 0, p.gpu, p.pitch);
+    const unsigned next =
+        p.levels > 1 ? image::xenos_texture::CalculateTiledLevelSize(p.width, p.height, 1, p.gpu, p.pitch) : 0u;
+    MarkImage(o, key, p.base, top < p.baseLimit ? top : p.baseLimit, p.levels > 1 ? p.mips : nullptr,
+              next < p.mipLimit ? next : p.mipLimit, p.streamed, false);
+}
+
+// An image that is not streamed, written on the frame thread in one go: as it registers
+// (OverridesApplyPendingImages), or in the periodic pass when it was loaded another way. Null, or why not.
+const char *ReplaceImage(const ImageAsset *image, ImageOverride &o)
+{
+    ImagePlan plan;
+    bool wait = false;
+    const char *refused = PlanImage(image, o, plan, wait);
+    if (!refused)
+        refused = WriteWhole(o, plan, g_band, sizeof(g_band));
+    if (refused)
+        return refused;
+    MarkWritten(o, KeyOf(image), plan);
+    unsigned earlier = 0;
+    if (ImageLogDue(o, image, nullptr, earlier))
+        Log("image %s replaced: %ux%u format %u levels %u (file level %u of %ux%u; %u repeats not logged)", o.name,
+            plan.width, plan.height, static_cast<unsigned>(plan.gpu), plan.levels, plan.fileLevel,
+            static_cast<unsigned>(o.info.width), static_cast<unsigned>(o.info.height), earlier);
+    return nullptr;
+}
+
+// The same texture as at the last write, with other texels (the game filled the memory again): written again, at
+// most 8 times in 10 s. False when that bound is reached (the image is then left, and it is logged).
+bool RewriteAllowed(ImageOverride &o, const ImageAsset *image, const ImageKey &key, bool &again)
+{
+    again = key.image == o.applied && key.pixels == o.appliedPixels && key.top == o.appliedTop &&
+            key.width == o.appliedWidth && key.height == o.appliedHeight;
+    if (!again)
+        return true;
+    if (GetTickCount() - o.rewriteTick > 10000u)
+        o.rewrites = 0;
+    if (o.rewrites >= 8u)
+    {
+        MarkRefused(o, image);
+        LogImageRefused(o, image, "the game overwrote the written texture 8 times in 10 s; left as the game has it",
+                        "");
+        return false;
+    }
+    ++o.rewrites;
+    o.rewriteTick = GetTickCount();
+    return true;
+}
+
+// Periodic pass, an image that is not streamed: written when the file is not in it (not written yet, or loaded
+// again). A refusal is logged and kept until the image changes.
+void ServiceImage(ImageOverride &o, const ImageAsset *image)
+{
+    const ImageKey key = KeyOf(image);
+    bool again = false;
+    if (ImageMarked(o, key) || !RewriteAllowed(o, image, key, again))
+        return;
+    const char *const refused = ReplaceImage(image, o);
+    if (refused)
+    {
+        MarkRefused(o, image); // refused once per loaded image and size
+        LogImageRefused(o, image, refused, "");
+    }
+}
+
+// ---- Streamed images.
+// The texture the game is about to set up, from the image and its stream record alone (the header is built later):
+// top level at the record's block, or at the pixels pointer with the smaller levels after it. As PlanImage's, for
+// the stream hook. False when it cannot be written.
+bool PlanFromRecord(const ImageAsset *image, const ImageOverride &o, ImagePlan &plan)
+{
+    const StreamRecord *const record = StreamRecordOf(image);
+    if (!record || image->mapType != MAPTYPE_2D || !image->pixels || !image->width || !image->height)
+        return false;
+    plan.streamed = true;
+    plan.gpu = static_cast<GPUTEXTUREFORMAT>(image->format & 0x3F);
+    plan.endian = (static_cast<unsigned>(image->format) >> 6u) & 3u; // the byte order the header will get
+    plan.width = image->width;
+    plan.height = image->height;
+    plan.pitch = 0; // the game sets the header up with the default pitch
+    GPUTEXTUREFORMAT wanted;
+    if (!GpuFormat(o.info.format, wanted) || wanted != plan.gpu ||
+        !FileLevelFor(o, plan.width, plan.height, plan.gpu, plan.fileLevel, plan.fileStart))
+        return false;
+    // The header gets the image's level count and a packed mip tail; the tail is left as loaded.
+    const unsigned tail = image::xenos_texture::GetMipTailBaseLevel(plan.width, plan.height);
+    unsigned levels = image->levelCount < tail ? image->levelCount : tail;
+    if (levels > o.info.mipCount - plan.fileLevel)
+        levels = o.info.mipCount - plan.fileLevel;
+    plan.levels = levels ? levels : 1u;
+    plan.baseBytes = image::xenos_texture::CalculateTiledLevelSize(plan.width, plan.height, 0, plan.gpu, 0u);
+    const unsigned pixelsPages = record->pixelsHoleStart && record->pixelsHoleStart < record->pixelsPages
+                                     ? record->pixelsHoleStart
+                                     : record->pixelsPages;
+    const unsigned pixelsBytes = pixelsPages << 12u;
+    if (record->top)
+    {
+        plan.base = record->top;
+        plan.baseLimit = static_cast<unsigned>(record->topPages) << 12u;
+        plan.mips = image->pixels;
+        plan.mipLimit = pixelsBytes;
+    }
     else
     {
-        if (!ReadFile(file, g_staging, j.size, &read, nullptr) || read != j.size)
-            j.error = "file not readable";
-        CloseHandle(file);
-    }
-    unsigned offset = 128;
-    for (unsigned level = 0; !j.error && level < j.levels; ++level)
-    {
-        const unsigned rowPitch = image::xenos_texture::CalculateLinearRowPitch(j.width, level, j.gpu);
-        const unsigned linear = image::xenos_texture::CalculateLinearLevelSize(j.width, j.height, level, j.gpu);
-        const unsigned tiled = image::xenos_texture::CalculateTiledLevelSize(j.width, j.height, level, j.gpu, j.pitch);
-        if (!rowPitch || !linear || !tiled || offset + linear > j.size)
+        plan.base = image->pixels;
+        if (image->levelCount > 1 && pixelsBytes > plan.baseBytes)
         {
-            j.error = "mip data missing";
-            break;
+            plan.mips = image->pixels + plan.baseBytes;
+            plan.baseLimit = plan.baseBytes;
+            plan.mipLimit = pixelsBytes - plan.baseBytes;
         }
-        image::xenos_texture::ApplyGpuEndian(g_staging + offset, linear, static_cast<GPUENDIAN>(j.endian));
-        unsigned char *destination =
-            level ? j.tiled + j.baseBytes +
-                        image::xenos_texture::CalculateMipLevelOffset(j.width, j.height, level, j.gpu, 1u)
-                  : j.tiled;
-        if (!image::xenos_texture::TileTextureLevel(j.width, j.height, level, j.gpu, j.pitch, destination, tiled,
-                                                    g_staging + offset, linear, rowPitch))
-            j.error = "tiling failed";
-        offset += linear;
+        else
+        {
+            plan.mips = nullptr;
+            plan.baseLimit = pixelsBytes;
+            plan.mipLimit = 0;
+            plan.levels = 1;
+        }
     }
-    j.workMs = GetTickCount() - begin;
-    __sync();
-    InterlockedExchange(&j.state, 2);
-    return 0;
+    return plan.baseLimit && MmIsAddressValid(plan.base) && (plan.levels < 2u || MmIsAddressValid(plan.mips));
 }
 
-// Starts a job for this image: the checks of ReplaceImage, then the worker. False when the image is refused (error
-// set) or the job could not start (error null: try again on a later pass).
-bool StartImageJob(const ImageAsset *image, ImageOverride &o, const char *&error)
-{
-    error = nullptr;
-    if (image->texture.Format.Dimension != GPUDIMENSION_2D)
-        return error = "not a 2D image", false;
-    const GPUTEXTUREFORMAT gpu = static_cast<GPUTEXTUREFORMAT>(image->texture.Format.DataFormat);
-    GPUTEXTUREFORMAT wanted;
-    if (!GpuFormat(o.info.format, wanted) || wanted != gpu)
-        return error = "format differs from the loaded image", false;
-    if (o.info.width != image->width || o.info.height != image->height)
-        return error = "size differs from the loaded image", false;
-    if (!g_staging || o.size > g_stagingSize)
-        return error = "no staging memory", false;
-    ImageJob &j = g_job;
-    j.width = image->width;
-    j.height = image->height;
-    j.pitch = image->texture.Format.Pitch;
-    j.gpu = gpu;
-    j.endian = image->texture.Format.Endian;
-    j.levels = WritableLevels(image, o.info.mipCount);
-    j.base = image::xenos_texture::GetTextureBase(&image->texture, image->pixels);
-    j.mips = image::xenos_texture::GetTextureMipBase(&image->texture, j.base, j.width, j.height, gpu, 1u);
-    if (!j.base || (j.levels > 1 && !j.mips))
-        return error = "no texture memory", false;
-    j.baseBytes = image::xenos_texture::CalculateBaseSize(&image->texture, j.width, j.height, 1u);
-    j.mipBytes = 0;
-    unsigned textureBytes = j.baseBytes;
-    for (unsigned level = 1; level < j.levels; ++level)
-    {
-        const unsigned tiled = image::xenos_texture::CalculateTiledLevelSize(j.width, j.height, level, gpu, 0u);
-        const unsigned end = image::xenos_texture::CalculateMipLevelOffset(j.width, j.height, level, gpu, 1u) +
-                             image::xenos_texture::CalculateTiledLevelSize(j.width, j.height, level, gpu, j.pitch);
-        textureBytes += tiled;
-        if (end > j.mipBytes)
-            j.mipBytes = end;
-    }
-    if (image->cardMemory > 0 && textureBytes > static_cast<unsigned>(image->cardMemory))
-        return error = "larger than the loaded texture memory", false;
-    if (InterlockedCompareExchange(&g_stagingBusy, 1, 0) != 0)
-        return false; // the database thread is writing an image as it registers
-    j.tiled = static_cast<unsigned char *>(
-        XPhysicalAlloc(j.baseBytes + j.mipBytes, MAXULONG_PTR, 0, PAGE_READWRITE));
-    if (!j.tiled)
-    {
-        InterlockedExchange(&g_stagingBusy, 0);
-        return false;
-    }
-    j.o = &o;
-    j.image = image;
-    j.pixels = image->pixels;
-    j.word = *reinterpret_cast<const unsigned *>(j.base);
-    j.size = o.size;
-    j.started = GetTickCount();
-    InterlockedExchange(&j.state, 1);
-    HANDLE thread = CreateThread(nullptr, 0, ImageJobThread, nullptr, 0, nullptr);
-    if (!thread)
-    {
-        XPhysicalFree(j.tiled);
-        j.tiled = nullptr;
-        InterlockedExchange(&j.state, 0);
-        InterlockedExchange(&g_stagingBusy, 0);
-        return false;
-    }
-    CloseHandle(thread);
-    return false; // started; the result comes on a later pass
-}
+// The game shows a changed stream level only after a flush of its stream state: 0x8240A430, called by the thread
+// that changed it (the stream worker after it read a part, the loader, the pool when it moves blocks), posts the
+// request and the render side then builds the texture headers (0x82409B28). It is the only place that posts it.
+// The hook runs first, on that same thread, with the new blocks already filled and recorded and no header built
+// yet: the file's texels are written there, so the first frame that shows a new stream level shows the file.
+// Only what the game just read from its image file is written:
+//   - a level loaded from nothing: every level above the mip tail;
+//   - a larger level loaded on top of a smaller one: the new top level(s). The game makes the smaller levels from
+//     the blocks it had (0x821F5858 queues the copies, the flush runs them), and those hold the file already;
+//   - a level dropped, or blocks moved by the pool: nothing, the texels are the ones that were loaded.
+// Which it is follows from the parts the stream worker has read since the last flush (SetStreamPart_Hook).
+// When the earlier level did not hold the file (first seen half way), the frame thread writes the whole image after
+// the flush. The thread reads the file here (16 KB at a time): it is one of the game's loading threads, and the
+// new level reaches the screen that much later, with the file's texels of the old level shown until then.
+typedef int (*StreamFlush_t)(int);
+Detour StreamFlush_Detour;
+bool g_streamHooked = false;
+volatile LONG g_streamHookBusy = 0;
+const unsigned StreamFlushCode[8] = {0x7D8802A6u, 0x4814DEA9u, 0x9421FF90u, 0x3D400002u,
+                                     0x3D6083CBu, 0x6149F724u, 0x396B3500u, 0x7D4B482Eu};
 
-// A finished job: copies the tiled bytes in if the image is still the one the job read, then frees the job.
-// current is what the database answers for the name in this pass (null: not loaded now); the job's image is only
-// touched when it is that asset, so an image unloaded while the worker ran is never read or written.
-void FinishImageJob(const ImageAsset *current)
+void WriteAtStreamFlush(ImageOverride &o, const ImageAsset *image)
 {
-    ImageJob &j = g_job;
-    if (j.state != 2)
+    const ImageKey key = KeyOf(image);
+    const LONG loads = o.loads;
+    const unsigned loaded = static_cast<unsigned>(loads - o.hookLoads);
+    if (!loaded && SameKey(key, o.hookKey))
+        return;
+    const ImageKey before = o.hookKey;
+    const bool ours = o.hookOurs != 0;
+    InterlockedExchange(&o.hookDone, 0);
+    InterlockedExchange(&o.hookOurs, 0);
+    o.hookKey = key;
+    o.hookLoads = loads;
+    if (!image->streaming || !key.pixels || !image->name || !MmIsAddressValid(const_cast<char *>(image->name)) ||
+        !SameNameNoCase(image->name, o.name))
+        return;
+    ImagePlan plan;
+    if (!PlanFromRecord(image, o, plan))
+        return;
+    // Levels to write: the ones the game read from its image file since the last look.
+    const bool had = before.image == image && before.pixels;
+    unsigned fresh = plan.levels;
+    bool complete = true;
+    if (!loaded)
+    {
+        // Nothing was read: the pool moved the blocks, or a part was dropped. The texels are the ones it had.
+        fresh = 0;
+        complete = had && ours;
+    }
+    else if (had)
+    {
+        // Each part read doubles the size: <loaded> parts on top of the level it had are <loaded> new top levels, the
+        // rest is made from the blocks it had. Anything else (the image was dropped whole and read again) is all new.
+        complete = ours; // levels carried over are only the file's if the level it had was
+        unsigned larger = 0;
+        while (larger < 16u && (static_cast<unsigned>(key.width) >> larger) > before.width)
+            ++larger;
+        if (larger && larger == loaded && larger < fresh &&
+            (static_cast<unsigned>(key.width) >> larger) == before.width &&
+            (static_cast<unsigned>(key.height) >> larger) == before.height)
+            fresh = larger;
+    }
+    if (fresh)
+    {
+        plan.levels = fresh;
+        if (WriteWhole(o, plan, g_streamBand, sizeof(g_streamBand)))
+            return;
+        InterlockedIncrement(&o.hookWrites);
+    }
+    if (!complete)
         return;
     __sync();
-    ImageOverride &o = *j.o;
-    const ImageAsset *image = j.image;
-    const bool same = current == image && image->pixels == j.pixels && image->pixels &&
-                      image::xenos_texture::GetTextureBase(&image->texture, image->pixels) == j.base &&
-                      *reinterpret_cast<const unsigned *>(j.base) == j.word;
-    if (!j.error && same)
-    {
-        std::memcpy(j.base, j.tiled, j.baseBytes);
-        if (j.levels > 1 && j.mipBytes)
-            std::memcpy(j.mips, j.tiled + j.baseBytes, j.mipBytes);
-        o.applied = image;
-        o.appliedPixels = image->pixels;
-        o.appliedWord = *reinterpret_cast<const unsigned *>(j.base);
-        Log("image %s replaced: %ux%u format %u levels %u (prepared in %u ms on a worker)", o.name, j.width, j.height,
-            static_cast<unsigned>(j.gpu), j.levels, static_cast<unsigned>(j.workMs));
-    }
-    else if (j.error && current == image)
-    {
-        o.applied = image; // refused once per loaded image
-        o.appliedPixels = image->pixels;
-        o.appliedWord = j.word;
-        Log("image %s refused: %s", o.name, j.error);
-    }
-    // else: the image changed while it was prepared; a later pass prepares it again
-    XPhysicalFree(j.tiled);
-    j.tiled = nullptr;
-    InterlockedExchange(&j.state, 0);
-    InterlockedExchange(&g_stagingBusy, 0);
+    InterlockedExchange(&o.hookOurs, 1);
+    InterlockedExchange(&o.hookDone, 1);
 }
+
+// 0x824094A8: the stream worker (its only caller) gives the image the size of the part it has just read from the
+// image file. Counted per watched image; nothing else is done here.
+typedef int (*SetStreamPart_t)(ImageAsset *, int);
+Detour SetStreamPart_Detour;
+const unsigned SetStreamPartCode[6] = {0x548B1838u, 0x7D6B1A14u, 0x394B004Cu, 0x814B0050u, 0x554936BEu, 0x99230046u};
+
+int SetStreamPart_Hook(ImageAsset *image, int part)
+{
+    InterlockedIncrement(&g_imageInside);
+    if (g_imagesLive)
+        for (unsigned i = 0; i < g_imageCount; ++i)
+            if (g_images[i].watch == image)
+                InterlockedIncrement(&g_images[i].loads);
+    InterlockedDecrement(&g_imageInside);
+    return SetStreamPart_Detour.GetOriginal<SetStreamPart_t>()(image, part);
+}
+
+int StreamFlush_Hook(int value)
+{
+    InterlockedIncrement(&g_imageInside);
+    if (g_imagesLive && InterlockedCompareExchange(&g_streamHookBusy, 1, 0) == 0)
+    {
+        for (unsigned i = 0; i < g_imageCount; ++i)
+        {
+            const ImageAsset *const image = static_cast<const ImageAsset *>(g_images[i].watch);
+            if (image)
+                WriteAtStreamFlush(g_images[i], image);
+        }
+        InterlockedExchange(&g_streamHookBusy, 0);
+    }
+    InterlockedDecrement(&g_imageInside);
+    return StreamFlush_Detour.GetOriginal<StreamFlush_t>()(value);
+}
+
+void InstallStreamHook()
+{
+    g_streamHooked = false;
+    void *const flush = reinterpret_cast<void *>(0x8240A430u), *const part = reinterpret_cast<void *>(0x824094A8u);
+    if (!g_imageCount)
+        return;
+    if (!StreamLayoutKnown() || !MmIsAddressValid(flush) || !MmIsAddressValid(part) ||
+        std::memcmp(flush, StreamFlushCode, sizeof(StreamFlushCode)) != 0 ||
+        std::memcmp(part, SetStreamPartCode, sizeof(SetStreamPartCode)) != 0)
+    {
+        Log("image stream hook off: unexpected code at 8240A430 or 824094A8 (a streamed image is written some "
+            "frames after the game shows a new level)");
+        return;
+    }
+    SetStreamPart_Detour = Detour(part, SetStreamPart_Hook);
+    SetStreamPart_Detour.Install();
+    StreamFlush_Detour = Detour(flush, StreamFlush_Hook);
+    StreamFlush_Detour.Install();
+    g_streamHooked = true;
+}
+
+// The frame thread's own write of a streamed image, for what the hook did not do (the image was loaded before it
+// was watched, or the hook is off): the header is complete, and the levels are written over several frames, 64 KB of
+// the file per frame. One image at a time.
+struct DirectJob
+{
+    bool active;
+    ImageOverride *o;
+    const ImageAsset *image;
+    ImageKey key;
+    ImagePlan plan;
+    HANDLE file;
+    unsigned level, row, extents[16], frames;
+    DWORD started;
+};
+DirectJob g_direct = {};
+const unsigned DIRECT_BYTES_PER_FRAME = 65536;
+
+void EndDirect()
+{
+    if (g_direct.active && g_direct.file && g_direct.file != INVALID_HANDLE_VALUE)
+        CloseHandle(g_direct.file);
+    g_direct.file = nullptr;
+    g_direct.active = false;
+}
+
+// Null when the write started; else why not (wait as PlanImage).
+const char *StartDirect(ImageOverride &o, const ImageAsset *image, bool &wait)
+{
+    DirectJob &j = g_direct;
+    const char *const refused = PlanImage(image, o, j.plan, wait);
+    if (refused)
+        return refused;
+    j.file = OpenAtLevel(o, j.plan);
+    if (j.file == INVALID_HANDLE_VALUE)
+        return "file not readable";
+    j.o = &o;
+    j.image = image;
+    j.key = KeyOf(image);
+    j.level = j.row = j.frames = 0;
+    std::memset(j.extents, 0, sizeof(j.extents));
+    j.started = GetTickCount();
+    j.active = true;
+    return nullptr;
+}
+
+// One frame of the write. current: the image the override watches now (null: none).
+void AdvanceDirect(const ImageAsset *current)
+{
+    DirectJob &j = g_direct;
+    ImageOverride &o = *j.o;
+    const ImageAsset *const image = j.image;
+    ImagePlan now;
+    bool wait = false;
+    if (current != image || !SameKey(KeyOf(image), j.key) || PlanImage(image, o, now, wait) || !SamePlan(now, j.plan))
+    {
+        // The game changed the image meanwhile; what is loaded now is looked at afresh.
+        if (o.changedWhileWritten < 0xFFFFu)
+            ++o.changedWhileWritten;
+        EndDirect();
+        return;
+    }
+    ++j.frames;
+    const char *const error =
+        TileFromFile(j.file, j.plan, g_band, sizeof(g_band), j.level, j.row, DIRECT_BYTES_PER_FRAME, j.extents);
+    if (error)
+    {
+        EndDirect();
+        MarkRefused(o, image);
+        LogImageRefused(o, image, error, "");
+        return;
+    }
+    if (j.level < j.plan.levels)
+        return;
+    EndDirect();
+    MarkWritten(o, j.key, j.plan);
+    if (SameKey(o.hookKey, j.key))
+        InterlockedExchange(&o.hookOurs, 1); // the stream hook can build on this level from here on
+    unsigned earlier = 0;
+    if (ImageLogDue(o, image, nullptr, earlier))
+        StreamLog("image %s replaced: %ux%u format %u levels %u (file level %u of %ux%u; written on the frame thread "
+                  "over %u frames, %u ms; %u repeats not logged)",
+                  o.name, j.plan.width, j.plan.height, static_cast<unsigned>(j.plan.gpu), j.plan.levels,
+                  j.plan.fileLevel, static_cast<unsigned>(o.info.width), static_cast<unsigned>(o.info.height), j.frames,
+                  static_cast<unsigned>(GetTickCount() - j.started), earlier);
+}
+
+// A streamed image with a stream level loaded, every frame: marked when the stream hook left the file in it, else
+// written by the frame thread once the game has set the header up.
+void ServiceStreamed(ImageOverride &o, const ImageAsset *image, const ImageKey &key)
+{
+    if (ImageMarked(o, key))
+        return;
+    const bool same = key.image == o.applied && key.pixels == o.appliedPixels && key.top == o.appliedTop &&
+                      key.width == o.appliedWidth && key.height == o.appliedHeight;
+    const char *refused = nullptr;
+    bool wait = false;
+    if (!same && o.hookDone == 1 && SameKey(o.hookKey, key) && o.hookDone == 1)
+    {
+        // In place before the frame: only the texels to compare from now on are noted, a few frames later (the
+        // game moves blocks with the graphics processor, which can still be at it when the header is set up).
+        if (++o.doneFrames < 4u)
+            return;
+        ImagePlan plan;
+        refused = PlanImage(image, o, plan, wait);
+        if (!refused)
+        {
+            MarkWritten(o, key, plan);
+            const unsigned writes = static_cast<unsigned>(InterlockedExchange(&o.hookWrites, 0));
+            unsigned earlier = 0;
+            if (ImageLogDue(o, image, nullptr, earlier))
+                StreamLog("image %s replaced: %ux%u format %u levels %u (file level %u of %ux%u; in place before the "
+                          "frame, %u stream-path writes since the last line; %u repeats not logged)",
+                          o.name, plan.width, plan.height, static_cast<unsigned>(plan.gpu), plan.levels, plan.fileLevel,
+                          static_cast<unsigned>(o.info.width), static_cast<unsigned>(o.info.height), writes, earlier);
+            return;
+        }
+    }
+    else
+    {
+        if (g_direct.active)
+            return; // one image at a time: this one on a later frame
+        bool again = false;
+        if (!RewriteAllowed(o, image, key, again))
+            return;
+        refused = StartDirect(o, image, wait);
+        if (!refused)
+            return;
+    }
+    if (wait)
+    {
+        // Normally a frame or two. Said once per stream level when it lasts.
+        if (++o.waitFrames == 600u)
+            StreamLog("image %s: %s, 600 frames after the game loaded it (%ux%u; still waiting)", o.name, refused,
+                      static_cast<unsigned>(image->width), static_cast<unsigned>(image->height));
+        return;
+    }
+    MarkRefused(o, image); // refused once per loaded image and size
+    LogImageRefused(o, image, refused, "");
+}
+
+// Every frame (frame thread; no database lookup, no heap): each streamed image the periodic pass or the
+// registration found. The image's fields and its stream record are read where the game keeps them (static memory);
+// a change of the stream level is logged. An image that is not streamed is left to the periodic pass, which has the
+// database's word that the asset is loaded.
+void WatchStreamedImages()
+{
+    for (unsigned i = 0; i < g_imageCount; ++i)
+    {
+        ImageOverride &o = g_images[i];
+        const ImageAsset *image = static_cast<const ImageAsset *>(o.watch);
+        if (g_direct.active && g_direct.o == &o)
+        {
+            AdvanceDirect(image);
+            continue;
+        }
+        if (!image)
+            continue;
+        const ImageKey key = KeyOf(image);
+        if (!SameKey(key, o.seen))
+        {
+            // The pool slot must still hold an image of that name (a zone unloaded since, or the slot reused, ends
+            // the watch; the periodic pass starts it again when the name is loaded).
+            if (!image->streaming || !image->name || !MmIsAddressValid(const_cast<char *>(image->name)) ||
+                !SameNameNoCase(image->name, o.name))
+            {
+                o.watch = nullptr;
+                continue;
+            }
+            o.seen = key;
+            o.rewrites = 0;
+            o.waitFrames = 0;
+            o.doneFrames = 0;
+            unsigned part = 0, parts = 0;
+            for (unsigned p = 0; p < 4u; ++p)
+            {
+                if (image->streams[p].pixelSize & 0x3FFFFFFu)
+                    ++parts;
+                if (image->streams[p].width == key.width && image->streams[p].height == key.height)
+                    part = p + 1u;
+            }
+            if (!key.pixels)
+                StreamLog("image %s stream level: none loaded (of %u)", o.name, parts);
+            else
+                StreamLog("image %s stream level %u of %u: %ux%u, %u levels, %u bytes (top level at %08X, smaller "
+                          "levels at %08X; %u changed while written)",
+                          o.name, part, parts, static_cast<unsigned>(key.width), static_cast<unsigned>(key.height),
+                          static_cast<unsigned>(image->levelCount), static_cast<unsigned>(image->cardMemory),
+                          reinterpret_cast<unsigned>(key.top ? key.top : key.pixels),
+                          reinterpret_cast<unsigned>(key.top ? key.pixels : nullptr),
+                          static_cast<unsigned>(o.changedWhileWritten));
+        }
+        if (!key.pixels)
+            continue;
+        ServiceStreamed(o, image, key);
+    }
+}
+
+// The kernel's page counts, for the log line of the constructor.
+struct MemoryCounters
+{
+    DWORD length, totalPhysicalPages, kernelPages, titleAvailablePages, titleTotalVirtualBytes,
+        titleReservedVirtualBytes, titlePhysicalPages, titlePoolPages, titleStackPages, titleImagePages, titleHeapPages,
+        titleVirtualPages, titlePageTablePages, titleCachePages;
+    DWORD systemAvailablePages, systemTotalVirtualBytes, systemReservedVirtualBytes, systemPhysicalPages,
+        systemPoolPages, systemStackPages, systemImagePages, systemHeapPages, systemVirtualPages, systemPageTablePages,
+        systemCachePages, highestPhysicalPage;
+};
+extern "C" NTSYSAPI NTSTATUS NTAPI MmQueryStatistics(MemoryCounters *);
+extern "C" NTSYSAPI DWORD NTAPI KeGetCurrentProcessType(VOID);
 
 bool WriteAll(HANDLE file, const void *data, DWORD size)
 {
@@ -915,9 +1823,20 @@ const char *DumpImage(const ImageAsset *image, const char *name)
     if (dds == format::DDS_UNKNOWN)
         return "unsupported texture format";
     const unsigned width = image->width, height = image->height, pitch = image->texture.Format.Pitch;
-    const unsigned levels = WritableLevels(image, 16u);
-    unsigned char *base = image::xenos_texture::GetTextureBase(&image->texture, image->pixels);
-    unsigned char *mips = image::xenos_texture::GetTextureMipBase(&image->texture, base, width, height, gpu, 1u);
+    const unsigned levels = WritableLevels(image->texture, width, height, 16u);
+    // A streamed image has its top level and its smaller levels in two blocks (ImagePlaces).
+    ImagePlan plan;
+    plan.gpu = gpu;
+    plan.width = width;
+    plan.height = height;
+    bool wait = false;
+    const StreamRecord *const record = StreamRecordOf(image);
+    if (image->streaming && (!record || !image->pixels))
+        return record ? "no stream level is loaded" : "a streamed image, and this game's stream records are not known";
+    const char *const places = ImagePlaces(image, image->texture, record, plan, wait);
+    if (places)
+        return places;
+    unsigned char *base = plan.base, *mips = plan.mips;
     if (!base || (levels > 1 && !mips))
         return "no texture memory";
     const unsigned linear0 = image::xenos_texture::CalculateLinearLevelSize(width, height, 0, gpu);
@@ -980,10 +1899,14 @@ const char *DumpImage(const ImageAsset *image, const char *name)
 // launch is never served again.
 void ResetForLaunch()
 {
+    InterlockedExchange(&g_serveReady, 0);
     for (unsigned i = 0; i < MAX_RAWFILES; ++i)
         free(g_rawfiles[i].stream);
     for (unsigned i = 0; i < MAX_STRING_TABLES; ++i)
+    {
         free(g_tables[i].cells);
+        free(g_tables[i].text);
+    }
     for (unsigned i = 0; i < MAX_SCRIPTS; ++i)
     {
         free(g_scripts[i].data);
@@ -991,36 +1914,396 @@ void ResetForLaunch()
     }
     std::memset(g_scripts, 0, sizeof(g_scripts));
     g_scriptServed = 0;
-    if (g_staging)
-        XPhysicalFree(g_staging);
     std::memset(g_rawfiles, 0, sizeof(g_rawfiles));
     std::memset(g_tables, 0, sizeof(g_tables));
     std::memset(g_images, 0, sizeof(g_images));
     g_rawfileCount = g_tableCount = g_imageCount = g_fileCount = g_logLines = g_scriptCount = 0;
+    g_leftAlone = 0;
     g_modFastfile[0] = g_modName[0] = g_dumpList[0] = '\0';
-    g_staging = nullptr;
-    g_stagingSize = 0;
+    g_modCount = 0;
+    std::memset(g_mods, 0, sizeof(g_mods));
+    g_readingMod = g_hiddenFiles = 0;
+    g_streamLogLines = 0;
+    g_streamLayout = 0;
+    g_streamHooked = false;
+    InterlockedExchange(&g_streamHookBusy, 0);
+    InterlockedExchange(&g_imagesLive, 0);
+    InterlockedExchange(&g_imageInside, 0);
     g_loadedBytes = 0;
+    // A frame-thread write of the earlier launch is only forgotten (its file handle went with that title).
+    std::memset(&g_direct, 0, sizeof(g_direct));
+    // The assets the gtnw changes were written into belonged to the earlier title, and each note is logged once per
+    // launch.
+    g_modeTable = nullptr;
+    g_modeStock = nullptr;
+    g_modeStockRows = 0;
+    g_gametypeEnum = nullptr;
+    g_gametypeStock = nullptr;
+    g_gametypeStockCount = 0;
+    g_gametypeRefusedLogged = false;
+    g_gametypeList = nullptr;
+    g_gametypeListStockCompressed = g_gametypeListStockLength = 0;
+    g_gametypeListStockBuffer = nullptr;
+    g_gametypeListLogged = false;
+    g_gametypeListSeen = 0;
+    g_gametypeListState = "not run";
+    g_scriptCheckLines = 0;
+    g_gtnwMissingLogged = false;
+    g_modeDescriptionEntry = nullptr;
+    g_modeDescriptionStock = nullptr;
+    g_modeDescriptionLogged = false;
+    g_mapEntsLines = 0;
+    g_mapEntsName[0] = '\0';
+    InterlockedExchange(&g_mapEntsSite, -1);
+    g_gtnwUnseenLogged = false;
+    g_mapSitesWriteLogged = false; // the record itself is kept: it holds what earlier launches read
 }
 } // namespace
+
+void OverridesResetForLaunch()
+{
+    ResetForLaunch();
+}
+
+namespace
+{
+// The nuke site record (g_mapSites). map is in lower case. An entry of the file sets the value (the last line for
+// a map counts); an entry learned from a map's entities is added only for a map the record does not hold, and never
+// changes one. Writers take the lock (the database thread, and the constructor's read of the file); readers take
+// none.
+void SetMapSite(const char *map, LONG site, bool fromFile)
+{
+    while (InterlockedCompareExchange(&g_mapSitesLock, 1, 0) != 0)
+        Sleep(0);
+    const LONG count = g_mapSiteCount;
+    LONG i = 0;
+    for (; i < count; ++i)
+        if (!std::strcmp(g_mapSites[i].map, map))
+            break;
+    if (i < count)
+    {
+        if (fromFile)
+        {
+            InterlockedExchange(&g_mapSites[i].site, site);
+            InterlockedExchange(&g_mapSites[i].saved, 1);
+        }
+    }
+    else if (count < static_cast<LONG>(MAX_MAP_SITES))
+    {
+        Copy(g_mapSites[count].map, sizeof(g_mapSites[count].map), map);
+        g_mapSites[count].site = site;
+        g_mapSites[count].saved = fromFile ? 1 : 0;
+        __sync();
+        InterlockedExchange(&g_mapSiteCount, count + 1);
+        if (!fromFile)
+            InterlockedExchange(&g_mapSitesDirty, 1);
+    }
+    InterlockedExchange(&g_mapSitesLock, 0);
+}
+
+// Reads the mode's mapsites.txt as the record: the mod folder's file, else the one at its old place,
+// codxe:\mapsites.txt. Without either the record keeps what this plugin learned since it was loaded, and writes it
+// to a new file in the mod folder (at the old place when there is no mod folder). Constructor only; no heap.
+void ReadMapSites()
+{
+    g_mapSitesPath = MAP_SITES_PATH;
+    if (GetFileAttributesA(MAP_SITES_PATH) == 0xFFFFFFFFu)
+    {
+        const DWORD legacy = GetFileAttributesA(LEGACY_MAP_SITES_PATH);
+        const DWORD folder = GetFileAttributesA(MODE_MOD_FOLDER);
+        if (legacy != 0xFFFFFFFFu && !(legacy & FILE_ATTRIBUTE_DIRECTORY))
+        {
+            g_mapSitesPath = LEGACY_MAP_SITES_PATH;
+            Log("nuke site record: read from its old place %s; its place is now %s", LEGACY_MAP_SITES_PATH,
+                MAP_SITES_PATH);
+        }
+        else if (folder == 0xFFFFFFFFu || !(folder & FILE_ATTRIBUTE_DIRECTORY))
+            g_mapSitesPath = LEGACY_MAP_SITES_PATH;
+    }
+    HANDLE file = CreateFileA(g_mapSitesPath, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        const LONG count = g_mapSiteCount;
+        for (LONG i = 0; i < count; ++i)
+            InterlockedExchange(&g_mapSites[i].saved, 0);
+        if (count)
+            InterlockedExchange(&g_mapSitesDirty, 1);
+        Log("nuke site record: %s not found (no map is refused in the lobby until its entities have been read); %u "
+            "map(s) known from this session",
+            g_mapSitesPath, static_cast<unsigned>(count));
+        return;
+    }
+    const DWORD size = GetFileSize(file, nullptr);
+    DWORD length = 0;
+    const bool read = ReadFile(file, g_mapSitesText, sizeof(g_mapSitesText) - 1, &length, nullptr) != FALSE;
+    CloseHandle(file);
+    if (!read)
+    {
+        Log("nuke site record: %s could not be read", g_mapSitesPath);
+        return;
+    }
+    if (size != INVALID_FILE_SIZE && size > length)
+        Log("nuke site record: %s is larger than %u bytes; the rest is not read", g_mapSitesPath,
+            static_cast<unsigned>(sizeof(g_mapSitesText) - 1));
+    unsigned entries = 0, sites = 0;
+    for (DWORD at = 0; at < length;)
+    {
+        DWORD end = at;
+        while (end < length && g_mapSitesText[end] != '\n')
+            ++end;
+        char map[MAP_SITE_NAME];
+        int site = 0;
+        if (format::ParseMapSiteLine(g_mapSitesText + at, end - at, map, sizeof(map), site))
+        {
+            SetMapSite(map, site, true);
+            ++entries;
+            sites += site ? 1u : 0u;
+        }
+        at = end + 1;
+    }
+    Log("nuke site record: %u entr%s read from %s, %u with a nuke site; %u map(s) known", entries,
+        entries == 1 ? "y" : "ies", g_mapSitesPath, sites, static_cast<unsigned>(g_mapSiteCount));
+}
+
+// Global Thermonuclear War on a map without a nuke site (TU24 addresses, read from its code). gtnw.gsc places the
+// nuke crate on the entity with the targetname gtnw_zone; on a map without one its start fails and the load never
+// ends ("Awaiting challenge"). Such a start is refused in the lobby, before anything loads, from the nuke site
+// record (OverridesMapNukeSite; the custom-map start hooks ask it). This is the check behind that refusal, for a
+// start the lobby could not decide (a map whose entities were never read) or that did not come from the lobby.
+// The server spawn (0x822CBDE8) loads the map's zone, whose entities register on the database thread
+// (OverridesNoteMapEnts), and then starts the game (0x822CA148 calls G_InitGame 0x822458B0). G_InitGame reads
+// g_gametype (the game's pointer, 0x82F99550) for the first time in 0x82243FE8, which registers
+// scr_<mode>_scorelimit and scr_<mode>_roundlimit, and next loads the mode's script (0x82261778 calls 0x82261358),
+// where a script that is not found ends the start with Com_Error(1, "\x15" "Could not find script '%s'")
+// (0x822A17F8). The hook on 0x82243FE8 runs on the server thread before both: when g_gametype is gtnw and the
+// record says gtnw does not start on the map whose entities registered (for a map the record did not hold, that is
+// what its entities just said), it ends the start the same way, with the same routine and error class, and the text
+// the lobby's refusal shows. g_gametype is not changed: a start whose mode was switched
+// to dm here was dropped by the client ("Our level fastfile is different from the server"). No map name is in this
+// code: the answer is the record's. No heap.
+typedef void (*GameStage_t)();
+typedef void (*Com_Error_t)(int code, const char *format, ...);
+const GameStage_t G_RegisterModeDvars = reinterpret_cast<GameStage_t>(0x82243FE8);
+const Com_Error_t Com_Error = reinterpret_cast<Com_Error_t>(0x822A17F8);
+void *const *const GAME_GAMETYPE_DVAR = reinterpret_cast<void *const *>(0x82F99550);
+// The code the hook and the call were written against.
+const unsigned ModeDvarsCode[8] = {0x7D8802A6, 0x9181FFF8, 0xFBE1FFF0, 0x9421FF20,
+                                   0x3FE082FA, 0x3D608202, 0x38800080, 0x38AB0AD0};
+const unsigned ComErrorCode[10] = {0x7D8802A6, 0x482B6AE1, 0xF8A10020, 0xF8C10028, 0xF8E10030,
+                                   0xF9010038, 0xF9210040, 0xF9410048, 0x9421FF80, 0x9081009C};
+// The mode script's own call of it (0x82261398): bne +0x14; mr r4, r28; addi r5, r1, 0x50; li r3, 1; bl 0x822A17F8.
+const unsigned ScriptErrorCode[5] = {0x409A0014, 0x7F84E378, 0x38A10050, 0x38600001, 0x48040451};
+Detour G_RegisterModeDvars_Detour;
+bool g_gtnwHooked = false;
+
+// The string value of the game's g_gametype dvar (name +0, type +6: 7 string, current value +8), or null.
+const char *GameGametype()
+{
+    void *const dvar = *GAME_GAMETYPE_DVAR;
+    if (!dvar || !MmIsAddressValid(dvar))
+        return nullptr;
+    const unsigned char *const d = static_cast<const unsigned char *>(dvar);
+    const char *const value = *reinterpret_cast<const char *const *>(d + 8);
+    if (d[6] != 7u || !value || !MmIsAddressValid(const_cast<char *>(value)))
+        return nullptr;
+    return value;
+}
+
+void GtnwRefuseWithoutSite()
+{
+    const char *const mode = GameGametype();
+    if (!mode || std::strcmp(mode, MODE_NAME) != 0)
+        return;
+    __sync();
+    const LONG entities = g_mapEntsSite;
+    if (entities < 0)
+    {
+        if (!g_gtnwUnseenLogged)
+            Log("gtnw start not checked: no map entities have registered (a map without a nuke site is not refused)");
+        g_gtnwUnseenLogged = true;
+        return;
+    }
+    char map[MAP_SITE_NAME];
+    const int record = format::MapFromEntsName(g_mapEntsName, map, sizeof(map)) ? OverridesMapNukeSite(map) : -1;
+    if (record > 0 || (record < 0 && entities > 0))
+        return;
+    Log("gtnw refused on %s: %s; the start ends with the game's error, g_gametype is left as it is", g_mapEntsName,
+        record == 0 ? "the nuke site record says 0 for this map" : "no gtnw_zone (no nuke site)");
+    Com_Error(1, "\x15%s", OverridesNoNukeSiteText()); // does not return: the game leaves the start from here
+}
+
+void G_RegisterModeDvars_Hook()
+{
+    GtnwRefuseWithoutSite();
+    G_RegisterModeDvars_Detour.GetOriginal<GameStage_t>()();
+}
+
+void InstallGtnwSiteCheck()
+{
+    g_gtnwHooked = false;
+    const unsigned *const stage = reinterpret_cast<const unsigned *>(0x82243FE8);
+    const unsigned *const error = reinterpret_cast<const unsigned *>(0x822A17F8);
+    const unsigned *const call = reinterpret_cast<const unsigned *>(0x82261398);
+    unsigned differs = 0u;
+    if (std::memcmp(stage, ModeDvarsCode, sizeof(ModeDvarsCode)) != 0)
+        differs = 0x82243FE8u;
+    else if (std::memcmp(error, ComErrorCode, sizeof(ComErrorCode)) != 0)
+        differs = 0x822A17F8u;
+    else if (std::memcmp(call, ScriptErrorCode, sizeof(ScriptErrorCode)) != 0)
+        differs = 0x82261398u;
+    if (differs)
+    {
+        Log("gtnw nuke site check off: unexpected code at %08X (a gtnw start on a map without a nuke site is refused "
+            "only in the lobby, for a map in the nuke site record)",
+            differs);
+        return;
+    }
+    G_RegisterModeDvars_Detour = Detour(G_RegisterModeDvars, G_RegisterModeDvars_Hook);
+    G_RegisterModeDvars_Detour.Install();
+    g_gtnwHooked = true;
+    Log("gtnw nuke site check on: a gtnw start on a map without gtnw_zone is refused in the lobby when the map is in "
+        "the nuke site record, else it ends with the game's error when the map's entities have loaded");
+}
+} // namespace
+
+const char *OverridesNoNukeSiteText()
+{
+    return "Global Thermonuclear War is not supported on this map (no nuke site)";
+}
+
+// The nuke site record for map: 1 gtnw starts on it, 0 it does not, -1 the record does not hold the map.
+int OverridesMapNukeSite(const char *map)
+{
+    char name[MAP_SITE_NAME];
+    if (!map || !map[0] || std::strlen(map) >= sizeof(name))
+        return -1;
+    unsigned n = 0;
+    for (; map[n]; ++n)
+        name[n] = map[n] >= 'A' && map[n] <= 'Z' ? static_cast<char>(map[n] - 'A' + 'a') : map[n];
+    name[n] = '\0';
+    __sync();
+    const LONG count = g_mapSiteCount;
+    for (LONG i = 0; i < count; ++i)
+        if (!std::strcmp(g_mapSites[i].map, name))
+            return g_mapSites[i].site ? 1 : 0;
+    return -1;
+}
+
+// Appends the maps the file does not hold yet to the record's file (ReadMapSites; a new file gets a heading first).
+// What the file holds is left as it is. Frame thread; no heap.
+void OverridesSaveMapSites()
+{
+    if (!g_mapSitesDirty || InterlockedExchange(&g_mapSitesDirty, 0) == 0)
+        return;
+    static char text[MAX_MAP_SITES * (MAP_SITE_NAME + 4) + 320];
+    HANDLE file = CreateFileA(g_mapSitesPath, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    const DWORD size = file != INVALID_HANDLE_VALUE ? GetFileSize(file, nullptr) : INVALID_FILE_SIZE;
+    int at = 0;
+    bool ready = size != INVALID_FILE_SIZE;
+    if (ready && !size)
+        at = _snprintf_s(text, sizeof(text), _TRUNCATE,
+                         "# Global Thermonuclear War: the maps it starts on. One line per map:\r\n"
+                         "# <map> 1  the mode starts on the map;  <map> 0  it is refused in the lobby.\r\n"
+                         "# CoD Xe adds a map that is not listed when the map loads (1 when its entities hold\r\n"
+                         "# a nuke site) and never changes a line. Edit a line to change the answer.\r\n");
+    else if (ready)
+    {
+        char last = '\n';
+        DWORD got = 0;
+        ready = SetFilePointer(file, static_cast<LONG>(size - 1), nullptr, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
+                ReadFile(file, &last, 1, &got, nullptr) && got == 1;
+        if (ready && last != '\n')
+            at = _snprintf_s(text, sizeof(text), _TRUNCATE, "\r\n");
+    }
+    const LONG count = g_mapSiteCount;
+    unsigned added = 0;
+    for (LONG i = 0; ready && i < count && static_cast<size_t>(at) + MAP_SITE_NAME + 4 < sizeof(text); ++i)
+    {
+        if (g_mapSites[i].saved)
+            continue;
+        const int n = _snprintf_s(text + at, sizeof(text) - at, _TRUNCATE, "%s %d\r\n", g_mapSites[i].map,
+                                  g_mapSites[i].site ? 1 : 0);
+        if (n < 0)
+            break;
+        at += n;
+        ++added;
+    }
+    const bool written = ready && at > 0 && WriteAll(file, text, static_cast<DWORD>(at));
+    if (file != INVALID_HANDLE_VALUE)
+        CloseHandle(file);
+    for (LONG i = 0; written && i < count; ++i)
+        InterlockedExchange(&g_mapSites[i].saved, 1);
+    if (written)
+        Log("nuke site record: %u map(s) added to %s", added, g_mapSitesPath);
+    else if (!g_mapSitesWriteLogged)
+        Log("nuke site record: %s could not be written (a map learned now is known until the plugin unloads)",
+            g_mapSitesPath);
+    g_mapSitesWriteLogged = g_mapSitesWriteLogged || !written;
+}
 
 Overrides::Overrides()
 {
     ResetForLaunch();
-    const std::string probe = Config::ResolveModPath("mod.ff");
-    if (!probe.empty())
+    // The mods in the order their zones load: the base mods, then the active mod.
+    const bool haveActive = Config::GetActiveMod()[0] != '\0';
+    g_modCount = Config::GetModCount() < MAX_MODS ? Config::GetModCount() : MAX_MODS;
+    for (unsigned i = 0; i < g_modCount; ++i)
     {
-        const std::string root = probe.substr(0, probe.size() - 7); // <mods>\<active mod>
-        const size_t slash = root.find_last_of("\\/");
-        Copy(g_modName, sizeof(g_modName), root.substr(slash == std::string::npos ? 0 : slash + 1).c_str());
+        ModEntry &mod = g_mods[i];
+        Copy(mod.name, sizeof(mod.name), Config::GetMod(i));
+        mod.active = haveActive && i + 1 == g_modCount;
+        if (mod.active)
+            Copy(mod.zone, sizeof(mod.zone), "mod");
+        else
+            _snprintf_s(mod.zone, sizeof(mod.zone), _TRUNCATE, "mod_base%u", i + 1);
+    }
+    // The folders are read the other way round, the active mod first and then the base mods from the last to the
+    // first: a file two mods carry is taken from the mod that wins, and the other mod's copy is not read.
+    for (unsigned k = g_modCount; k-- > 0;)
+    {
+        ModEntry &mod = g_mods[k];
+        g_readingMod = k;
+        g_hiddenFiles = 0;
+        const std::string root = filesystem::JoinPath(MOD_DIR, mod.name); // <mods>\<mod>
+        const unsigned files = g_fileCount, rawfiles = g_rawfileCount, tables = g_tableCount, images = g_imageCount;
+        const unsigned leftAlone = g_leftAlone;
+        if (mod.active)
+        {
+            Copy(g_modName, sizeof(g_modName), mod.name);
+            Copy(g_dumpList, sizeof(g_dumpList), filesystem::JoinPath(root.c_str(), "imagedump.txt").c_str());
+        }
+        else
+        {
+            const DWORD attributes = GetFileAttributesA(root.c_str());
+            if (attributes == static_cast<DWORD>(-1) || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                Log("base mod %s: no folder %s; nothing is taken from it", mod.name, root.c_str());
+                continue;
+            }
+        }
         ReadModFolder(root, std::string());
-        Copy(g_dumpList, sizeof(g_dumpList), filesystem::JoinPath(root.c_str(), "imagedump.txt").c_str());
-        Log("mod folder %s: files=%u rawfiles=%u stringtables=%u images=%u modff=%u", root.c_str(), g_fileCount,
-            g_rawfileCount, g_tableCount, g_imageCount, g_modFastfile[0] ? 1u : 0u);
+        Log("%s %s: files=%u rawfiles=%u stringtables=%u images=%u modff=%u",
+            mod.active ? "mod folder" : "base mod folder", root.c_str(), g_fileCount - files, g_rawfileCount - rawfiles,
+            g_tableCount - tables, g_imageCount - images, mod.fastfile[0] ? 1u : 0u);
+        if (g_hiddenFiles)
+            Log("base mod %s: %u file(s) not used, a mod that comes after it has them too", mod.name, g_hiddenFiles);
+        if (g_leftAlone - leftAlone)
+            Log("mod folder: %u note or script data file(s) left alone (README*, *.md, top-level *.txt, scriptdata/)",
+                g_leftAlone - leftAlone);
+    }
 #if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
-        if (g_scriptCount)
-            Log("mod scripts: %u of %u .gscbin file(s) served at asset registration", g_scriptServed, g_scriptCount);
+    if (g_scriptCount)
+        Log("mod scripts: %u of %u .gscbin file(s) served at asset registration", g_scriptServed, g_scriptCount);
 #endif
+    if (g_modCount > 1)
+    {
+        // What the game will load, in order: each zone's assets replace those of the zones before it.
+        for (unsigned i = 0; i < g_modCount; ++i)
+            if (g_mods[i].fastfile[0])
+                Log("zone %s is mod.ff of %s %s", g_mods[i].zone, g_mods[i].active ? "the active mod" : "base mod",
+                    g_mods[i].name);
     }
     const unsigned baseImages = ReadBaseImages();
     if (baseImages)
@@ -1031,38 +2314,33 @@ Overrides::Overrides()
 #if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
     ReadBaseGtnwScript();
 #endif
-    if (g_stagingSize)
-        g_staging = static_cast<unsigned char *>(XPhysicalAlloc(g_stagingSize, MAXULONG_PTR, 0, PAGE_READWRITE));
+    ReadMapSites();
+    InstallGtnwSiteCheck();
+    // Images take no memory: a file is tiled from a 16 KB row buffer straight into the texture. (This constructor
+    // runs on a system thread, so a block taken here comes out of the system pool, which the dashboard, the guide and
+    // Xbox Live sign-in share; the title pool is not this thread's to take from.)
+    InstallStreamHook();
+    {
+        MemoryCounters counters = {};
+        counters.length = sizeof(counters);
+        if (g_imageCount && MmQueryStatistics(&counters) >= 0)
+            Log("images: %u file(s), no memory taken for them (process type %u; free now: system pool %u pages, title "
+                "pool %u pages); stream hook %s",
+                g_imageCount, static_cast<unsigned>(KeGetCurrentProcessType()),
+                static_cast<unsigned>(counters.systemAvailablePages),
+                static_cast<unsigned>(counters.titleAvailablePages), g_streamHooked ? "on" : "off");
+    }
+    __sync();
+    InterlockedExchange(&g_serveReady, 1);
+    InterlockedExchange(&g_imagesLive, 1);
 }
 
-Overrides::~Overrides()
+// The mode table, match rules enum and gametype list get their own fields back when they still point at this
+// module's copies. The custom-map menu applies them whether or not the overrides module is on, so its teardown calls
+// this too; a second call finds nothing to put back.
+unsigned OverridesRestoreGametypeAssets()
 {
-    // A repointed rawfile or string table that still points at this module's data gets its own fields back, so a
-    // title that keeps running after the plugin is taken down never reads plugin memory. The data itself is left
-    // allocated (a title that exits needs nothing back) and freed when the module is built for the next launch.
     unsigned restored = 0;
-    for (unsigned i = 0; i < g_rawfileCount; ++i)
-    {
-        RawOverride &o = g_rawfiles[i];
-        if (o.asset && MmIsAddressValid(o.asset) && o.asset->buffer == reinterpret_cast<const char *>(o.stream))
-        {
-            o.asset->buffer = o.stockBuffer;
-            o.asset->len = o.stockLength;
-            o.asset->compressedLen = o.stockCompressed;
-            ++restored;
-        }
-    }
-    for (unsigned i = 0; i < g_tableCount; ++i)
-    {
-        TableOverride &o = g_tables[i];
-        if (o.asset && MmIsAddressValid(o.asset) && o.asset->values == o.cells)
-        {
-            o.asset->values = static_cast<format::Cell *>(o.stockValues);
-            o.asset->rowCount = o.stockRows;
-            o.asset->columnCount = o.stockColumns;
-            ++restored;
-        }
-    }
     if (g_modeTable && MmIsAddressValid(g_modeTable) && g_modeTable->values == g_modeCells)
     {
         g_modeTable->rowCount = g_modeStockRows;
@@ -1088,15 +2366,134 @@ Overrides::~Overrides()
         g_gametypeList->compressedLen = g_gametypeListStockCompressed;
         ++restored;
     }
+    if (g_modeDescriptionEntry && MmIsAddressValid(g_modeDescriptionEntry) &&
+        g_modeDescriptionEntry->value == g_modeDescription)
+    {
+        g_modeDescriptionEntry->value = g_modeDescriptionStock;
+        ++restored;
+    }
+    return restored;
+}
+
+namespace
+{
+// Why the game will not run CodXe's (or the active mod's) gtnw script, or null when it will: the overrides module is
+// on and gtnw.gscbin was read and accepted when the plugin started. Decided from what was read at start and the same
+// for the whole launch. It is not decided from the zone script the registration was given: the game keeps its own
+// copy of that asset, and the zone's record no longer shows the mod's script afterwards (a launch that served the
+// script was told it had not).
+const char *GtnwScriptMissing()
+{
+    if (!g_serveReady)
+        return "the overrides module is left out";
+    for (unsigned i = 0; i < g_scriptServed; ++i)
+        if (SameNameNoCase(g_scripts[i].name, GtnwScriptName))
+            return nullptr;
+    return "gtnw.gscbin is missing or was refused";
+}
+
+// True when the server may run gtnw. The game's own gtnw script does not get a match started (the load hangs), so
+// without the served script gtnw stays out of the server's gametype list: the server then runs dm for it, as it does
+// for any gametype not in the list. The menu zone, mode row and match rules entry do not depend on this.
+bool GtnwOffered()
+{
+    const char *const missing = GtnwScriptMissing();
+    if (!missing)
+        return true;
+    if (!g_gtnwMissingLogged)
+        Log("gtnw left out of the server's gametype list: its script is not served (%s); it starts Free-for-all",
+            missing);
+    g_gtnwMissingLogged = true;
+    return false;
+}
+} // namespace
+
+bool OverridesGtnwScriptServed()
+{
+    return GtnwScriptMissing() == nullptr;
+}
+
+Overrides::~Overrides()
+{
+    // Images first, before anything else is taken down: no image path starts after this line (the frame thread's
+    // passes, the registration note, the stream hook), a write that is under way stops at its next read, the hook is
+    // taken out, and the paths that are inside get time to leave. Nothing is written into a texture or read from a
+    // stream record after that. The wait is bounded, because at a title exit a thread can have gone with the title.
+    // There is no worker thread and no block of memory to give back.
+    InterlockedExchange(&g_imagesLive, 0);
+    if (g_streamHooked)
+    {
+        StreamFlush_Detour.Remove();
+        SetStreamPart_Detour.Remove();
+    }
+    g_streamHooked = false;
+    unsigned imageWait = 0;
+    for (; g_imageInside != 0 && imageWait < 200u; ++imageWait)
+        Sleep(10);
+    if (!g_imageInside)
+        EndDirect();
+    for (unsigned i = 0; i < g_imageCount; ++i)
+    {
+        g_images[i].watch = nullptr;
+        g_images[i].pending = nullptr;
+    }
+    codxe_log::Print("[codxe][IW5][Overrides] teardown: images stopped (waited %u ms, inside %d)\n", imageWait * 10u,
+                     static_cast<int>(g_imageInside));
+    InterlockedExchange(&g_serveReady, 0);
+    if (g_gtnwHooked)
+        G_RegisterModeDvars_Detour.Remove();
+    g_gtnwHooked = false;
+    // A repointed rawfile or string table that still points at this module's data gets its own fields back, so a
+    // title that keeps running after the plugin is taken down never reads plugin memory. The data itself is left
+    // allocated (a title that exits needs nothing back) and freed when the module is built for the next launch.
+    // The mode table first: its copy with the gtnw row may stand on a mod's table, which the loop below puts back.
+    unsigned restored = OverridesRestoreGametypeAssets();
+    for (unsigned i = 0; i < g_rawfileCount; ++i)
+    {
+        RawOverride &o = g_rawfiles[i];
+        for (unsigned k = 0; k < ASSET_COPIES; ++k)
+        {
+            const RawStock &h = o.held[k];
+            if (h.asset && MmIsAddressValid(h.asset) && h.asset->buffer == reinterpret_cast<const char *>(o.stream) &&
+                (!h.buffer || MmIsAddressValid(const_cast<char *>(h.buffer))))
+            {
+                h.asset->buffer = h.buffer;
+                h.asset->len = h.length;
+                h.asset->compressedLen = h.compressed;
+                ++restored;
+            }
+        }
+    }
+    for (unsigned i = 0; i < g_tableCount; ++i)
+    {
+        TableOverride &o = g_tables[i];
+        for (unsigned k = 0; k < ASSET_COPIES; ++k)
+        {
+            const TableStock &h = o.held[k];
+            if (h.asset && MmIsAddressValid(h.asset) && h.asset->values == o.cells &&
+                (!h.values || MmIsAddressValid(h.values)))
+            {
+                h.asset->values = h.values;
+                h.asset->rowCount = h.rows;
+                h.asset->columnCount = h.columns;
+                ++restored;
+            }
+        }
+    }
     for (unsigned i = 0; i < g_scriptServed; ++i)
     {
         ScriptOverride &o = g_scripts[i];
-        ScriptAsset *z = o.zone;
-        if (z && MmIsAddressValid(z) && z->buffer == o.asset.buffer && z->bytecode && MmIsAddressValid(z->bytecode))
+        for (unsigned k = 0; k < SCRIPT_ZONES; ++k)
         {
-            std::memcpy(z->bytecode, o.backup, static_cast<size_t>(o.asset.bytecodeLen));
-            *z = o.stock;
-            ++restored;
+            ScriptAsset *z = o.zone[k];
+            if (z && MmIsAddressValid(z) && z->buffer == o.asset.buffer && z->bytecode &&
+                MmIsAddressValid(z->bytecode))
+            {
+                std::memcpy(z->bytecode, o.backup + k * static_cast<size_t>(o.asset.bytecodeLen),
+                            static_cast<size_t>(o.asset.bytecodeLen));
+                *z = o.stock[k];
+                ++restored;
+            }
         }
     }
     if (restored)
@@ -1141,7 +2538,7 @@ void OverridesNoteMapImage(const char *map, const char *name, const void *image,
 // image of that name keeps it. No heap, no file access.
 void OverridesApplyRegisteredImage(const char *name, const void *registered)
 {
-    if (!name || !registered)
+    if (!name || !registered || !g_imagesLive)
         return;
     for (unsigned i = 0; i < g_imageCount; ++i)
         if (g_images[i].map[0] && g_images[i].registered == registered)
@@ -1168,7 +2565,7 @@ void OverridesApplyRegisteredImage(const char *name, const void *registered)
 bool OverridesServeScript(const char *name, void *zoneScript)
 {
     ScriptAsset *z = static_cast<ScriptAsset *>(zoneScript);
-    if (!name || !z)
+    if (!name || !z || !g_serveReady)
         return false;
     for (unsigned i = 0; i < g_scriptServed; ++i)
     {
@@ -1184,9 +2581,27 @@ bool OverridesServeScript(const char *name, void *zoneScript)
                 length, z->bytecodeLen);
             return false;
         }
-        o.zone = z;
-        o.stock = *z;
-        std::memcpy(o.backup, z->bytecode, static_cast<size_t>(length));
+        // Each zone script that carries the mod's script keeps its own backup, so teardown puts every one back. A
+        // slot is free when it is unused, held this zone script before, or its zone script no longer carries the
+        // mod's script (that zone was unloaded).
+        unsigned slot = SCRIPT_ZONES;
+        for (unsigned k = 0; k < SCRIPT_ZONES; ++k)
+        {
+            ScriptAsset *const held = o.zone[k];
+            if (held == z)
+                o.zone[k] = nullptr;
+            const bool usable = !held || held == z || !MmIsAddressValid(held) || held->buffer != o.asset.buffer;
+            if (usable && slot == SCRIPT_ZONES)
+                slot = k;
+        }
+        if (slot == SCRIPT_ZONES)
+        {
+            Log("script %s refused: %u loaded zones already carry the mod's script", name, SCRIPT_ZONES);
+            return false;
+        }
+        o.zone[slot] = z;
+        o.stock[slot] = *z;
+        std::memcpy(o.backup + slot * static_cast<size_t>(length), z->bytecode, static_cast<size_t>(length));
         std::memcpy(z->bytecode, o.asset.bytecode, static_cast<size_t>(length));
         z->buffer = o.asset.buffer;
         z->compressedLen = o.asset.compressedLen;
@@ -1196,6 +2611,230 @@ bool OverridesServeScript(const char *name, void *zoneScript)
         return true;
     }
     return false;
+}
+
+// A map's entities as they register (database thread): whether they hold the entity gtnw.gsc places the nuke crate
+// on (targetname gtnw_zone). A map the nuke site record does not hold is added to it with that answer (a map the
+// record holds keeps its entry); the lobby refuses a gtnw start from the record (OverridesMapNukeSite), and the
+// start of the game on this map ends such a start (GtnwRefuseWithoutSite, server thread, after this zone has
+// loaded). Logged while gtnw is in the mode lists. Entities that cannot be read leave "not known". No heap.
+void OverridesNoteMapEnts(const void *mapEnts)
+{
+    const MapEntsAsset *const ents = static_cast<const MapEntsAsset *>(mapEnts);
+    if (!ents || !g_serveReady)
+        return;
+    InterlockedExchange(&g_mapEntsSite, -1);
+    if (!ents->name || !MmIsAddressValid(const_cast<char *>(ents->name)) || !ents->entityString ||
+        ents->numEntityChars <= 0 || !MmIsAddressValid(ents->entityString) ||
+        !MmIsAddressValid(ents->entityString + ents->numEntityChars - 1))
+        return;
+    const bool site =
+        format::ContainsQuotedValue(ents->entityString, static_cast<size_t>(ents->numEntityChars), MODE_SITE_TARGET);
+    Copy(g_mapEntsName, sizeof(g_mapEntsName), ents->name);
+    __sync();
+    InterlockedExchange(&g_mapEntsSite, site ? 1 : 0);
+    char map[MAP_SITE_NAME];
+    int record = -1;
+    if (format::MapFromEntsName(ents->name, map, sizeof(map)))
+    {
+        SetMapSite(map, site ? 1 : 0, false);
+        record = OverridesMapNukeSite(map);
+    }
+    const StringTableAsset *const table = g_modeTable;
+    if (!table || !MmIsAddressValid(const_cast<StringTableAsset *>(table)) || table->values != g_modeCells ||
+        g_mapEntsLines >= 32u)
+        return;
+    ++g_mapEntsLines;
+    Log("map entities %s: %s; nuke site record: %s", ents->name, site ? "gtnw_zone found" : "no gtnw_zone",
+        record > 0    ? "1 (Global Thermonuclear War starts on this map)"
+        : record == 0 ? "0 (a Global Thermonuclear War start on this map is refused)"
+                      : "map not held");
+}
+
+namespace
+{
+// The place in held for one more asset that carries the mod's data: one that is unused, or whose asset is gone or no
+// longer carries it (its zone was unloaded). ASSET_COPIES when every place holds a loaded copy.
+unsigned FreeRawPlace(const RawOverride &o)
+{
+    for (unsigned k = 0; k < ASSET_COPIES; ++k)
+    {
+        RawFileAsset *const a = o.held[k].asset;
+        if (!a || !MmIsAddressValid(a) || a->buffer != reinterpret_cast<const char *>(o.stream))
+            return k;
+    }
+    return ASSET_COPIES;
+}
+unsigned FreeTablePlace(const TableOverride &o)
+{
+    for (unsigned k = 0; k < ASSET_COPIES; ++k)
+    {
+        StringTableAsset *const a = o.held[k].asset;
+        // The mode table copy with the gtnw row, made from this mod's table, still stands on it: its place is kept.
+        const bool modeCopy = a && a == g_modeTable && g_modeStock == o.cells;
+        if (!a || !MmIsAddressValid(a) || (a->values != o.cells && !(modeCopy && a->values == g_modeCells)))
+            return k;
+    }
+    return ASSET_COPIES;
+}
+unsigned RawPlaceOf(const RawOverride &o, const RawFileAsset *asset)
+{
+    for (unsigned k = 0; k < ASSET_COPIES; ++k)
+        if (o.held[k].asset == asset)
+            return k;
+    return ASSET_COPIES;
+}
+unsigned TablePlaceOf(const TableOverride &o, const StringTableAsset *asset)
+{
+    for (unsigned k = 0; k < ASSET_COPIES; ++k)
+        if (o.held[k].asset == asset)
+            return k;
+    return ASSET_COPIES;
+}
+// The registered asset (the copy the game keeps of the zone's asset) that carries the mod's data is noted with the
+// zone's own fields, for teardown. An asset noted before is the game's slot used again by a zone that loaded again:
+// when it is the one just registered (renew) its place takes the new zone's fields. With no free place the asset gets
+// the zone's fields back and stays stock.
+void NoteRaw(RawOverride &o, RawFileAsset *asset, bool renew)
+{
+    if (!o.zone.asset || !asset || !MmIsAddressValid(asset) ||
+        asset->buffer != reinterpret_cast<const char *>(o.stream))
+        return;
+    unsigned place = RawPlaceOf(o, asset);
+    if (place != ASSET_COPIES && !renew)
+        return;
+    if (place == ASSET_COPIES)
+        place = FreeRawPlace(o);
+    if (place == ASSET_COPIES)
+    {
+        asset->buffer = o.zone.buffer;
+        asset->len = o.zone.length;
+        asset->compressedLen = o.zone.compressed;
+        if (o.refused != asset)
+            Log("rawfile %s refused at registration: %u loaded copies already carry the mod's file", o.name,
+                ASSET_COPIES);
+        o.refused = asset;
+        return;
+    }
+    o.held[place] = o.zone;
+    o.held[place].asset = asset;
+    if (o.registrations++ < 4u)
+        Log("rawfile %s replaced at registration: %d bytes", o.name, o.length);
+}
+void NoteTable(TableOverride &o, StringTableAsset *asset, bool renew)
+{
+    if (!o.zone.asset || !asset || !MmIsAddressValid(asset) || asset->values != o.cells)
+        return;
+    unsigned place = TablePlaceOf(o, asset);
+    if (place != ASSET_COPIES && !renew)
+        return;
+    if (place == ASSET_COPIES)
+        place = FreeTablePlace(o);
+    if (place == ASSET_COPIES)
+    {
+        asset->values = o.zone.values;
+        asset->rowCount = o.zone.rows;
+        asset->columnCount = o.zone.columns;
+        if (o.refused != asset)
+            Log("stringtable %s refused at registration: %u loaded copies already carry the mod's file", o.name,
+                ASSET_COPIES);
+        o.refused = asset;
+        return;
+    }
+    o.held[place] = o.zone;
+    o.held[place].asset = asset;
+    if (o.registrations++ < 4u)
+        Log("stringtable %s replaced at registration: %d rows x %d columns", o.name, o.rows, o.columns);
+}
+} // namespace
+
+// A rawfile or string table as it registers (database thread, before the game's registration routine runs). The
+// game reads some files while their zone still loads (a map's vision file, for one), so a file written in by the
+// periodic pass came too late for that read. Here the zone's asset takes the mod's data before it is registered:
+// the stream of a rawfile and the cells of a string table were built when the mod folder was read, so nothing is
+// allocated, read or parsed here. The zone's own fields are kept in the override until OverridesNoteServedAsset.
+bool OverridesServeAsset(int type, const char *name, void *zoneAsset)
+{
+    if (!name || !zoneAsset || !g_serveReady)
+        return false;
+    if (type == TYPE_RAWFILE)
+    {
+        RawFileAsset *const z = static_cast<RawFileAsset *>(zoneAsset);
+        for (unsigned i = 0; i < g_rawfileCount; ++i)
+        {
+            RawOverride &o = g_rawfiles[i];
+            if (!SameNameNoCase(o.name, name))
+                continue;
+            o.zone.asset = nullptr;
+            if (z->buffer == reinterpret_cast<const char *>(o.stream))
+                return true;
+            o.zone.asset = z;
+            o.zone.compressed = z->compressedLen;
+            o.zone.length = z->len;
+            o.zone.buffer = z->buffer;
+            z->compressedLen = o.streamLength;
+            z->len = o.length;
+            z->buffer = reinterpret_cast<const char *>(o.stream);
+            return true;
+        }
+    }
+    else if (type == TYPE_STRINGTABLE)
+    {
+        StringTableAsset *const z = static_cast<StringTableAsset *>(zoneAsset);
+        for (unsigned i = 0; i < g_tableCount; ++i)
+        {
+            TableOverride &o = g_tables[i];
+            if (!SameNameNoCase(o.name, name))
+                continue;
+            o.zone.asset = nullptr;
+            if (z->values == o.cells)
+                return true;
+            o.zone.asset = z;
+            o.zone.rows = z->rowCount;
+            o.zone.columns = z->columnCount;
+            o.zone.values = z->values;
+            z->columnCount = o.columns;
+            z->rowCount = o.rows;
+            z->values = o.cells;
+            return true;
+        }
+    }
+    return false;
+}
+
+// After the registration of an asset OverridesServeAsset served: registered is the asset the zone's slot now uses
+// and loaded the one the returned entry holds (the same, unless an asset of that name was loaded before). Each one
+// that carries the mod's data is noted for teardown. Whether the game copies or exchanges the two when a name is
+// registered a second time is not relied on: both are looked at, and teardown puts a field back only where the asset
+// still carries the mod's data and the zone memory to put back is still mapped. No heap.
+void OverridesNoteServedAsset(int type, const char *name, void *registered, void *loaded)
+{
+    if (!name || !g_serveReady)
+        return;
+    if (type == TYPE_RAWFILE)
+    {
+        for (unsigned i = 0; i < g_rawfileCount; ++i)
+            if (SameNameNoCase(g_rawfiles[i].name, name))
+            {
+                NoteRaw(g_rawfiles[i], static_cast<RawFileAsset *>(registered), true);
+                if (loaded != registered)
+                    NoteRaw(g_rawfiles[i], static_cast<RawFileAsset *>(loaded), false);
+                g_rawfiles[i].zone.asset = nullptr;
+                return;
+            }
+    }
+    else if (type == TYPE_STRINGTABLE)
+    {
+        for (unsigned i = 0; i < g_tableCount; ++i)
+            if (SameNameNoCase(g_tables[i].name, name))
+            {
+                NoteTable(g_tables[i], static_cast<StringTableAsset *>(registered), true);
+                if (loaded != registered)
+                    NoteTable(g_tables[i], static_cast<StringTableAsset *>(loaded), false);
+                g_tables[i].zone.asset = nullptr;
+                return;
+            }
+    }
 }
 // hook-path end
 
@@ -1208,7 +2847,7 @@ void ApplyImages(OverrideFindAsset find, void *user, bool baseOnly);
 // of each served name carries the mod's bytecode. Logged on each change: 0 not loaded, 1 the mod's, 2 another copy.
 void OverridesScriptCheck(OverrideFindAsset find, void *user)
 {
-    static unsigned lines = 0;
+    unsigned &lines = g_scriptCheckLines;
     for (unsigned i = 0; find && i < g_scriptServed; ++i)
     {
         ScriptOverride &o = g_scripts[i];
@@ -1246,7 +2885,7 @@ void OverridesApplyModeRows(OverrideFindAsset find, void *user)
     if (t->columnCount != 6 || t->rowCount <= 0 || t->rowCount + 1 > 64)
         return;
     for (int r = 0; r < t->rowCount; ++r)
-        if (t->values[r * 6].text && SameNameNoCase(t->values[r * 6].text, "gtnw"))
+        if (t->values[r * 6].text && SameNameNoCase(t->values[r * 6].text, MODE_NAME))
             return; // the game's table has its own row
     std::memcpy(g_modeCells, t->values, sizeof(format::Cell) * static_cast<size_t>(t->rowCount * 6));
     for (int c = 0; c < 6; ++c)
@@ -1279,7 +2918,8 @@ void OverridesApplyModeRows(OverrideFindAsset find, void *user)
 // Teardown restores the enum. Frame thread, database idle; no heap.
 void OverridesApplyMatchRulesGametypes(OverrideFindAsset find, void *user)
 {
-    static const char defName[] = "mp/recipes.def", recipeName[] = "mp/recipes/gtnw.recipe", mode[] = "gtnw";
+    static const char defName[] = "mp/recipes.def", recipeName[] = "mp/recipes/" MODE_NAME ".recipe",
+                      mode[] = MODE_NAME;
     if (!find)
         return;
     SdDefSet *set = static_cast<SdDefSet *>(find(user, TYPE_STRUCTURED_DATA_DEF, defName));
@@ -1351,10 +2991,12 @@ static void GametypeListNote(unsigned bit, const char *state)
 // Teardown puts the asset's own fields back. Frame thread, database idle; no heap.
 void OverridesApplyGametypeList(OverrideFindAsset find, void *user)
 {
-    static const char listName[] = "maps/mp/gametypes/_gametypes.txt", infoName[] = "maps/mp/gametypes/gtnw.txt",
-                      mode[] = "gtnw";
+    static const char listName[] = "maps/mp/gametypes/_gametypes.txt", infoName[] = MODE_SCRIPT ".txt",
+                      mode[] = MODE_NAME;
     if (!find)
         return GametypeListNote(1u, "no asset lookup");
+    if (!GtnwOffered())
+        return GametypeListNote(16u, "the gtnw script is not served");
     if (!g_gametypeEnum || g_gametypeEnum->entries != g_gametypeEntries)
         return GametypeListNote(2u, "waiting for gtnw in the match rules enum");
     RawFileAsset *list = static_cast<RawFileAsset *>(find(user, TYPE_RAWFILE, listName));
@@ -1443,6 +3085,39 @@ const char *OverridesGametypeListState()
     return g_gametypeListState;
 }
 
+// The mode's description in the Alternate game modes menu. The menu shows "@" followed by the description cell of
+// the mode's row in mp/gametypesTable.csv (settings_recipe_choosetype_alternate: ui_info_desc, drawn as a localized
+// text), so the text is the localize entry OBJECTIVES_GTNW ("Be the first team to capture the Nuclear Strike crate to
+// win."). While the gtnw row of this module is in the table and the frontend is up, that entry is pointed at the
+// game's own text followed by a note that the mode needs a map with a nuke site. In a match the entry has the game's
+// text (it is also the objective text there), and teardown puts it back. Frame thread, database idle; no heap.
+void OverridesApplyModeDescription(OverrideFindAsset find, void *user, bool frontend)
+{
+    LocalizeEntry *e = find ? static_cast<LocalizeEntry *>(find(user, TYPE_LOCALIZE, ModeDescriptionKey)) : nullptr;
+    if (!e || !e->value || !e->name || !MmIsAddressValid(const_cast<char *>(e->name)) ||
+        std::strcmp(e->name, ModeDescriptionKey))
+        return;
+    const bool wanted = frontend && g_modeTable && MmIsAddressValid(g_modeTable) && g_modeTable->values == g_modeCells;
+    if (e->value == g_modeDescription)
+    {
+        if (!wanted && g_modeDescriptionEntry == e)
+            e->value = g_modeDescriptionStock;
+        return;
+    }
+    if (!wanted || !MmIsAddressValid(const_cast<char *>(e->value)))
+        return;
+    _snprintf_s(g_modeDescription, sizeof(g_modeDescription), _TRUNCATE, "%s%s", e->value,
+                GtnwScriptMissing() ? ModeDescriptionNoScript : ModeDescriptionNote);
+    g_modeDescriptionStock = e->value;
+    g_modeDescriptionEntry = e;
+    __sync();
+    e->value = g_modeDescription;
+    if (!g_modeDescriptionLogged)
+        Log("mode description %s: %s note added (%u characters)", ModeDescriptionKey,
+            GtnwScriptMissing() ? "no script" : "nuke site", static_cast<unsigned>(std::strlen(g_modeDescription)));
+    g_modeDescriptionLogged = true;
+}
+
 // Whether the loaded entities of map (asset maps/mp/<map>.d3dbsp: name, entity string, its length) hold the
 // quoted value (a targetname such as gtnw_zone): 1 yes, 0 no, -1 not loaded or unreadable.
 int OverridesMapEntityValue(OverrideFindAsset find, void *user, const char *map, const char *value)
@@ -1460,6 +3135,9 @@ int OverridesMapEntityValue(OverrideFindAsset find, void *user, const char *map,
 
 void OverridesApplyPendingImages()
 {
+    const ImageGate gate;
+    if (!gate.live)
+        return;
     for (unsigned i = 0; i < g_imageCount; ++i)
     {
         ImageOverride &o = g_images[i];
@@ -1473,6 +3151,14 @@ void OverridesApplyPendingImages()
             o.pending = nullptr;
             continue;
         }
+        // A streamed image registers with no stream level loaded; it is followed from here on (the stream hook and,
+        // every frame, WatchStreamedImages).
+        if (image->streaming)
+        {
+            o.watch = image;
+            o.pending = nullptr;
+            continue;
+        }
         if (image->texture.Format.Dimension != GPUDIMENSION_2D || !image->pixels || !MmIsAddressValid(image->pixels))
         {
             if (++o.pendingFrames > 1800u)
@@ -1482,17 +3168,15 @@ void OverridesApplyPendingImages()
             }
             continue;
         }
-        if (InterlockedCompareExchange(&g_stagingBusy, 1, 0) != 0)
-            continue;
         const char *refused = ReplaceImage(image, o);
-        InterlockedExchange(&g_stagingBusy, 0);
         o.pending = nullptr;
         if (refused)
-            Log("image %s after registration: %s (left to the periodic pass)", o.name, refused);
+            LogImageRefused(o, image, refused, " after registration");
         else
             Log("image %s written %u ms after registration (frame %u after it)", o.name,
                 static_cast<unsigned>(GetTickCount() - o.pendingTick), o.pendingFrames);
     }
+    WatchStreamedImages();
 }
 
 void OverridesApply(OverrideFindAsset find, void *user)
@@ -1505,10 +3189,19 @@ void OverridesApply(OverrideFindAsset find, void *user)
         RawFileAsset *asset = static_cast<RawFileAsset *>(find(user, TYPE_RAWFILE, o.name));
         if (!asset || asset->buffer == reinterpret_cast<const char *>(o.stream) || !SameNameNoCase(asset->name, o.name))
             continue;
-        o.asset = asset;
-        o.stockCompressed = asset->compressedLen;
-        o.stockLength = asset->len;
-        o.stockBuffer = asset->buffer;
+        const unsigned place = FreeRawPlace(o);
+        if (place == ASSET_COPIES)
+        {
+            if (o.refused != asset)
+                Log("rawfile %s refused: %u loaded copies already carry the mod's file", o.name, ASSET_COPIES);
+            o.refused = asset;
+            continue;
+        }
+        RawStock &h = o.held[place];
+        h.asset = asset;
+        h.compressed = asset->compressedLen;
+        h.length = asset->len;
+        h.buffer = asset->buffer;
         asset->compressedLen = o.streamLength;
         asset->len = o.length;
         asset->buffer = reinterpret_cast<const char *>(o.stream);
@@ -1520,10 +3213,22 @@ void OverridesApply(OverrideFindAsset find, void *user)
         StringTableAsset *asset = static_cast<StringTableAsset *>(find(user, TYPE_STRINGTABLE, o.name));
         if (!asset || asset->values == o.cells || !SameNameNoCase(asset->name, o.name))
             continue;
-        o.asset = asset;
-        o.stockRows = asset->rowCount;
-        o.stockColumns = asset->columnCount;
-        o.stockValues = asset->values;
+        // The mode table copy with the gtnw row, made from this mod's table, stays (OverridesApplyModeRows).
+        if (asset->values == g_modeCells && g_modeStock == o.cells)
+            continue;
+        const unsigned place = FreeTablePlace(o);
+        if (place == ASSET_COPIES)
+        {
+            if (o.refused != asset)
+                Log("stringtable %s refused: %u loaded copies already carry the mod's file", o.name, ASSET_COPIES);
+            o.refused = asset;
+            continue;
+        }
+        TableStock &h = o.held[place];
+        h.asset = asset;
+        h.rows = asset->rowCount;
+        h.columns = asset->columnCount;
+        h.values = asset->values;
         asset->columnCount = o.columns;
         asset->rowCount = o.rows;
         asset->values = o.cells;
@@ -1542,6 +3247,9 @@ namespace
 {
 void ApplyImages(OverrideFindAsset find, void *user, bool baseOnly)
 {
+    const ImageGate gate;
+    if (!gate.live)
+        return;
     for (unsigned i = 0; i < g_imageCount; ++i)
     {
         ImageOverride &o = g_images[i];
@@ -1554,30 +3262,13 @@ void ApplyImages(OverrideFindAsset find, void *user, bool baseOnly)
         // an image a per-map file covers is left to it by the mod's file of the same name.
         if (asset && (o.map[0] ? asset != o.registered : MapImageCovers(asset)))
             asset = nullptr;
-        if (g_job.state != 0 && g_job.o == &o)
-        {
-            FinishImageJob(asset); // no-op while the worker still runs
+        // A streamed image is followed every frame from here on (WatchStreamedImages): its stream level changes
+        // between two passes, and a pass waits for an idle database, which in a match can take 20 s.
+        o.watch = asset && asset->streaming ? asset : nullptr;
+        if (!asset || asset->streaming)
             continue;
-        }
-        if (!asset)
-            continue;
-        if (asset == o.applied && asset->pixels == o.appliedPixels && asset->pixels &&
-            *reinterpret_cast<const unsigned *>(image::xenos_texture::GetTextureBase(&asset->texture, asset->pixels)) ==
-                o.appliedWord)
-            continue;
-        if (g_job.state != 0)
-            continue; // one image at a time: this one on a later pass
-        const char *refused = nullptr;
-        StartImageJob(asset, o, refused);
-        if (refused)
-        {
-            o.applied = asset; // refused once per loaded image
-            o.appliedPixels = asset->pixels;
-            o.appliedWord = asset->pixels ? *reinterpret_cast<const unsigned *>(
-                                                image::xenos_texture::GetTextureBase(&asset->texture, asset->pixels))
-                                          : 0;
-            Log("image %s refused: %s", o.name, refused);
-        }
+        // Nothing to do while it is written or refused already and still the same loaded image and texture memory.
+        ServiceImage(o, asset);
     }
 }
 } // namespace
@@ -1597,6 +3288,41 @@ const char *OverridesModFastfilePath()
     return g_modFastfile;
 }
 
+unsigned OverridesModCount()
+{
+    return g_modCount;
+}
+
+const char *OverridesModNameAt(unsigned index)
+{
+    return index < g_modCount ? g_mods[index].name : "";
+}
+
+bool OverridesModIsActive(unsigned index)
+{
+    return index < g_modCount && g_mods[index].active;
+}
+
+const char *OverridesModFastfilePathAt(unsigned index)
+{
+    return index < g_modCount ? g_mods[index].fastfile : "";
+}
+
+const char *OverridesModZoneAt(unsigned index)
+{
+    return index < g_modCount ? g_mods[index].zone : "";
+}
+
+int OverridesModOfZone(const char *zone)
+{
+    if (!zone)
+        return -1;
+    for (unsigned i = 0; i < g_modCount; ++i)
+        if (g_mods[i].fastfile[0] && _stricmp(g_mods[i].zone, zone) == 0)
+            return static_cast<int>(i);
+    return -1;
+}
+
 namespace
 {
 void DumpNamedImage(OverrideFindAsset find, void *user, const char *name)
@@ -1606,7 +3332,8 @@ void DumpNamedImage(OverrideFindAsset find, void *user, const char *name)
         Log("imagedump: not an image name");
         return;
     }
-    const ImageAsset *image = static_cast<const ImageAsset *>(find(user, TYPE_IMAGE, name));
+    const ImageGate gate;
+    const ImageAsset *image = gate.live ? static_cast<const ImageAsset *>(find(user, TYPE_IMAGE, name)) : nullptr;
     const char *error = !image || !SameNameNoCase(image->name, name) ? "not loaded" : DumpImage(image, name);
     if (error)
         Log("imagedump %s: %s", name, error);

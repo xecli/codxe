@@ -2,6 +2,7 @@
 #include "common/log.h"
 #include "usermaps.h"
 #include "overrides.h"
+#include "mod_scripts.h"
 
 #include "common/sha256.h"
 #include "common/usermaps.h"
@@ -15,7 +16,9 @@ namespace
 {
 const char *const FASTFILE_EXTENSION = ".ff";
 const size_t MAX_OPEN_FASTFILES = 8;
-const size_t MAX_MANIFEST_FILES = 12; // files opened from the usermaps folder in one launch
+// Files of the usermaps folder whose size, date and hash are remembered (232 bytes each, 7.4 KB in all, no heap).
+// When all are taken the entry used longest ago is given to the new file, so an open is never refused for space.
+const size_t MAX_MANIFEST_FILES = 32;
 const size_t ZONE_CAPACITY = 48;
 const size_t PATH_CAPACITY = 128;
 const DWORD HASH_BUFFER_SIZE = 4 * 1024; // on the reading thread's stack
@@ -38,6 +41,7 @@ struct ManifestFile
     FILETIME written;
     bool hashed;
     uint8_t sha256[sha256::DIGEST_SIZE];
+    DWORD used; // g_manifest_clock when the file was last opened
 };
 
 // A usermap fastfile the game reads through a handle this module redirected.
@@ -49,8 +53,12 @@ struct OpenFastfile
 };
 
 CRITICAL_SECTION g_lock;
+// Set while the module is built: g_lock exists and the state below belongs to this launch. The functions other
+// modules call (the custom-map runtime calls them whether or not this module is on) do nothing without it.
+volatile bool g_ready = false;
 ManifestFile g_manifest[MAX_MANIFEST_FILES];
 size_t g_manifest_count = 0;
+DWORD g_manifest_clock = 0;
 OpenFastfile g_open_fastfiles[MAX_OPEN_FASTFILES];
 size_t g_next_open_fastfile = 0;
 
@@ -93,19 +101,34 @@ ManifestFile *FindManifestFile(const char *zone)
     return nullptr;
 }
 
+// Whether an open of the zone has not had its read admitted yet. Called with g_lock held.
+bool OpenWaitsForRead(const char *zone)
+{
+    for (size_t i = 0; i < MAX_OPEN_FASTFILES; ++i)
+    {
+        if (g_open_fastfiles[i].handle != INVALID_HANDLE_VALUE && !g_open_fastfiles[i].admitted &&
+            _stricmp(g_open_fastfiles[i].zone, zone) == 0)
+            return true;
+    }
+    return false;
+}
+static_assert(MAX_MANIFEST_FILES > MAX_OPEN_FASTFILES, "an entry without a waiting open must always exist");
+
 // Looks the zone up in the usermaps folder and records what is on disk. Returns false when the
-// zone is not a usermap fastfile (or the manifest is full).
+// zone is not a usermap fastfile.
 // CodXe's own menu zone (the 7-slot alternate game modes menu), shipped as games\\iw5\\codxe_ui.ff.
 const char CODXE_UI_ZONE[] = "codxe_ui";
 const char CODXE_UI_PATH[] = "codxe:\\codxe_ui.ff";
 
 bool RefreshManifestFile(const char *zone, char (&path)[PATH_CAPACITY])
 {
-    // The override zone "mod" is the active mod's mod.ff (a fixed path taken when the plugin started). The zone
-    // "codxe_ui" is CodXe's own menu zone, codxe:\codxe_ui.ff (games\iw5\codxe_ui.ff).
-    const char *modFastfile = OverridesModFastfilePath();
-    if (_stricmp(zone, "mod") == 0)
+    // The override zone "mod" is the active mod's mod.ff and "mod_base<n>" that of base mod n (fixed paths taken
+    // when the plugin started). The zone "codxe_ui" is CodXe's own menu zone, codxe:\codxe_ui.ff
+    // (games\iw5\codxe_ui.ff).
+    const int mod = OverridesModOfZone(zone);
+    if (mod >= 0)
     {
+        const char *modFastfile = OverridesModFastfilePathAt(static_cast<unsigned>(mod));
         if (!modFastfile || !modFastfile[0] || std::strlen(modFastfile) >= PATH_CAPACITY)
             return false;
         CopyText(path, PATH_CAPACITY, modFastfile);
@@ -126,16 +149,31 @@ bool RefreshManifestFile(const char *zone, char (&path)[PATH_CAPACITY])
     ManifestFile *file = FindManifestFile(zone);
     if (!file)
     {
-        if (g_manifest_count >= MAX_MANIFEST_FILES)
+        if (g_manifest_count < MAX_MANIFEST_FILES)
+            file = &g_manifest[g_manifest_count++];
+        else
         {
-            codxe_log::Print("[codxe][IW5][Usermaps] manifest full (%u files); %s not redirected\n",
-                     static_cast<unsigned>(MAX_MANIFEST_FILES), zone);
-            return false;
+            // Full: the entry used longest ago is taken, except one whose open still waits for its read (the
+            // admission reads it). There are more entries than open slots, so one is always free. The file it
+            // described is looked up and hashed again when the game opens it again.
+            for (size_t i = 0; i < MAX_MANIFEST_FILES; ++i)
+            {
+                if (OpenWaitsForRead(g_manifest[i].zone))
+                    continue;
+                if (!file || static_cast<LONG>(g_manifest[i].used - file->used) < 0)
+                    file = &g_manifest[i];
+            }
+            if (!file)
+            {
+                codxe_log::Print("[codxe][IW5][Usermaps] manifest full (%u files); %s not redirected\n",
+                         static_cast<unsigned>(MAX_MANIFEST_FILES), zone);
+                return false;
+            }
         }
-        file = &g_manifest[g_manifest_count++];
         std::memset(file, 0, sizeof(*file));
         CopyText(file->zone, sizeof(file->zone), zone);
     }
+    file->used = ++g_manifest_clock;
 
     // A file that changed on disk gets a new hash the next time it is admitted.
     if (std::strcmp(file->path, path) != 0 || file->size != size ||
@@ -235,7 +273,7 @@ void PostNotice(const char *zone, const char *reason)
 
 // The usermap zone the fastfile reader is loading: recorded when a usermap fastfile is admitted and
 // valid while the reader's current file is still that file (same object, handle and name). The mod's mod.ff is
-// not a usermap zone and is not recorded.
+// not a usermap zone; its admitted file is recorded on its own (g_loadingMod).
 struct LoadingZone
 {
     const DBFile *file;
@@ -244,6 +282,13 @@ struct LoadingZone
     char map[ZONE_CAPACITY];
 };
 LoadingZone g_loading = {};
+struct LoadingMod
+{
+    const DBFile *file;
+    HANDLE handle;
+    int mod; // OverridesModOfZone of its zone
+};
+LoadingMod g_loadingMod = {};
 
 void RecordLoadingZone(const DBFile *file, const char *zone)
 {
@@ -252,7 +297,18 @@ void RecordLoadingZone(const DBFile *file, const char *zone)
     g_loading.handle = INVALID_HANDLE_VALUE;
     g_loading.zone[0] = '\0';
     g_loading.map[0] = '\0';
-    if (!file || !zone || _stricmp(zone, "mod") == 0 || _stricmp(zone, CODXE_UI_ZONE) == 0 ||
+    g_loadingMod.file = nullptr;
+    g_loadingMod.handle = INVALID_HANDLE_VALUE;
+    g_loadingMod.mod = -1;
+    const int mod = file && zone ? OverridesModOfZone(zone) : -1;
+    if (mod >= 0)
+    {
+        g_loadingMod.file = file;
+        g_loadingMod.handle = file->handle.handle;
+        g_loadingMod.mod = mod;
+        return;
+    }
+    if (!file || !zone || _stricmp(zone, CODXE_UI_ZONE) == 0 ||
         !usermaps_paths::MapFolderOfZone(zone, g_loading.map, sizeof(g_loading.map)))
         return;
     g_loading.file = file;
@@ -272,6 +328,21 @@ bool LoadingUsermapZone(char (&zone)[ZONE_CAPACITY], char (&map)[ZONE_CAPACITY])
     CopyText(zone, sizeof(zone), g_loading.zone);
     CopyText(map, sizeof(map), g_loading.map);
     return true;
+}
+
+// The mod (OverridesModOfZone) whose admitted mod.ff is the reader's current file (same object, handle and name),
+// or -1.
+int LoadingModZone()
+{
+    const DBFile *file = *g_load_file;
+    if (!file)
+        return -1;
+    Lock lock(g_lock);
+    if (g_loadingMod.mod < 0 || !g_loadingMod.file || file != g_loadingMod.file ||
+        file->handle.handle != g_loadingMod.handle ||
+        _strnicmp(file->name, OverridesModZoneAt(static_cast<unsigned>(g_loadingMod.mod)), sizeof(file->name)) != 0)
+        return -1;
+    return g_loadingMod.mod;
 }
 
 // Decides whether the unsigned fastfile the game is about to read is a usermap fastfile this
@@ -405,12 +476,17 @@ void DB_BeginFastfileRead_Hook(int isSigned)
 // loaded entry is answered, as the game itself does for an asset it keeps, so the zone's slot points at the
 // game's asset; the zone's copy stays unused in its memory and leaves with the zone. The player is told which map
 // tried it. An image of a usermap zone is reported to the per-map image overrides once it is registered.
+//
+// A script, rawfile or string table the active mod has a file for takes the mod's data here, before it is registered
+// (the data was prepared when the mod folder was read; nothing is allocated on this path).
 Detour DB_LinkXAssetEntry_Detour;
 
 const char *AssetTypeLabel(XAssetType type)
 {
     return type == ASSET_TYPE_FONT ? "font" : "rawfile";
 }
+
+XAssetEntry *LinkKeepingGlobalAssets(XAssetType type, XAssetHeader *header);
 
 XAssetEntry *DB_LinkXAssetEntry_Hook(XAssetType type, XAssetHeader *header)
 {
@@ -425,7 +501,15 @@ XAssetEntry *DB_LinkXAssetEntry_Hook(XAssetType type, XAssetHeader *header)
         const char *scriptName = DB_GetXAssetName(&script);
         if (scriptName && scriptName[0] != ',' && OverridesServeScript(scriptName, header->data))
             codxe_log::Print("[codxe][IW5][Usermaps] script %s served from the mod\n", scriptName);
-        return original(type, header);
+        XAssetEntry *const scriptEntry = original(type, header);
+        // A script a mod's own zone registers under scripts/ is noted with the asset the game keeps and the mod it
+        // came from; the mod scripts module loads it at each map start (mod_scripts.cpp).
+        const int scriptMod = scriptName && scriptName[0] != ',' && header->data ? LoadingModZone() : -1;
+        if (scriptMod >= 0)
+            ModScriptsNoteZoneScript(scriptName, header->data,
+                                     scriptEntry && scriptEntry->asset.header.data == header->data,
+                                     static_cast<unsigned>(scriptMod));
+        return scriptEntry;
     }
     if (type == ASSET_TYPE_IMAGE && header && header->data)
     {
@@ -449,6 +533,31 @@ XAssetEntry *DB_LinkXAssetEntry_Hook(XAssetType type, XAssetHeader *header)
             OverridesApplyRegisteredImage(imageName, registered);
         return entry;
     }
+    if (type == ASSET_TYPE_MAP_ENTS && header && header->data)
+        OverridesNoteMapEnts(header->data); // logs whether the map has a nuke site while gtnw is offered
+    if ((type == ASSET_TYPE_RAWFILE || type == ASSET_TYPE_STRINGTABLE) && header && header->data)
+    {
+        // A rawfile or string table of any zone with a file in the active mod takes the mod's data before it is
+        // registered, so code that reads it while its zone still loads sees the mod's file (overrides.cpp).
+        XAsset served;
+        served.type = type;
+        served.header = *header;
+        const char *servedName = DB_GetXAssetName(&served);
+        if (servedName && servedName[0] != ',' && OverridesServeAsset(type, servedName, header->data))
+        {
+            XAssetEntry *const entry = LinkKeepingGlobalAssets(type, header);
+            OverridesNoteServedAsset(type, servedName, header->data, entry ? entry->asset.header.data : nullptr);
+            return entry;
+        }
+    }
+    return LinkKeepingGlobalAssets(type, header);
+}
+
+// The registration of a rawfile or font, with the global assets of the game kept while a usermap zone loads; every
+// other asset goes to the game's routine as it is.
+XAssetEntry *LinkKeepingGlobalAssets(XAssetType type, XAssetHeader *header)
+{
+    const auto original = DB_LinkXAssetEntry_Detour.GetOriginal<DB_LinkXAssetEntry_t>();
     if ((type != ASSET_TYPE_RAWFILE && type != ASSET_TYPE_FONT) || !header || !header->data)
         return original(type, header);
     char zone[ZONE_CAPACITY], map[ZONE_CAPACITY];
@@ -521,6 +630,14 @@ namespace
 // The maps and fastfiles in the usermaps folder (the load summary): a map is a folder mp_<name> holding
 // <folder>.ff; its files are every .ff in that folder. These two read the folder with the heap and run only
 // in the constructor, on the plugin construction thread.
+// A folder named as a companion zone (_load, _patch, _preview) is not a map of its own.
+bool IsCompanionFolder(const std::string &name)
+{
+    return (name.size() > 5 && _stricmp(name.c_str() + name.size() - 5, "_load") == 0) ||
+           (name.size() > 6 && _stricmp(name.c_str() + name.size() - 6, "_patch") == 0) ||
+           (name.size() > 8 && _stricmp(name.c_str() + name.size() - 8, "_preview") == 0);
+}
+
 void CountFolderNow(unsigned &maps, unsigned &files)
 {
     maps = 0;
@@ -536,7 +653,8 @@ void CountFolderNow(unsigned &maps, unsigned &files)
             continue;
         const std::string name = folder.cFileName;
         const std::string directory = filesystem::JoinPath(usermaps::GetDirectory(), name.c_str());
-        if (name.size() < sizeof(UsermapScanItem().zone) && // a longer name is not listed (ScanFolderNow)
+        // Counted as the menu lists them (ScanFolderNow): no companion folder, no name too long for a map record.
+        if (!IsCompanionFolder(name) && name.size() < sizeof(UsermapScanItem().zone) &&
             filesystem::FileExists(
                 filesystem::JoinPath(directory.c_str(), (name + FASTFILE_EXTENSION).c_str()).c_str()))
             ++maps;
@@ -577,9 +695,7 @@ unsigned ScanFolderNow(UsermapScanItem *out, unsigned capacity, unsigned &total)
         if (!(folder.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !usermaps::IsMultiplayerName(folder.cFileName))
             continue;
         const std::string name = folder.cFileName;
-        if ((name.size() > 5 && _stricmp(name.c_str() + name.size() - 5, "_load") == 0) ||
-            (name.size() > 6 && _stricmp(name.c_str() + name.size() - 6, "_patch") == 0) ||
-            (name.size() > 8 && _stricmp(name.c_str() + name.size() - 8, "_preview") == 0))
+        if (IsCompanionFolder(name))
             continue;
         const std::string directory = filesystem::JoinPath(usermaps::GetDirectory(), name.c_str());
         if (!filesystem::FileExists(
@@ -681,18 +797,18 @@ const UsermapScanItem *UsermapsScanResult(unsigned &written, unsigned &total)
 // fastfile it does not own to this function before the game's check runs.
 bool UsermapsBeginFastfileRead(int isSigned)
 {
-    return BeginUsermapFastfileRead(isSigned);
+    return g_ready && BeginUsermapFastfileRead(isSigned);
 }
 
 void UsermapsPostNotice(const char *name, const char *reason)
 {
-    if (name && reason)
+    if (g_ready && name && reason)
         PostNotice(name, reason);
 }
 
 bool UsermapsTakeNotice(char *out, size_t capacity)
 {
-    if (!out || !capacity)
+    if (!g_ready || !out || !capacity)
         return false;
     Lock lock(g_lock);
     if (!g_notice_count)
@@ -714,10 +830,14 @@ Usermaps::Usermaps()
     }
     g_next_open_fastfile = 0;
     g_manifest_count = 0; // every launch hashes its files afresh
+    g_manifest_clock = 0;
     g_notice_head = g_notice_count = 0;
     g_loading.file = nullptr;
     g_loading.handle = INVALID_HANDLE_VALUE;
     g_loading.zone[0] = g_loading.map[0] = '\0';
+    g_loadingMod.file = nullptr;
+    g_loadingMod.handle = INVALID_HANDLE_VALUE;
+    g_ready = true;
 
     // The folder is read here, on the construction thread, once per launch.
     CountFolderNow(g_count_maps, g_count_files);
@@ -748,7 +868,8 @@ Usermaps::Usermaps()
     {
         DB_LinkXAssetEntry_Detour = Detour(DB_LinkXAssetEntry, DB_LinkXAssetEntry_Hook);
         DB_LinkXAssetEntry_Detour.Install();
-        codxe_log::Print("[codxe][IW5][Usermaps] asset registration hooked (global assets kept, per-map images)\n");
+        codxe_log::Print("[codxe][IW5][Usermaps] asset registration hooked (global assets kept, per-map images, mod "
+                         "files served)\n");
     }
     else
         codxe_log::Print("[codxe][IW5][Usermaps] unexpected asset registration code; global assets are not kept\n");
@@ -764,6 +885,10 @@ Usermaps::~Usermaps()
     DB_LinkXAssetEntry_Detour.Remove();
     DB_BeginFastfileRead_Detour.Remove();
     CreateFileA_Detour.Remove();
+    // A later launch may leave this module out: it must then find no lock and no folder results of this launch.
+    g_ready = false;
+    g_scan_written = g_scan_total = g_count_maps = g_count_files = 0;
+    g_codxeUiPresent = false;
     DeleteCriticalSection(&g_lock);
 }
 } // namespace mp

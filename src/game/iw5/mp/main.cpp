@@ -11,6 +11,7 @@
 #include "components/events.h"
 #include "components/usermaps.h"
 #include "components/overrides.h"
+#include "components/mod_scripts.h"
 #if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
 #include "components/custom_maps.h"
 namespace iw5_normal_file
@@ -52,7 +53,9 @@ std::string BuildScriptPath(const char *name)
     std::string fileName = name;
     fileName += ".gscbin";
 
-    return Config::ResolveModPath(fileName.c_str());
+    // With base mods: the active mod's file, else the first base mod's that has one.
+    return Config::GetBaseModCount() ? Config::ResolveModFile(fileName.c_str())
+                                     : Config::ResolveModPath(fileName.c_str());
 }
 
 void *AllocateGSCData(unsigned int size, unsigned int alignment)
@@ -233,14 +236,15 @@ namespace
 {
 
 // Bisect switch: codxe:\modules_off.txt (games\iw5\modules_off.txt on the console) names modules to leave out, one
-// per line or separated by spaces: events, branding, patches, pm, gsc, bots, usermaps, overrides, custommaps. Config
-// and DevTools always load. Read once when the plugin starts; a missing file leaves everything on.
+// per line or separated by spaces: events, branding, patches, pm, gsc, bots, usermaps, overrides, newscripts,
+// custommaps. Config and DevTools always load. Read once when the plugin starts; a missing file leaves everything on.
 char g_modulesOff[512] = {0};
 
 void ReadModulesOff()
 {
     HANDLE file = CreateFileA("codxe:\\modules_off.txt", GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
+    g_modulesOff[0] = '\0'; // the list of an earlier launch does not carry over
     if (file == INVALID_HANDLE_VALUE)
         return;
     DWORD read = 0;
@@ -281,6 +285,14 @@ IW5_MP_Plugin::IW5_MP_Plugin()
         const char *mod = ::Config::GetActiveMod();
         codxe_log::Print("[codxe][IW5] active mod: %s; diagnostics %s\n", mod && mod[0] ? mod : "none",
                          DevToolsDiagnostics() ? "on" : "off");
+        // Base mods are read before the active mod, in this order; the active mod wins where both carry a thing.
+        for (unsigned i = 0; i < ::Config::GetBaseModCount(); ++i)
+            codxe_log::Print("[codxe][IW5] base mod %u of %u: %s\n", i + 1, ::Config::GetBaseModCount(),
+                             ::Config::GetBaseMod(i));
+        // The menu look: stock unless codxe.json names a theme ("codxe" is the one IW5 knows).
+        const char *theme = ::Config::GetMenuTheme();
+        codxe_log::Print("[codxe][IW5] menu theme: %s\n",
+                         !theme[0] ? "stock" : (::Config::MenuThemeIs("codxe") ? "codxe" : "unknown, stock kept"));
     }
     ReadModulesOff();
     if (ModuleOn("events"))
@@ -304,11 +316,22 @@ IW5_MP_Plugin::IW5_MP_Plugin()
     // Drop-in overrides from the active mod folder (rawfiles, string tables, images, mod.ff).
     if (ModuleOn("overrides"))
         RegisterModule(new Overrides());
+    else
+        OverridesResetForLaunch(); // other modules still ask it: nothing of an earlier launch is served
+    // New scripts of the active mod (scripts/ in its mod.ff). After overrides: it asks for the mod's mod.ff.
+    if (ModuleOn("newscripts"))
+        RegisterModule(new ModScripts());
+    else
+        ModScriptsResetForLaunch();
 
 #if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
     // The custom-map menu verifies the asset lookup code byte for byte (DB_FindXAssetHeader and its
     // neighbours), so the asset-alias detours below are not installed in this build.
-    if (ModuleOn("custommaps"))
+    // The custom-map menu reads the usermaps catalog; without it a menu thread is parked inside the menu code, the
+    // teardown cannot finish and the menu stays off until a reboot.
+    if (ModuleOn("custommaps") && !ModuleOn("usermaps"))
+        codxe_log::Print("[codxe][IW5] module custommaps left out: it needs usermaps\n");
+    else if (ModuleOn("custommaps"))
         RegisterModule(new CustomMaps());
 #else
     DB_FindXAssetHeader_Detour = Detour(DB_FindXAssetHeader, DB_FindXAssetHeader_Hook);

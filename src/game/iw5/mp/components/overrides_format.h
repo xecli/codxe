@@ -67,9 +67,35 @@ inline bool IsShellFile(const char *relative)
            (std::strlen(base) == 9 && EndsWithNoCase(base, "thumbs.db"));
 }
 
+// A text note a mod ships for people, not for the game: a file named README* or ending in .md in any folder, and
+// any .txt file at the folder root (the game has no rawfile ending in .txt outside a folder).
+inline bool IsNoteFile(const char *relative)
+{
+    const char *slash = std::strrchr(relative, '/');
+    const char *base = slash ? slash + 1 : relative;
+    return StartsWithNoCase(base, "readme") || EndsWithNoCase(base, ".md") ||
+           (!slash && EndsWithNoCase(base, ".txt"));
+}
+
+// The optional info file of a mod or map folder, mod.json at the folder root: what the game files cannot say about
+// the package (display name, description, the maps it supports). Reserved: never an asset, whether or not this build
+// reads it.
+const char MOD_INFO_FILE[] = "mod.json";
+inline bool IsModInfoFile(const char *relative)
+{
+    return std::strlen(relative) == sizeof(MOD_INFO_FILE) - 1 && EndsWithNoCase(relative, MOD_INFO_FILE);
+}
+
+// A file under scriptdata/: data the mod's scripts read and write with openfile, never an asset.
+inline bool IsScriptDataFile(const char *relative)
+{
+    return StartsWithNoCase(relative, "scriptdata/");
+}
+
 // relative: the file's path inside the mod folder with '/' separators. asset receives the asset name the file
-// replaces (the image name for an image, the game path otherwise). imagedump.txt (the imagedump list) and desktop
-// shell files are ignored; the images/ folder name may be in any letter case.
+// replaces (the image name for an image, the game path otherwise). imagedump.txt (the imagedump list), the info file
+// (mod.json), notes, script data and desktop shell files are ignored; the images/ and scriptdata/ folder names may be
+// in any letter case.
 inline FileKind ClassifyModFile(const char *relative, char *asset, size_t capacity)
 {
     if (!relative || !relative[0] || !asset || capacity < 2)
@@ -81,7 +107,7 @@ inline FileKind ClassifyModFile(const char *relative, char *asset, size_t capaci
     if (EndsWithNoCase(relative, "mod.ff") && n == 6)
         return FILE_MOD_ZONE;
     if (EndsWithNoCase(relative, ".ff") || (n == 13 && EndsWithNoCase(relative, "imagedump.txt")) ||
-        IsShellFile(relative))
+        IsShellFile(relative) || IsModInfoFile(relative) || IsNoteFile(relative) || IsScriptDataFile(relative))
         return FILE_IGNORED;
     if (n > 11 && StartsWithNoCase(relative, "images/") && EndsWithNoCase(relative, ".dds") &&
         std::strchr(relative + 7, '/') == nullptr)
@@ -164,8 +190,12 @@ struct Cell
     int hash;
 };
 
+// The most columns a string table file may have (ParseCsv keeps one line's cell starts on the stack).
+const unsigned MAX_CSV_COLUMNS = 256;
+
 // Splits a CSV text in place (commas, CR/LF line ends, no quoting) into rows x columns cells, row-major. Short
-// rows are padded with empty cells. Without cells, only counts. False if the table does not fit the capacity.
+// rows are padded with empty cells. Without cells, only counts (the caller checks the counts: a count over
+// MAX_CSV_COLUMNS is refused only when cells are given). False if the table does not fit the capacity.
 inline bool ParseCsv(char *text, size_t length, Cell *cells, unsigned capacity, unsigned &rows, unsigned &columns)
 {
     static const char empty[] = "";
@@ -202,9 +232,9 @@ inline bool ParseCsv(char *text, size_t length, Cell *cells, unsigned capacity, 
     if (!rows || static_cast<unsigned long long>(rows) * columns > capacity)
         return false;
     // Second pass: cut the cells (a line's cell starts are kept until the line is known to hold text).
-    if (columns > 256)
+    if (columns > MAX_CSV_COLUMNS)
         return false;
-    const char *starts[256];
+    const char *starts[MAX_CSV_COLUMNS];
     unsigned row = 0, count = 0;
     char *start = text;
     lineHasText = false;
@@ -217,7 +247,7 @@ inline bool ParseCsv(char *text, size_t length, Cell *cells, unsigned capacity, 
                 text[i] = '\0';
             if (i > 0 && text[i - 1] == '\r')
                 text[i - 1] = '\0';
-            if (count < 256)
+            if (count < MAX_CSV_COLUMNS)
                 starts[count++] = start;
             if (c == ',')
                 lineHasText = true;
@@ -572,6 +602,61 @@ inline bool ContainsQuotedValue(const char *text, size_t length, const char *val
         if (text[i] == '"' && text[i + m + 1u] == '"' && !std::memcmp(text + i + 1u, value, m))
             return true;
     return false;
+}
+
+// The map a map's entities belong to: their asset name is maps/mp/<map>.d3dbsp, the map is its basename without
+// the extension, in lower case. False when the name has no basename or it does not fit.
+inline bool MapFromEntsName(const char *name, char *out, size_t capacity)
+{
+    if (!out || !capacity)
+        return false;
+    out[0] = '\0';
+    if (!name)
+        return false;
+    const char *base = name;
+    for (const char *p = name; *p; ++p)
+        if (*p == '/' || *p == '\\')
+            base = p + 1;
+    size_t n = std::strlen(base);
+    for (size_t i = 0; i < n; ++i)
+        if (base[i] == '.')
+            n = i;
+    if (!n || n >= capacity)
+        return false;
+    for (size_t i = 0; i < n; ++i)
+        out[i] = base[i] >= 'A' && base[i] <= 'Z' ? static_cast<char>(base[i] - 'A' + 'a') : base[i];
+    out[n] = '\0';
+    return true;
+}
+
+// One line of the nuke site record (mapsites.txt): "<map> <0|1>", 1 when the map's entities hold a nuke site.
+// Blank lines and lines that start with # are no entries. The map is returned in lower case.
+inline bool ParseMapSiteLine(const char *line, size_t length, char *map, size_t capacity, int &site)
+{
+    size_t i = 0, n = 0;
+    while (i < length && (line[i] == ' ' || line[i] == '\t'))
+        ++i;
+    for (; i < length && line[i] != ' ' && line[i] != '\t' && line[i] != '\r'; ++i, ++n)
+    {
+        const char c = line[i];
+        const bool ok =
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (!ok || n + 1u >= capacity)
+            return false;
+        map[n] = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+    if (!n)
+        return false;
+    map[n] = '\0';
+    while (i < length && (line[i] == ' ' || line[i] == '\t'))
+        ++i;
+    if (i >= length || (line[i] != '0' && line[i] != '1'))
+        return false;
+    site = line[i] - '0';
+    for (++i; i < length; ++i)
+        if (line[i] != ' ' && line[i] != '\t' && line[i] != '\r')
+            return false;
+    return true;
 }
 
 // The active mod's name as shown on screen (load summary, ticker): at most maxChars characters; a longer name keeps
