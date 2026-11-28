@@ -1,17 +1,19 @@
-<!-- header: docs/images/header.png (888x350, owner) -->
-<!-- <p align="center"><img src="docs/images/header.png" alt="CodXe IW5 header" width="888"></p> -->
-
-<h1 align="center">CodXe IW5: Modern Warfare 3 (Xbox 360, TU24) for CoD Xe</h1>
-
-<p align="center">
-  Custom maps, mods, Global Thermonuclear War and bots for Modern Warfare 3 multiplayer on the Xbox 360.
-</p>
+<p align="center"><img src="docs/images/header.jpg" width="888" alt="CodXe IW5: custom maps and mods for Modern Warfare 3 on Xbox 360"></p>
 
 <p align="center">
   <a href="https://github.com/xecli/codxe/releases"><img src="https://img.shields.io/badge/release-v0.1.0--beta.1-orange" alt="Release v0.1.0-beta.1"></a>
   <a href="#requirements"><img src="https://img.shields.io/badge/platform-Xbox%20360%20%7C%20MW3%20TU24-107C10" alt="Platform: Xbox 360, MW3 TU24"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="Licence: GPL-3.0"></a>
   <a href="https://www.patreon.com/c/XeCLI"><img src="https://img.shields.io/badge/Patreon-Support-F96854?logo=patreon&logoColor=white" alt="Support on Patreon"></a>
+  <!-- DISCORD_INVITE: put the invite code in place of DISCORD_INVITE and move the next line out of this comment.
+  <a href="https://discord.gg/DISCORD_INVITE"><img src="https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
+  -->
+</p>
+
+<h1 align="center">CodXe IW5: Modern Warfare 3 (Xbox 360, TU24) for CoD Xe</h1>
+
+<p align="center">
+  Custom maps, mods, Global Thermonuclear War and bots for Modern Warfare 3 multiplayer on the Xbox 360.
 </p>
 
 <p align="center">
@@ -50,8 +52,6 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
   </tr>
 </table>
 </details>
-
-> **Support the project** — CodXe IW5 is built and tested on real hardware by one developer. If it's useful to you, please consider supporting the work on [Patreon](https://www.patreon.com/c/XeCLI).
 
 ## Requirements
 
