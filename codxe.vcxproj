@@ -259,6 +259,11 @@
         <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
         <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\asset_pools.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
       <ClCompile Include="src\game\iw5\mp\components\script_replace.cpp">
         <PrecompiledHeader>NotUsing</PrecompiledHeader>
         <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
