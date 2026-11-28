@@ -74,6 +74,27 @@ static auto Scr_GetString = reinterpret_cast<Scr_GetString_t>(0x822BF108);
 static auto SL_GetString = reinterpret_cast<Sl_GetString_t>(0x822B5CC8);
 static auto Scr_GetNumParam = reinterpret_cast<Scr_GetNumParam_t>(0x822BFA70);
 static auto Scr_AddString = reinterpret_cast<void (*)(char *value)>(0x822BFC68);
+// Vector parameter (type 4) into three floats; any other type is a script error.
+static auto Scr_GetVector = reinterpret_cast<void (*)(unsigned int index, float *value)>(0x822BF2F0);
+// A new empty array as the return value; Scr_AddArray moves the value pushed last into it (Scr_MakeArray, then for
+// each element a Scr_Add... and Scr_AddArray).
+static auto Scr_MakeArray = reinterpret_cast<void (*)()>(0x822BFE10);
+static auto Scr_AddArray = reinterpret_cast<void (*)()>(0x822BFE50);
+// String parameter as its canonical string number (no copy).
+static auto Scr_GetConstString = reinterpret_cast<unsigned int (*)(unsigned int index)>(0x822BEED8);
+// What the script functions sighttracepassed (0x82257DB8), bullettrace (0x82257AB8) and gettagorigin (0x8225D3F8) call.
+// G_SightTrace: *hitNum 0 when the line is clear. G_LocationalTrace: fraction at results + 0, the surface type in bits
+// 20 to 24 of the word at results + 16. G_DObjGetWorldTagMatrix: 1 and the tag's world matrix (origin at + 36), or 0;
+// gettagorigin asks G_EntHasDObj first. BG_GetSurfaceTypeName: the surface type's name ("default" out of range).
+static auto G_SightTrace = reinterpret_cast<void (*)(int *hitNum, const float *start, const float *end, int passEntityNum,
+                                                     int passEntityNum2, int contentmask)>(0x822457E0);
+static auto G_LocationalTrace = reinterpret_cast<void (*)(void *results, const float *start, const float *end,
+                                                          int passEntityNum, int contentmask, unsigned char *priorityMap)>(
+    0x822456D0);
+static auto G_EntHasDObj = reinterpret_cast<int (*)(gentity_s *ent)>(0x822C9EE8);
+static auto G_DObjGetWorldTagMatrix =
+    reinterpret_cast<int (*)(gentity_s *ent, unsigned int tagName, float *matrix)>(0x8226ED50);
+static auto BG_GetSurfaceTypeName = reinterpret_cast<const char *(*)(int surfaceType)>(0x8233AB38);
 static auto Scr_NotifyNum =
     reinterpret_cast<void (*)(int entnum, unsigned int classnum, unsigned int stringValue, unsigned int paramcount)>(
         0x822BE548);
@@ -94,6 +115,15 @@ static auto va = reinterpret_cast<char *(*)(const char *format, ...)>(0x823365F0
 
 static auto UI_DrawBuildNumber = reinterpret_cast<UI_DrawBuildNumber_t>(0x822ECA88);
 static auto UI_DrawText = reinterpret_cast<UI_DrawText_t>(0x822EC490);
+
+// sub_821A6428: converts a virtual 640x480 rectangle in place to real pixels for the placement and alignment
+// (x, y, w, h are in/out; the game's UI_DrawText calls it first, with horzAlign/vertAlign).
+static auto ScrPlace_ApplyRect = reinterpret_cast<void (*)(const ScreenPlacement *scrPlace, float *x, float *y, float *w,
+                                                           float *h, int horzAlign, int vertAlign)>(0x821A6428);
+// sub_8241F100: queues a textured quad in real pixels (x, y, w, h, then s0, t0, s1, t1); a null color means white.
+static auto R_AddCmdDrawStretchPic =
+    reinterpret_cast<void (*)(float x, float y, float w, float h, float s0, float t0, float s1, float t1,
+                              const float *color, Material *material)>(0x8241F100);
 
 static auto Weapon_RocketLauncher_Fire = reinterpret_cast<Weapon_RocketLauncher_Fire_t>(0x82271710);
 

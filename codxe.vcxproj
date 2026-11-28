@@ -214,6 +214,16 @@
         <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
         <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\devtools_client.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\devtools_server.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
       <ClCompile Include="src\game\iw5\mp\components\bots.cpp">
         <PrecompiledHeader>NotUsing</PrecompiledHeader>
         <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
