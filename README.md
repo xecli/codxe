@@ -11,12 +11,14 @@
   <a href="https://github.com/xecli/codxe/releases"><img src="https://img.shields.io/badge/release-v0.1.0--beta.1-orange" alt="Release v0.1.0-beta.1"></a>
   <a href="#requirements"><img src="https://img.shields.io/badge/platform-Xbox%20360%20%7C%20MW3%20TU24-107C10" alt="Platform: Xbox 360, MW3 TU24"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="Licence: GPL-3.0"></a>
+  <a href="https://www.patreon.com/c/XeCLI"><img src="https://img.shields.io/badge/Patreon-Support-F96854?logo=patreon&logoColor=white" alt="Support on Patreon"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/xecli/codxe/releases"><b>Download</b></a> ·
   <a href="#documentation"><b>Documentation</b></a> ·
   <a href="#reporting-problems"><b>Report a problem</b></a> ·
+  <a href="#support"><b>Support</b></a> ·
   <a href="#credits-and-upstream"><b>Credits</b></a>
   <br>
   <sub>Release: CodXe IW5 v0.1.0-beta.1 (pre-release, tag iw5-v0.1.0-beta.1)</sub>
@@ -48,6 +50,8 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
   </tr>
 </table>
 </details>
+
+> **Support the project** — CodXe IW5 is built and tested on real hardware by one developer. If it's useful to you, please consider supporting the work on [Patreon](https://www.patreon.com/c/XeCLI).
 
 ## Requirements
 
@@ -244,6 +248,10 @@ python build.py     # builds Release and writes the release zip under build/
 `build.py` packages the plugin with the game data under `resources/`; for IW5 the release zip carries no mods (the
 mods in `resources/iw5/_codxe/mods` are distributed in the Starter Pack). See
 [README.upstream.md](README.upstream.md#building) for the upstream build notes.
+
+## Support
+
+CodXe IW5 is free. If you would like to support its further development and testing on real consoles, you can do so on [Patreon](https://www.patreon.com/c/XeCLI). Bug reports help too: see [Reporting problems](#reporting-problems).
 
 ## Credits and upstream
 
