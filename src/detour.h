@@ -150,7 +150,8 @@ class Detour
     static SIZE_T WriteFarBranchEx(_Out_ void *Destination, _In_ const void *BranchTarget, _In_ bool Linked = false,
                                    _In_ bool PreserveRegister = false,
                                    _In_ UINT32 BranchOptions = POWERPC_BRANCH_OPTIONS_ALWAYS,
-                                   _In_ BYTE ConditionRegisterBit = 0, _In_ BYTE RegisterIndex = 0)
+                                   _In_ BYTE ConditionRegisterBit = 0, _In_ BYTE RegisterIndex = 0,
+                                   _In_ INT16 ScratchOffset = -0x30)
     {
         const UINT32 BranchFarAsm[] = {
             POWERPC_LIS(RegisterIndex, POWERPC_HI((UINT32)BranchTarget)), // lis   %rX, BranchTarget@hi
@@ -161,12 +162,12 @@ class Detour
         };
 
         const UINT32 BranchFarAsmPreserve[] = {
-            POWERPC_STD(RegisterIndex, -0x30, 1),                         // std   %rX, -0x30(%r1)
+            POWERPC_STD(RegisterIndex, ScratchOffset, 1),                 // std   %rX, ScratchOffset(%r1)
             POWERPC_LIS(RegisterIndex, POWERPC_HI((UINT32)BranchTarget)), // lis   %rX, BranchTarget@hi
             POWERPC_ORI(RegisterIndex, RegisterIndex,
                         POWERPC_LO((UINT32)BranchTarget)),             // ori   %rX, %rX, BranchTarget@lo
             POWERPC_MTCTR(RegisterIndex),                              // mtctr %rX
-            POWERPC_LD(RegisterIndex, -0x30, 1),                       // lwz   %rX, -0x30(%r1)
+            POWERPC_LD(RegisterIndex, ScratchOffset, 1),               // ld    %rX, ScratchOffset(%r1)
             POWERPC_BCCTR(BranchOptions, ConditionRegisterBit, Linked) // bcctr (bcctr 20, 0 == bctr)
         };
 
@@ -185,7 +186,7 @@ class Detour
     // Destination - Where to write the new branch.
     // Source - Address to the instruction that is being relocated.
     //
-    static SIZE_T RelocateBranch(_Out_ UINT32 *Destination, _In_ const UINT32 *Source)
+    static SIZE_T RelocateBranch(_Out_ UINT32 *Destination, _In_ const UINT32 *Source, _In_ INT16 ScratchOffset = -0x30)
     {
         const auto Instruction = *Source;
         const auto InstructionAddress = (UINT32)Source;
@@ -260,7 +261,89 @@ class Detour
         const auto BranchAddress = (void *)(INT32)(InstructionAddress + BranchOffset);
 
         return Detour::WriteFarBranchEx(Destination, BranchAddress, Instruction & POWERPC_BRANCH_LINKED, true,
-                                        BranchOptions, ConditionRegisterBit);
+                                        BranchOptions, ConditionRegisterBit, 0, ScratchOffset);
+    }
+
+    //
+    // A store relative to r1: its displacement, and whether it also moves r1 (stwu, stdu and the like).
+    //
+    static bool StackStore(_In_ UINT32 Instruction, _Out_ INT32 &Displacement, _Out_ bool &MovesStack)
+    {
+        Displacement = 0;
+        MovesStack = false;
+        if (((Instruction >> 16) & 31) != 1)
+            return false;
+        switch (Instruction >> 26)
+        {
+        case 37: // stwu
+        case 39: // stbu
+        case 45: // sthu
+        case 53: // stfsu
+        case 55: // stfdu
+            MovesStack = true;
+            // fall through
+        case 36: // stw
+        case 38: // stb
+        case 44: // sth
+        case 52: // stfs
+        case 54: // stfd
+            Displacement = (INT16)(Instruction & 0xFFFF);
+            return true;
+        case 62: // std, stdu
+            Displacement = (INT16)(Instruction & 0xFFFC);
+            MovesStack = (Instruction & 3) == 1;
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    //
+    // The stack slot the trampoline keeps r0 in while it branches. -0x30(r1) is free at a routine's first
+    // instructions unless they already saved something there, as a register-save helper they call does
+    // (__savegprlr keeps r27 at -0x30): the far branch back would then overwrite the caller's saved register and the
+    // routine's epilogue would hand the caller a wrong value. The slot goes below every store the copied
+    // instructions make, following a copied call into its helper (stores up to its blr). Once a copied instruction
+    // moves r1, -0x30 lies below the new frame and stays free.
+    //
+    static INT16 ScratchSlot(_In_ const UINT32 *Source, _In_ SIZE_T Count)
+    {
+        INT32 Lowest = 0;
+        for (SIZE_T i = 0; i < Count; i++)
+        {
+            const UINT32 Instruction = Source[i];
+            INT32 Displacement;
+            bool MovesStack;
+            if (Detour::StackStore(Instruction, Displacement, MovesStack))
+            {
+                if (MovesStack)
+                    return -0x30;
+                if (Displacement < Lowest)
+                    Lowest = Displacement;
+                continue;
+            }
+            if ((Instruction & POWERPC_OPCODE_MASK) != POWERPC_OPCODE_B ||
+                (Instruction & POWERPC_BRANCH_TYPE_MASK) != POWERPC_BRANCH_LINKED)
+                continue;
+            INT32 Offset = Instruction & 0x03FFFFFC;
+            if (Offset & 0x02000000)
+                Offset |= ~0x03FFFFFF;
+            const UINT32 *const Helper = (const UINT32 *)((UINT32)&Source[i] + Offset);
+            for (SIZE_T k = 0; k < 64 && MmIsAddressValid((PVOID)&Helper[k]); k++)
+            {
+                if (Helper[k] == 0x4E800020) // blr
+                    break;
+                if (Detour::StackStore(Helper[k], Displacement, MovesStack))
+                {
+                    if (MovesStack)
+                        break;
+                    if (Displacement < Lowest)
+                        Lowest = Displacement;
+                }
+            }
+        }
+        const INT32 Slot = (Lowest - 8) & ~7;
+        return (INT16)(Slot < -0x30 ? Slot : -0x30);
     }
 
     //
@@ -269,7 +352,7 @@ class Detour
     // Destination - Where to write the new instruction(s).
     // Source - Address to the instruction that is being copied.
     //
-    static SIZE_T CopyInstruction(_Out_ UINT32 *Destination, _In_ const UINT32 *Source)
+    static SIZE_T CopyInstruction(_Out_ UINT32 *Destination, _In_ const UINT32 *Source, _In_ INT16 ScratchOffset = -0x30)
     {
         const auto Instruction = *Source;
         const auto InstructionAddress = (UINT32)Source;
@@ -278,7 +361,7 @@ class Detour
         {
         case POWERPC_OPCODE_B:  // B BL BA BLA
         case POWERPC_OPCODE_BC: // BEQ BNE BLT BGE
-            return Detour::RelocateBranch(Destination, Source);
+            return Detour::RelocateBranch(Destination, Source, ScratchOffset);
         default:
             *Destination = Instruction;
             return 4;
@@ -307,12 +390,14 @@ class Detour
         //
         this->TrampolineAddress = &Detour::TrampolineBuffer[Detour::TrampolineSize];
 
+        const INT16 ScratchOffset = Detour::ScratchSlot((const UINT32 *)this->HookSource, HookSize / 4);
+
         for (SIZE_T i = 0; i < (HookSize / 4); i++)
         {
             const auto InstructionPtr = (UINT32 *)((UINT32)this->HookSource + (i * 4));
 
-            Detour::TrampolineSize +=
-                Detour::CopyInstruction((UINT32 *)&Detour::TrampolineBuffer[Detour::TrampolineSize], InstructionPtr);
+            Detour::TrampolineSize += Detour::CopyInstruction(
+                (UINT32 *)&Detour::TrampolineBuffer[Detour::TrampolineSize], InstructionPtr, ScratchOffset);
         }
 
         //
@@ -321,7 +406,8 @@ class Detour
         const auto AfterBranchAddress = (void *)((UINT32)this->HookSource + HookSize);
 
         Detour::TrampolineSize +=
-            Detour::WriteFarBranch(&Detour::TrampolineBuffer[Detour::TrampolineSize], AfterBranchAddress, false, true);
+            Detour::WriteFarBranchEx(&Detour::TrampolineBuffer[Detour::TrampolineSize], AfterBranchAddress, false, true,
+                                     POWERPC_BRANCH_OPTIONS_ALWAYS, 0, 0, ScratchOffset);
 
         //
         // Finally write the branch to the function that we are hooking.
