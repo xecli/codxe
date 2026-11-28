@@ -1,0 +1,55 @@
+name: Bug report
+description: Report a problem with CodXe IW5.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please fill in what you can. `codxe.log` and `codxe.prev.log` are in `_codxe\games\iw5\` and hold no
+        gamertag, XUID, console ID or network address.
+  - type: input
+    id: codxe-version
+    attributes:
+      label: CodXe IW5 version and build string
+      description: The release (for example iw5-v0.1.0-beta.1) and the build string from the first line of codxe.log.
+      placeholder: iw5-v0.1.0-beta.1, r628-g5d2a9106
+    validations:
+      required: true
+  - type: input
+    id: title-update
+    attributes:
+      label: Title update
+      placeholder: TU24
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Console or emulator
+      options:
+        - Xbox 360 (RGH or JTAG)
+        - Xbox 360 development kit
+        - Xenia Canary
+    validations:
+      required: true
+  - type: textarea
+    id: mods
+    attributes:
+      label: Mods loaded
+      description: The base_mods and active_mod lines of your codxe.json, and any custom maps involved.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, the map and game mode, what you expected and what happened.
+      placeholder: |
+        1. Private Match, Terminal, Free-for-all
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log excerpt
+      description: The relevant lines of codxe.log (or attach codxe.log and codxe.prev.log).
+      render: text
