@@ -24,7 +24,7 @@
   <sub>Release: CodXe IW5 v0.1.0-beta.1 (pre-release, tag iw5-v0.1.0-beta.1)</sub>
 </p>
 
-CodXe IW5 adds **Call of Duty: Modern Warfare 3 multiplayer (Xbox 360, title update 24)** support to
+CodXe IW5 extends the **Call of Duty: Modern Warfare 3 multiplayer (Xbox 360, title update 24)** support of
 [CoD Xe](https://github.com/michaeloliverx/codxe), the open-source plugin for modding the Xbox 360 versions of older
 Call of Duty games. It lets you play custom maps from a **CUSTOM MAPS** row in the map lists, load mods (scripts,
 rawfiles, string tables, images and fastfiles) without touching the game's files, add Global Thermonuclear War as a
@@ -263,7 +263,8 @@ games, and its IW5 TU24 base: the GSC loader, bot and file functions, client and
 [README.upstream.md](README.upstream.md).
 
 - CoD Xe by michaeloliverx and the people its README credits.
-- Modern Warfare 3 support in this fork by XeCLI.
+- The Modern Warfare 3 additions in this fork (custom maps menu and usermaps, mod loader with base mods, overrides,
+  GSC additions, material planner, menu fonts and theme, Starter Pack) by XeCLI.
 - Maps and mods are built with [OpenAssetTools](https://github.com/Laupetin/OpenAssetTools) by Laupetin and
   contributors; IW5 Xbox 360 support is in [xecli/OpenAssetTools](https://github.com/xecli/OpenAssetTools).
 - Scripts are compiled with [gsc-tool](https://github.com/xensik/gsc-tool) by xensik.
