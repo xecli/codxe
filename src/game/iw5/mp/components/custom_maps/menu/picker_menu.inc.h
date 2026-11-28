@@ -2495,7 +2495,7 @@ void PickerFrameBody()
     // Back from a game the frontend opens with the after-match summary (menu_xboxlive_privatelobby's onOpen opens
     // popup_summary, which opens page_scoreboard). Renewing the page writes the UI context's menu registry, menu count
     // and the map lists' event sets; done under that popup, its Continue (A) needed two presses and a second dim
-    // layer showed (console, CX-126). The renewal waits until the frontend is at rest (PickerFrontendAtRest): the
+    // layer showed (seen on the console). The renewal waits until the frontend is at rest (PickerFrontendAtRest): the
     // player closes the summary on the lobby, a fullscreen menu, and the page is renewed on the next maintenance
     // turn, before the lobby's settings can lead to a map list. The first frontend of a launch is not held by this.
     if (PickerWorkAfterGame && !PickerFrontendAtRest())
