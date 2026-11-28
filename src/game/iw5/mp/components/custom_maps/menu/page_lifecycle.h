@@ -67,9 +67,11 @@ class NativeUiLifecycle
             return false;
         if (!physicalQualified)
         {
+            // A sample that cannot be trusted says nothing about the connection. What was already seen of a match
+            // (inGame_, returned_) is kept: such samples come exactly on the way into and out of a match, and
+            // forgetting the match there left the return unrecorded and the page refused for the launch.
             observed_ = false;
             nonzero_ = false;
-            returned_ = false;
             return false;
         }
         if (!id.title || !id.module || !id.owner)
@@ -90,7 +92,7 @@ class NativeUiLifecycle
         // A return from a game is a return to 0 after a connection state of a real match (observed on hardware: 0 4 6 5 9 10 0). The idle frontend flaps 0 1 0 about every 73 s and is not a game.
         if (active_ != NoSlot && connection >= GameConnection)
             inGame_ = true;
-        if (active_ != NoSlot && observed_ && nonzero_ && !connection && inGame_)
+        if (active_ != NoSlot && !connection && inGame_)
         {
             returned_ = true;
             inGame_ = false;

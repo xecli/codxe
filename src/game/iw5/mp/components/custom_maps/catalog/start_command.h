@@ -42,7 +42,7 @@ inline bool SameStartString(const StartString &a, const StartString &b)
     return a.object == b.object && a.name == b.name && a.value == b.value && !std::strcmp(a.text, b.text);
 }
 extern "C" volatile unsigned LoaderStartDiag[8];
-// 1467: record why a Start attempt refuses. [0] calls, [1] last result, [2] localClient,
+// Record why a Start attempt refuses. [0] calls, [1] last result, [2] localClient,
 // [3] entry.main present, [4] last non-zero result, [5..7] reserved.
 class StartGuard
 {
@@ -97,8 +97,8 @@ class StartGuard
         const bool custom = !std::strcmp(first.map.text, entry.main->name);
         if (custom)
         {
-            // 1484: record which Start condition refused. [5] BeforeStart result, [6] ui/server gametype agree,
-            // [7] custom owner ready. Measured on 1474: [5] unset because the guard rejected earlier.
+            // Record which Start condition refused. [5] BeforeStart result, [6] ui/server gametype agree,
+            // [7] custom owner ready. Measured: [5] unset because the guard rejected earlier.
             if (localClient != 0 || !o.customOwnerReady || !o.customOwnerReady(o.user, localClient))
             {
                 LoaderStartDiag[7] = 0u;

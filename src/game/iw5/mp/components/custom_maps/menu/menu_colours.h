@@ -5,8 +5,17 @@
 // +0x5C, four floats); the CoD Xe code writes the colour of each matching item, keyed by the item's background
 // material and its stock forecolor, so an item another writer changed (or one already written) is left alone.
 // The same rules are applied to the CUSTOM MAPS page in its expected copy before it is published.
+// The colours are opt-in: they are written only when codxe.json sets "menu_theme": "codxe" (MenuThemeOn). Without
+// it no item is written, in the stock menus or on the CUSTOM MAPS page, and the menus keep the stock look.
+#include "common/config.h"
 namespace iw5_custom_map_menu
 {
+// The value of codxe.json's "menu_theme" that turns these colours on (compared without case).
+const char MenuThemeName[] = "codxe";
+inline bool MenuThemeOn()
+{
+    return ::Config::MenuThemeIs(MenuThemeName);
+}
 // What a menu's items are written with. Each colour is RGBA; the stock forecolor of every item of the kind is noted.
 struct MenuColours
 {

@@ -188,7 +188,7 @@ const char *PickerCatalogPresentationInfo(const char *column, const char *map)
             PickerCatalogAnswered = true;
             return PickerCatalog->Info(column, native_picker::NativeCatalog::PreviewSentinel());
         }
-        // 1677: ONLY the CUSTOM MAPS category row (map == the "iw5_custom_maps" sentinel) gets the resident
+        // ONLY the CUSTOM MAPS category row (map == the "iw5_custom_maps" sentinel) gets the resident
         // category banner material (mw3.png). This hook sees every map's mapimage; 1676 returned the custom
         // material for all of them because it was not gated on the sentinel name. Every stock map and the
         // child page preview (scope-open branch above) are left untouched.

@@ -392,6 +392,8 @@ class BridgePage
         // dividers; background from the rule's provider, still the stock forecolor) get the same colours as the stock
         // menus (PickerTintClouds, default entry), in the expected copy before the published copy and its hash are
         // taken, so the page check expects the coloured page and the run-time pass finds nothing to write in it.
+        // Without the menu theme (codxe.json "menu_theme") the page keeps its stock colours, as the stock menus do.
+        if (::iw5_custom_map_menu::MenuThemeOn())
         {
             using ::iw5_custom_map_menu::MenuColourRules;
             using ::iw5_custom_map_menu::MenuColourTable;

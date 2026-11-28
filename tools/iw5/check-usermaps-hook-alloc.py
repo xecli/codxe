@@ -18,8 +18,8 @@ def check(path):
         print('markers missing in ' + path)
         return 1
     body = text[begin:end]
-    # Comments may name what is forbidden; only code counts.
-    code = re.sub(r'//[^\n]*', '', body)
+    # Comments may name what is forbidden; only code counts. They are blanked, not removed, so a match keeps its place.
+    code = re.sub(r'//[^\n]*', lambda c: ' ' * len(c.group(0)), body)
     forbidden = [
         (r'std::string', 'std::string'), (r'std::vector', 'std::vector'), (r'std::map', 'std::map'),
         (r'std::sort', 'std::sort (may allocate)'), (r'\bnew\s', 'new'), (r'\bmalloc\s*\(', 'malloc'),
@@ -33,8 +33,8 @@ def check(path):
     problems = 0
     for pattern, name in forbidden:
         for m in re.finditer(pattern, code):
-            line = text.count('\n', 0, begin + body.find(m.group(0))) + 1 if m.group(0) in body else 0
-            print('heap use on the hook path: %s (near line %d)' % (name, line))
+            line = text.count('\n', 0, begin + m.start()) + 1
+            print('heap use on the hook path: %s (line %d)' % (name, line))
             problems += 1
     functions = len(re.findall(r'^\w[\w\s\*&:<>]*\([^;]*\)\s*\{', code, re.M))
     print('%s hook path: %d lines, %d functions, problems: %d' % (path.split('/')[-1], code.count('\n'), functions, problems))

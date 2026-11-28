@@ -130,7 +130,7 @@ class NativeCatalog
                 return false;
         return true;
     }
-    // The hover pane's text reaches the translator's single fallback buffer when it is not a loaded key; build 1435
+    // The hover pane's text reaches the translator's single fallback buffer when it is not a loaded key; one build
     // answered text the buffer check did not know and broke selection. The buffer check accepts the catalog's own
     // exact texts (PickerHoverCatalogText), so an entry without a key answers its plain description, else empty.
     static const char *Localized(const char *key, const char *text)

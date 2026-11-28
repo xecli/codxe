@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "custom_maps.h"
+#include "asset_pools.h"
 #include "devtools.h"
 #include "common/log.h"
 
@@ -31,7 +32,7 @@ static void CustomMapsEmit(char level, const char *text)
                              static_cast<int>(CUSTOM_MAPS_LOG_LIMIT));
         return;
     }
-    DbgPrint("%s", text);
+    codxe_log::DebugLine(text);
     codxe_log::Line(level, text);
 }
 
@@ -63,7 +64,7 @@ extern "C" void DiagPrint(const char *format, ...)
 }
 
 // Entry points the engine stubs branch to. Their bodies live in custom_maps/ (the same translation
-// units that shipped as the standalone loader build 1678); only the binding changed: the stubs are
+// units that shipped as the standalone loader); only the binding changed: the stubs are
 // written here at plugin start instead of being baked into a mutated title image.
 namespace iw5_normal_file
 {
@@ -87,6 +88,7 @@ void StandaloneCatalogSelection(unsigned client, float feeder, int row);
 const char *StandaloneCatalogText(unsigned client, CatalogNativeWord item, float feeder, int row, int column,
                                   CatalogNativeWord p8, CatalogNativeWord p9, CatalogNativeWord p10,
                                   CatalogNativeWord p54, CatalogNativeWord p5C, float auxiliary);
+const char *StandaloneMapDisplayName(const char *map, const char *stock);
 void NativeHeaderHook(void *output, void *record);
 void NativeAuthRouteHook(unsigned __int64 argument);
 } // namespace iw5_normal_file
@@ -153,6 +155,20 @@ extern "C" const char *LoaderMapImageByName(const char *name)
     EntryInside inside;
     return iw5_normal_file::StandaloneMapImageByName(name);
 }
+// getmapname (0x822F2580; the loading screen, the scoreboard and the pause menu): the game's answer first, then a
+// catalog map outside the game's map table gets its long name (StandaloneMapDisplayName). Prologue: mflr r12;
+// bl __savegprlr_28; stwu r1,-0x80(r1); mr r28,r3.
+typedef const char *(*MapDisplayName_t)(const char *map);
+const DWORD MAP_DISPLAY_NAME_ADDRESS = 0x822F2580;
+const UINT32 MAP_DISPLAY_NAME_PROLOGUE[4] = {0x7D8802A6, 0x48265D55, 0x9421FF80, 0x7C7C1B78};
+Detour MapDisplayName_Detour;
+bool g_map_display_name_hooked = false;
+const char *MapDisplayName_Hook(const char *map)
+{
+    EntryInside inside;
+    const char *stock = MapDisplayName_Detour.GetOriginal<MapDisplayName_t>()(map);
+    return iw5_normal_file::StandaloneMapDisplayName(map, stock);
+}
 extern "C" void LoaderStart(int localClient)
 {
     EntryInside inside;
@@ -165,7 +181,8 @@ extern "C" void LoaderPartyStart()
     if (decision == 1)
         iw5_normal_file::StandaloneStart(0);
     if (decision)
-        return; // 2: a catalog map in a mode its map.arena does not list; refused before anything loads
+        return; // 2: a catalog map in a mode its map.arena does not list, or Global Thermonuclear War on a map
+                // without a nuke site; refused before anything loads
     PartyStartOriginal();
 }
 
@@ -313,6 +330,62 @@ bool SiteHoldsStockPrologue(const EntrySite &site)
             return false;
     return true;
 }
+
+// Writes the four words of an entry site while threads of the title may be running them. A thread must never run
+// some words of the old sequence and some of the new one, so the site is changed in three steps:
+//   1. word 0 becomes a branch to itself. A thread that enters now waits on that word; a thread that is already
+//      past word 0 runs on through the old words 1-3, which are still in place, and leaves the site.
+//   2. after a pause that lets such a thread leave those three instructions, words 1-3 are written.
+//   3. word 0 is written last. A waiting thread then runs the new sequence from its first word.
+// Every step ends with a cache flush of what it wrote, so no thread keeps running a stale copy. One site at a
+// time: only the callers of that one routine wait, for a few milliseconds, and they cannot hold back a thread that
+// still has to leave another site. The caller runs at the highest thread priority meanwhile, so a waiting thread on
+// the same hardware thread cannot keep it from finishing.
+const UINT32 BRANCH_TO_SELF = 0x48000000;
+const DWORD SITE_PAUSE_MS = 4;
+
+void RewriteEntrySite(const EntrySite &site, const UINT32 *words)
+{
+    volatile UINT32 *code = reinterpret_cast<volatile UINT32 *>(site.address);
+    code[0] = BRANCH_TO_SELF;
+    KeFlushCacheRange(reinterpret_cast<void *>(site.address), 4);
+    Sleep(SITE_PAUSE_MS);
+    for (int k = 1; k < 4; ++k)
+        code[k] = words[k];
+    KeFlushCacheRange(reinterpret_cast<void *>(site.address + 4), 12);
+    code[0] = words[0];
+    KeFlushCacheRange(reinterpret_cast<void *>(site.address), 4);
+}
+
+class RewritePriority
+{
+  public:
+    RewritePriority() : m_priority(GetThreadPriority(GetCurrentThread()))
+    {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    }
+    ~RewritePriority()
+    {
+        if (m_priority != THREAD_PRIORITY_ERROR_RETURN)
+            SetThreadPriority(GetCurrentThread(), m_priority);
+    }
+
+  private:
+    int m_priority;
+    RewritePriority(const RewritePriority &);
+    RewritePriority &operator=(const RewritePriority &);
+};
+
+// The menu code's state back to its start-up contents, so the next launch binds from scratch. The page arena is
+// kept. Only when no thread is inside the menu code.
+void ResetState()
+{
+    unsigned char *arena = iw5_normal_file::HeldPageArena();
+    RestoreState();
+    iw5_normal_file::AdoptPageArena(arena);
+    DiagPrint("[codxe][IW5][CustomMaps] state-reset bytes=%08X arena=%08X\n", static_cast<DWORD>(StateBytes()),
+              reinterpret_cast<DWORD>(arena));
+}
 } // namespace
 
 bool CustomMaps::Installed()
@@ -328,17 +401,20 @@ bool CustomMaps::InstallEntryStubs()
     {
         if (!SiteHoldsStockPrologue(ENTRY_SITES[i]))
         {
-            DbgPrint("[codxe][IW5][CustomMaps] entry site %s at %08X does not hold the stock prologue\n",
-                     ENTRY_SITES[i].role, ENTRY_SITES[i].address);
+            codxe_log::Print("[codxe][IW5][CustomMaps] entry site %s at %08X does not hold the stock prologue\n",
+                             ENTRY_SITES[i].role, ENTRY_SITES[i].address);
             return false;
         }
     }
-    for (size_t i = 0; i < ARRAYSIZE(ENTRY_SITES); ++i)
+    // The frame entry drives the menu and checks the other sites, so it is written last: it never runs while
+    // another site still holds stock code.
+    RewritePriority priority;
+    for (size_t i = ARRAYSIZE(ENTRY_SITES); i-- > 0;)
     {
         // lis r11 / ori r11 / mtctr r11 / bctr: byte-identical to the fixed stubs the subsystem verifies.
-        Detour::WriteFarBranchEx(reinterpret_cast<void *>(ENTRY_SITES[i].address), ENTRY_SITES[i].target, false, false,
-                                 POWERPC_BRANCH_OPTIONS_ALWAYS, 0, 11);
-        KeFlushCacheRange(reinterpret_cast<void *>(ENTRY_SITES[i].address), 16);
+        UINT32 stub[4];
+        Detour::WriteFarBranchEx(stub, ENTRY_SITES[i].target, false, false, POWERPC_BRANCH_OPTIONS_ALWAYS, 0, 11);
+        RewriteEntrySite(ENTRY_SITES[i], stub);
     }
     return true;
 }
@@ -347,21 +423,50 @@ CustomMaps::CustomMaps()
 {
     if (g_state_stuck)
     {
-        // A thread was still inside the menu code when the last title left; its state was not put back.
-        DbgPrint("[codxe][IW5][CustomMaps] gate=rebind refused reason=previous-teardown-incomplete\n");
-        g_installed = false;
-        return;
+        // A thread was still inside the menu code when the last title left. The plugin is built again only for a
+        // new title, and the old title's threads ended with it, so nothing is inside any more: reset and go on.
+        codxe_log::Print("[codxe][IW5][CustomMaps] state reset: %d thread(s) of the previous title were inside at its exit\n",
+                         static_cast<int>(LoaderInside));
+        InterlockedExchange(&LoaderInside, 0);
+        g_state_stuck = false;
+        if (g_state_copy)
+            ResetState();
     }
     InterlockedExchange(&CustomMapsLogLines, 0);
+    AssetPoolsReset(); // extra pool entries of an earlier title went with it
     CaptureState();
     // Bind the resident continuations and hook table to this module, then expose the entry stubs.
     // Activation itself is driven by the frame entry through the subsystem's startup state machine,
     // exactly as in the standalone deployment.
-    const bool bound = iw5_normal_file::InitializeStandaloneProfile();
-    const bool stubs = bound && InstallEntryStubs();
+    // The sites are checked before anything is bound: a title whose entry code is not the stock code is left alone
+    // with nothing to undo.
+    bool sites = true;
+    for (size_t i = 0; i < ARRAYSIZE(ENTRY_SITES); ++i)
+    {
+        if (SiteHoldsStockPrologue(ENTRY_SITES[i]))
+            continue;
+        sites = false;
+        codxe_log::Print("[codxe][IW5][CustomMaps] entry site %s at %08X does not hold the stock prologue\n",
+                         ENTRY_SITES[i].role, ENTRY_SITES[i].address);
+    }
+    const bool bound = sites && iw5_normal_file::InitializeStandaloneProfile();
+    const bool stubs = sites && bound && InstallEntryStubs();
     g_installed = bound && stubs;
-    DbgPrint("[codxe][IW5][CustomMaps] bound=%d stubs=%d frame=%08X\n", bound ? 1 : 0, stubs ? 1 : 0,
-             reinterpret_cast<DWORD>(&LoaderFrame));
+    // A binding without its entry stubs is taken back (no stub was written, so no thread is inside): the next
+    // launch starts from scratch instead of finding the module bound and refusing until a reboot.
+    if (sites && !g_installed && g_state_copy)
+        ResetState();
+    if (g_installed && std::memcmp(reinterpret_cast<const void *>(MAP_DISPLAY_NAME_ADDRESS), MAP_DISPLAY_NAME_PROLOGUE,
+                                   sizeof(MAP_DISPLAY_NAME_PROLOGUE)) == 0)
+    {
+        MapDisplayName_Detour = Detour(reinterpret_cast<void *>(MAP_DISPLAY_NAME_ADDRESS), MapDisplayName_Hook);
+        g_map_display_name_hooked = MapDisplayName_Detour.Install();
+    }
+    if (g_installed && !g_map_display_name_hooked)
+        codxe_log::Print("[codxe][IW5][CustomMaps] map display name at %08X not hooked (not the stock code)\n",
+                         MAP_DISPLAY_NAME_ADDRESS);
+    codxe_log::Print("[codxe][IW5][CustomMaps] sites=%d bound=%d stubs=%d frame=%08X\n", sites ? 1 : 0, bound ? 1 : 0,
+                     stubs ? 1 : 0, reinterpret_cast<DWORD>(&LoaderFrame));
 }
 
 CustomMaps::~CustomMaps()
@@ -371,6 +476,7 @@ CustomMaps::~CustomMaps()
 
 void CustomMaps::Teardown()
 {
+    AssetPoolsReset(); // the extra pool entries are the title's memory and go with it
     DiagPrint("[codxe][IW5][CustomMaps] teardown step=begin installed=%d inside=%d thread=%08X\n", g_installed ? 1 : 0,
              static_cast<int>(LoaderInside), GetCurrentThreadId());
     if (!g_installed)
@@ -378,16 +484,21 @@ void CustomMaps::Teardown()
         DiagPrint("[codxe][IW5][CustomMaps] teardown step=done nothing-installed\n");
         return;
     }
-    // 1. No new entries: every site gets its stock prologue back.
-    unsigned restored = 0;
-    for (size_t i = 0; i < ARRAYSIZE(ENTRY_SITES); ++i)
+    // 1. No new entries: every site gets its stock prologue back, the frame entry first.
+    if (g_map_display_name_hooked)
     {
-        UINT32 *words = reinterpret_cast<UINT32 *>(ENTRY_SITES[i].address);
-        for (int k = 3; k >= 0; --k)
-            words[k] = ENTRY_SITES[i].before[k];
-        KeFlushCacheRange(words, 16);
-        if (SiteHoldsStockPrologue(ENTRY_SITES[i]))
-            ++restored;
+        MapDisplayName_Detour.Remove();
+        g_map_display_name_hooked = false;
+    }
+    unsigned restored = 0;
+    {
+        RewritePriority priority;
+        for (size_t i = 0; i < ARRAYSIZE(ENTRY_SITES); ++i)
+        {
+            RewriteEntrySite(ENTRY_SITES[i], ENTRY_SITES[i].before);
+            if (SiteHoldsStockPrologue(ENTRY_SITES[i]))
+                ++restored;
+        }
     }
     g_installed = false;
     DiagPrint("[codxe][IW5][CustomMaps] teardown step=prologues-restored sites=%u of %u\n", restored,
@@ -412,17 +523,11 @@ void CustomMaps::Teardown()
     if (inside != 0 || !g_state_copy)
     {
         g_state_stuck = true;
-        DbgPrint("[codxe][IW5][CustomMaps] teardown step=state-kept reason=%s (no menu until reboot)\n",
-                 inside != 0 ? "thread-inside" : "no-copy");
+        codxe_log::Print("[codxe][IW5][CustomMaps] teardown step=state-kept reason=%s (reset when the next title starts)\n",
+                         inside != 0 ? "thread-inside" : "no-copy");
     }
     else
-    {
-        unsigned char *arena = iw5_normal_file::HeldPageArena();
-        RestoreState();
-        iw5_normal_file::AdoptPageArena(arena);
-        DiagPrint("[codxe][IW5][CustomMaps] teardown step=state-reset bytes=%08X arena=%08X\n",
-                 static_cast<DWORD>(StateBytes()), reinterpret_cast<DWORD>(arena));
-    }
+        ResetState();
     DiagPrint("[codxe][IW5][CustomMaps] teardown step=done\n");
 }
 } // namespace mp

@@ -18,7 +18,7 @@ bool PickerCatalogStringPointer(std::uint32_t pointer)
     }
     return false;
 }
-// 1438: the category row's hover answers. Stock panes draw "@"+mapinfo(...), so these reach
+// The category row's hover answers. Stock panes draw "@"+mapinfo(...), so these reach
 // UI_SafeTranslateString (0x822F1588) and, being no localize keys, are copied into its single
 // static fallback buffer 0x8375B0C0. Shared with menu_strings.inc.h (exact text only).
 const char PickerHoverLongname[] = "Custom Maps";

@@ -82,7 +82,11 @@ class DbTryReadLease
             return DbReadInvalid;
         // Entry reads must finish before any writer can observe our decrement.
         ops_.fullFence(ops_.user);
-        for (unsigned attempt = 0; attempt < 8u; ++attempt)
+        // The count this lease owns is always given back. A failed exchange only means another thread changed the
+        // count in between (that thread made progress), so the decrement is tried again without a limit: giving up
+        // would leave the count one too high and every later writer waiting. Only a count that is not positive is
+        // refused; nothing is owed then.
+        for (;;)
         {
             const std::int32_t readers = ops_.readersCAS(ops_.user, 0, 0);
             if (readers <= 0)
@@ -93,7 +97,6 @@ class DbTryReadLease
             ops_.fullFence(ops_.user);
             return DbReadReleased;
         }
-        return quarantine();
     }
 
   private:

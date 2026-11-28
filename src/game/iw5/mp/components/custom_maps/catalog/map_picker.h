@@ -303,9 +303,9 @@ class Picker
     }
     Result BeforeStart(Session session, const char *selectedZone, const char *currentGametype)
     {
-        // 1476/1484: the accepted selection is intent keyed to the ZONE. Everything else the stock UI owns can
+        // The accepted selection is intent keyed to the ZONE. Everything else the stock UI owns can
         // move under it, and refusing on those differences made Start silently do nothing until the map was
-        // re-selected. Measured on 1474 while Start was dead: native map text still the custom zone, recorded
+        // re-selected. Measured while Start was dead: native map text still the custom zone, recorded
         // gametype dm, current ui_gametype war, StartDiag lastResult 5 (rejected). The session identity also
         // reclassifies (Split Screen 2 to 3 after a match). So refresh the recorded session before Check() can
         // treat it as a mode change, accept the gametype the stock UI currently shows as long as the entry
@@ -317,10 +317,8 @@ class Picker
             return check;
         if (!selected_ || !Bounded(selectedZone, 31) || std::strcmp(selectedZone, e_.main->name))
             return NoSelection;
-        // 1516: the map is mode-agnostic. Confirmed on retail: domination and Team Deathmatch both load and
-        // play this zone, and the only reason Start ever refused was that backing out repaints ui_gametype
-        // to the real lobby mode (dm to war to domination), which a fixed list cannot anticipate. Accept any
-        // bounded gametype the stock UI presents; the guard still verifies ui and server agree before Start.
+        // The gametype the stock UI shows now is taken (backing out repaints ui_gametype to the lobby's mode, so
+        // the one recorded at selection may be stale), but only when it is one of the entry's own gametypes.
         if (!Supports(e_, currentGametype))
             return UnsupportedGametype;
         std::memcpy(selectedGametype_, currentGametype, 15u);

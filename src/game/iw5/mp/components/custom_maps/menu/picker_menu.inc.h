@@ -16,11 +16,11 @@ bool PickerNativeStringValue(unsigned, std::uint32_t);
 bool PickerPageLiteral(const ValueField &, std::uint32_t);
 bool PickerCloseChildAndParent();
 const char PickerCommandName[] = "iw5_custom_map_select_room01";
-// 1554: back to exactly the modes this map can actually satisfy. Widening the list let the engine
+// Back to exactly the modes this map can actually satisfy. Widening the list let the engine
 // start unsupported modes; each abort rebuilds the menus, which reserves one of only three picker
 // slots and eventually poisons the coordinator, which is what made the CUSTOM MAPS row vanish after
 // repeated failed starts. The entry now refuses instead of letting the level abort.
-// 1674: reverted the 1672/1673 widening. Measured on 1673: selecting in a non-dm lobby let the engine
+// An earlier widening was reverted. Measured: selecting in a non-dm lobby let the engine
 // attempt an unsupported start, which black-screened, aborted back to the menu and cleared selected_,
 // so every later Start press saw NoSelection. The map is dm (Free-for-All) only; forcing dm is correct.
 const char PickerModesValue[] = "dm";
@@ -185,7 +185,22 @@ native_picker::CategoryPageView PickerGraph = {};
 native_picker::UiReadState PickerProviderLookupState = native_picker::UiReady;
 unsigned PickerCurrentSlot = 0u;
 bool PickerMaintenanceBegun = false, PickerWorkRequired = true, PickerConnectionObserved = false;
+// Set when the work is the page's renewal after a game (the connection went back to 0), cleared with the work.
+bool PickerWorkAfterGame = false;
 DWORD PickerMaintenanceTick = 0;
+// The frontend is at rest: the menu on top of the open-menu stack of local client 0 is a fullscreen menu, so no
+// popup or page (the after-match summary and its pages, a dialog) is open over it. UI context 0x836E5AF8: stack from
+// +0xA38, depth at +0xA78 (1..16); a menuDef_t starts with its menuData_t pointer, and menuData_t starts with
+// fullScreen, the field the game's own Menus_AnyFullScreenVisible (0x82308CC8) reads the same way. Every menu the
+// player reaches the map list from (menu_xboxlive_privatelobby, menu_systemlink, menu_gamesetup_splitscreen) and
+// the map lists themselves are fullscreen; popup_summary, page_scoreboard and the other summary pages are not.
+bool PickerFrontendAtRest()
+{
+    std::uint32_t depth = 0, top = 0, data = 0, fullScreen = 0;
+    return Word(0x836E5AF8u + 0xA78u, depth) && depth && depth <= 16u &&
+           Word(0x836E5AF8u + 0xA38u + (depth - 1u) * 4u, top) && top && Word(top, data) && data &&
+           Word(data, fullScreen) && fullScreen;
+}
 std::uint32_t PickerLastConnection = 0;
 // Diagnostic snapshots only; never used as readiness authority or a lease.
 DbReadyResult PickerLastFrontendDbResult = {};
@@ -1194,7 +1209,7 @@ bool PickerPreflightValuesBody(PickerPageSource &s, const PageView &v)
     s.valuesReady = true;
     return true;
 }
-// 1439: reuse a successful preflight while the captured page source is still current. Registered dvars keep
+// Reuse a successful preflight while the captured page source is still current. Registered dvars keep
 // their cached object/header (compared on every use by PickerPageDvarPointer); only dvars that were not
 // registered yet (object 0) are looked up again. Any doubt returns false and the caller runs the full preflight.
 bool PickerPreflightCached(PickerPageSource &s, const PageView &v)
@@ -1411,7 +1426,7 @@ native_picker::UiReadState PickerPageReady(void *, const native_picker::Category
 {
     if (!PickerPageBridge)
         return native_picker::UiRefused;
-    // 1473: resolve the slot by page content. A post-match republish can advance PickerCurrentSlot
+    // Resolve the slot by page content. A post-match republish can advance PickerCurrentSlot
     // while the installed stock page still refers to the previous slot view; comparing only against the
     // current slot made the child page refuse to open. The page must still equal one of our own native
     // views, so this resolves identity rather than relaxing it.
@@ -1436,7 +1451,7 @@ native_picker::UiReadState PickerPageReady(void *, const native_picker::Category
         return native_picker::UiRefused;
     PickerPageSource &s = PickerPageSources[slot];
     s.failure = native_picker::UiReady;
-    // 1439: one full preflight per publication; later published calls reuse it (see PickerPreflightCached).
+    // One full preflight per publication; later published calls reuse it (see PickerPreflightCached).
     bool cached = false;
     if (published)
     {
@@ -1568,7 +1583,7 @@ bool PickerTop(const char *name)
     const char *top = reinterpret_cast<tu24::TopStateName_TU24_t>(0x822F06D0u)(0);
     return EqualString(reinterpret_cast<std::uint32_t>(top), name, std::strlen(name) + 1u) && PickerCoreReady();
 }
-// 1562: one byte of state that names which precondition of the open path refused. 1 name mismatch,
+// One byte of state that names which precondition of the open path refused. 1 name mismatch,
 // 2 parent menu not settings_map*, 3 script failed, 4 custom menu not on top after the script, 5 opened.
 // The row renders in System Link but clicking does nothing, and these causes are indistinguishable
 // from outside, so the cheapest possible marker is recorded at each exit.
@@ -1578,7 +1593,7 @@ extern "C" volatile unsigned LoaderAcceptDiag[4];
 extern "C" volatile unsigned LoaderPairDiag[2];
 extern "C" volatile unsigned LoaderScopeDiag[8];
 extern "C" volatile unsigned LoaderCustomReadyDiag[6];
-// 1673: measured on 1671, three of four accept presses returned NativeBusy from Select. Each native
+// Measured: three of four accept presses returned NativeBusy from Select. Each native
 // callback records which gate refused; the accept command retries a bounded number of times.
 extern "C" volatile unsigned LoaderSelectGate;
 extern "C" volatile unsigned LoaderSelectTrace[16];
@@ -2463,7 +2478,7 @@ void PickerFrameBody()
         return;
     }
     if (PickerConnectionObserved && PickerLastConnection && !connection)
-        PickerWorkRequired = true;
+        PickerWorkRequired = PickerWorkAfterGame = true;
     PickerConnectionObserved = true;
     PickerLastConnection = connection;
     if (connection)
@@ -2473,7 +2488,19 @@ void PickerFrameBody()
     }
     if (!PickerWorkRequired)
     {
+        PickerWorkAfterGame = false;
         PickerTrace(0u, "picker-frame", 5u, PickerInstalled ? 1u : 0u, 0u);
+        return;
+    }
+    // Back from a game the frontend opens with the after-match summary (menu_xboxlive_privatelobby's onOpen opens
+    // popup_summary, which opens page_scoreboard). Renewing the page writes the UI context's menu registry, menu count
+    // and the map lists' event sets; done under that popup, its Continue (A) needed two presses and a second dim
+    // layer showed (console, CX-126). The renewal waits until the frontend is at rest (PickerFrontendAtRest): the
+    // player closes the summary on the lobby, a fullscreen menu, and the page is renewed on the next maintenance
+    // turn, before the lobby's settings can lead to a map list. The first frontend of a launch is not held by this.
+    if (PickerWorkAfterGame && !PickerFrontendAtRest())
+    {
+        PickerTrace(0u, "picker-frame", 15u, 0u, 0u);
         return;
     }
     if (!PickerCoreReady())
@@ -2664,6 +2691,7 @@ bool PickerStartOwner(void *, int client)
 }
 void PickerClearDlcSearchTimer(const char *);
 unsigned PickerScannedPartyStart(const char *map);
+unsigned PickerStartDecision(const char *map);
 // Set when the custom start loads a map; cleared when that game ends. Stock and DLC maps never set it, so the
 // game's own DLC search deadline is left alone for them.
 bool PickerCustomGameStarted = false;
@@ -2672,10 +2700,11 @@ bool PickerCustomGameStarted = false;
 // which had no decision of its own. The catalog decision is therefore made here for every session: a
 // catalog map outside the map table starts only in a mode its map.arena lists and with its _load zone (otherwise
 // refused with the same message as in Private Match, nothing loads), and only such a map marks the game as a
-// custom game. Stock and DLC maps, also catalog maps that replace one, load as before.
+// custom game. Stock and DLC maps, also catalog maps that replace one, load as before, except in Global
+// Thermonuclear War on a map known to have no nuke site, which is refused the same way (PickerStartDecision).
 void PickerLoad(void *, int client, const char *map, int a, int b)
 {
-    if (PickerScannedPartyStart(map) == 2u)
+    if (PickerStartDecision(map) == 2u)
         return; // refused before anything loads; the reason is on screen
     typedef void (*Load)(int, const char *, int, int);
     reinterpret_cast<Load>(0x822C4EF0u)(client, map, a, b);

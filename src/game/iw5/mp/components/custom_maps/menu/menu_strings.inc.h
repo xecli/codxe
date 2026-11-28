@@ -129,7 +129,7 @@ bool PickerNativeLocalizedKey(const char *name, std::uint32_t literal, std::uint
     if (pointer == literal)
         return EqualString(pointer, name, bytes);
     // Native missing-translation fallback copies this exact finite source key.
-    // 1438: the same buffer also receives the last missing hover answer drawn by the stock pane.
+    // The same buffer also receives the last missing hover answer drawn by the stock pane.
     if (pointer == 0x8375B0C0u)
         return EqualString(pointer, name, bytes) || PickerHoverFallbackText(pointer);
     typedef void *(*Find)(unsigned, const char *, int);
