@@ -33,8 +33,8 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
 5. Start the game and open multiplayer.
 
 The release zip is the plugin on its own: no mods, no maps and the stock menu look. The Starter Pack adds the optional
-content (Global Thermonuclear War, the menu fonts, the CodXe menu theme and a menu background); copy its `_codxe`
-folder over yours. Xenia Canary, options, upgrading and removal are covered in [docs/install.md](docs/install.md).
+content (Global Thermonuclear War, the menu fonts, the CodXe menu theme, a menu background and two test rooms); copy
+its `_codxe` folder over yours. Xenia Canary, options, upgrading and removal are covered in [docs/install.md](docs/install.md).
 
 ## Features
 
@@ -103,8 +103,9 @@ folder over yours. Xenia Canary, options, upgrading and removal are covered in [
 ### Starter Pack
 
 A separate zip on the same release with optional content: the Global Thermonuclear War mode (`mods/gtnw`), the CodXe
-menu fonts (`mods/cxfonts`, redrawn menu and HUD fonts with Xbox button icons), the CodXe menu theme and a menu
-background, and a `codxe.json` that turns them on. Each part can be removed on its own. See
+menu fonts (`mods/cxfonts`, redrawn menu and HUD fonts with Xbox button icons), the CodXe menu theme, a menu
+background and promo panel picture, two small test rooms for mods and bots (`usermaps/mp_testroom` and
+`usermaps/mp_testroom2`: Free-for-all, Team Deathmatch and Kill Confirmed), and a `codxe.json` that turns them on. Each part can be removed on its own. See
 [Installation / folder layout](docs/iw5.md#installation--folder-layout).
 
 ### Mods made for CodXe IW5
