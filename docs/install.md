@@ -1,7 +1,8 @@
 # Installing CoD Xe for Modern Warfare 3 (IW5)
 
-CoD Xe supports IW5 multiplayer on **TU24**. Download the latest `codxe-<version>.zip` from the
-[releases page](https://github.com/XeCLI/codxe/releases) and extract it. The archive contains:
+CoD Xe supports IW5 multiplayer on **TU24**. Download the latest release zip (for this release
+`codxe-iw5-v0.1.0-beta.1.zip`) from the [releases page](https://github.com/xecli/codxe/releases) and extract it.
+The archive contains:
 
 ```text
 _codxe/                 console install (plugin and shared data)
@@ -9,6 +10,12 @@ xenia/                  Xenia Canary install (plugins, patches)
 title-updates/          bundled title updates
 LICENSE, LICENSES/
 ```
+
+The archive holds no mods, no maps and no menu theme: `_codxe\games\iw5\mods\` and `images\` are empty apart from
+a README in `images\`, `usermaps\` holds only a README, and the menus keep the stock look. Optional content (Global
+Thermonuclear War, the menu fonts, the CoD Xe menu theme and background, and a test room) comes in the separate
+Starter Pack zip: copy its `_codxe` folder into the game folder (for example `Hdd:\Games\Modern Warfare 3\`) and
+merge it with the `_codxe` folder there. Its `codxe.json` replaces yours.
 
 ## Requirements
 
@@ -51,7 +58,10 @@ LICENSE, LICENSES/
 
 CoD Xe runs without configuration. To set options, copy `_codxe\games\iw5\codxe.example.json` to
 `codxe.json` in the same folder (the file is not created automatically) and edit it. A missing file
-leaves the defaults. For example, `"active_mod": "codjumper"` selects the mod folder to load.
+leaves the defaults. For example, `"active_mod": "cxfonts"` selects the mod folder to load (here the
+Starter Pack's menu fonts), and `"menu_theme": "codxe"` turns on the CoD Xe menu colours
+([Menu texts and look](iw5.md#menu-texts-and-look)). The Starter Pack ships a `codxe.json` that sets the theme and
+loads the fonts as a base mod (`"base_mods": ["cxfonts"]`).
 
 ## Problems
 

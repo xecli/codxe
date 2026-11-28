@@ -6,8 +6,8 @@ Supported features include:
 
 - Custom maps from `usermaps` folders, listed in a **CUSTOM MAPS** row of the map lists.
 - Mods: rawfile, string table, image, script and fastfile overrides from a mod folder.
-- CoD Xe menu texts and look in the Xbox Live menu.
-- Global Thermonuclear War (`gtnw`) as a selectable mode.
+- CoD Xe menu texts in the Xbox Live menu, and an optional menu theme (`"menu_theme": "codxe"`).
+- Global Thermonuclear War (`gtnw`) as a selectable mode, from the mod `mods/gtnw` (in the Starter Pack).
 - Bot control and file access from GSC.
 - CoD4-style rocket jumps.
 - Development tools: frame-time overlay, command mailbox, diagnostics switch.
@@ -19,12 +19,23 @@ See [install.md](install.md) for setup. CoD Xe keeps its IW5 data in `_codxe/gam
 ```text
 _codxe/games/iw5/
     codxe.json          options (copy of codxe.example.json)
-    mods/               mod folders
+    codxe_ui.ff         CoD Xe's menu zone (the Alternate game modes menu's seventh slot)
+    mods/               all custom content: one folder per mod, files at their game paths
+                        (empty in the CoD Xe release; the Starter Pack adds the two below)
+        gtnw/           Global Thermonuclear War (optional; remove the folder to remove the mode)
+        cxfonts/        menu fonts (optional; used only when codxe.json names it)
+                        (the Starter Pack's codxe.json lists it as a base mod and sets "menu_theme")
     usermaps/           custom maps, one folder per map
-    images/             DDS image replacements
+    images/             DDS image replacements (empty in the CoD Xe release; the Starter Pack adds a
+                        menu background)
     modules_off.txt     optional, modules to leave out
     diagnostics.txt     optional, enables diagnostic traces
+    state/              reserved for CoD Xe's own state; not a content folder
 ```
+
+All custom content is a mod: a folder under `mods/` whose files sit at their
+real game paths (a map is a folder under `usermaps/`). No other content folder
+is added next to them; `state/` is reserved for files CoD Xe itself keeps.
 
 ## Custom maps
 
@@ -36,13 +47,15 @@ game modes and preview images are described in
 
 When at least one custom map is listed, the Private Match row's description
 reads "Host a private match" and, on the next line, "with <n> custom maps!"
-(n is the number of maps listed on that console); otherwise it keeps the game's
-text.
+(n is the number of maps listed on that console). With no custom maps it reads
+"You have 0 custom maps" (yellow) and "Add maps to the usermaps/ folder" (red),
+and the CUSTOM MAPS row is not shown.
 
-A load summary notification, `Custom Maps: <n> | Mod: <active mod> | Custom Files: <n>`
-(the `Mod:` part only when a mod is active, followed by the number of launch
-warnings when there are any), is posted once per launch when any count is above
-zero. It waits until the menu is quiet: at least 10 seconds after the first
+A load summary, `Custom Maps: <n> | Custom Files: <n>`, is posted once per launch
+when any count is above zero. When a mod is active, a second notification,
+`Mod: <active mod>`, follows it (a notification line shows about 35 characters,
+so the mod name gets its own); the number of launch warnings, when there are
+any, ends the last of the two. It waits until the menu is quiet: at least 10 seconds after the first
 menu frame, the same menu for 3 seconds, no system dialog open and no system or
 Live notification in the last 5 seconds. Maps are the usermaps directories that
 hold their main fastfile; files are the usermap fastfiles plus the files in the
@@ -55,42 +68,83 @@ notice names it.
 
 With CoD Xe running, the Xbox Live menu shows CoD Xe texts in place of the online promotion:
 
-- the side panel under the NAT type reads "Welcome to CoD Xe" and "codxenon.dev" (the `motd`
-  value is set back whenever the online code writes it);
+- the side panel under the NAT type reads "Welcome to CodXe IW5" and "github.com/xecli/codxe" (the `motd`
+  value is set once; the game's own online write of it is switched off while CoD Xe is loaded);
 - the footer ticker shows CoD Xe entries only, in the six entry slots of the
-  stock feed and one at a time as the stock entries are: the build, the active
-  mod (names longer than 20 characters end in "...") and the number of custom
-  maps, and a few CoD Xe credits.
+  stock feed and one at a time as the stock entries are: the release version (for example
+  "CodXe IW5 v0.1.0-beta.1"; the build string is in codxe.log) with the number of
+  custom maps, the active mod on a line of its own with its full name, and a few
+  CoD Xe credits.
 
-Every frontend menu is recoloured from the first menu frame: the drifting
-cloud layer is dark green, the selection bar teal, the button-list dividers
-black and the ticker strip transparent. The CoD Xe menu background comes from
-the [images folder](#images-folder).
+These texts show with either menu look. The menu colours themselves stay
+stock unless `codxe.json` turns on the CoD Xe menu theme:
+
+```json
+{ "menu_theme": "codxe" }
+```
+
+With `"menu_theme": "codxe"` every frontend menu, and the CUSTOM MAPS page, is
+recoloured from the first menu frame: the drifting cloud layer is dark green,
+the selection bar teal, the button-list dividers black and the ticker strip
+transparent. The stock colours are put back when a match loads and the theme is
+applied again back in the menus. The value is compared without case; a missing
+key, an empty value or any other name leaves every menu item in its stock
+colour (no item is written). The log says `menu theme: stock`, `codxe`, or
+`unknown, stock kept`. The key is read once when the game starts.
+
+The theme changes colours only. A menu background is a separate choice: image
+files in the [images folder](#images-folder). CoD Xe itself ships that folder
+empty, so the stock background shows; the Starter Pack turns on the theme and
+adds a background.
 
 ## Mod folder
 
 The active mod (`active_mod` in `_codxe/games/iw5/codxe.json`) is read once when the game
-starts:
+starts. More mod folders can be loaded with it as [base mods](#base-mods).
 
 ```text
 _codxe/games/iw5/mods/my_mod/
     default_systemlink.cfg      a rawfile at its game path
     mp/gametypestable.csv       a string table at its game path
     images/preview_mp_dome.dds  replaces a loaded image
-    mod.ff                      an override zone
+    mod.ff                      an override zone; its scripts/ entries are new scripts
     imagedump.txt               image names for the imagedump command
+    scriptdata/names.txt        data for the mod's scripts (openfile), not an override
+    mod.json                    the mod's info file (reserved), not an override
+    README.txt                  a note for people, not read
 ```
 
-- **Rawfiles and string tables.** Any file is written over the loaded rawfile
-  of the same path once that asset is loaded; `.csv` files replace string
-  tables (comma-separated, no quoting). They take effect for code that reads
-  the asset after the replacement, so a file that is read when its zone loads
-  may need the zone to load again.
-- **Timing.** Overrides are written a few frames after the menu comes up.
-  A rawfile the game reads before that (for example the `viewsensitivity_*.cfg`
-  files, executed when the signed-in profile is applied) keeps its stock
-  contents for that read; one read later (such as `default_systemlink.cfg`,
-  executed when System Link is opened) sees the override.
+- **Rawfiles and string tables.** Any file replaces the rawfile of the same
+  path; `.csv` files replace string
+  tables (comma-separated, no quoting). A `.csv` with more than 256 columns,
+  more than 16384 cells or no rows is refused when the mod is read, and the
+  log says why; so is any file larger than 4 MB.
+- **Notes and script data are left alone.** A file named `README*` or ending
+  in `.md` (in any folder), a `.txt` file directly in the mod folder, and
+  everything under `scriptdata/` is not an override: nothing is read from it
+  when the game starts. `scriptdata/` is for files the mod's scripts open with
+  [`openfile`](#openfilestring-path-string-mode). When there are such files the
+  log says `mod folder: <n> note or script data file(s) left alone`.
+- **The info file is reserved.** `mod.json` directly in a mod folder is the
+  mod's optional info file: a display name, a description and the maps it
+  supports, for what the game files cannot say. It is never an override, and
+  it is counted with the notes above. This build reads nothing from it yet.
+  Plutonium and IW4x mods carry no such file (a mod is its folder name); the
+  name and its `name`/`description` fields follow the `map.json` that CoD Xe's
+  World at War custom maps use. IW5 map folders keep their details in
+  `map.arena` and read no rawfile overrides, so a `mod.json` there is not read
+  either.
+- **Timing.** The files are read and prepared once, when the game starts.
+  A rawfile or string table takes the mod's file when a zone registers it,
+  before the game can read it. So a file the game reads while its zone loads
+  (for example a map's `vision/<map>.vision`) is the mod's. The log says
+  `rawfile <path> replaced at registration` (the first four times per file).
+  This needs the `usermaps` module, as scripts do.
+- **Late pass.** A pass every half second or so, once the menu is up, writes
+  the files into assets that are loaded and do not carry them yet: zones
+  loaded before CoD Xe started, or everything when `usermaps` is left out.
+  The log then says `rawfile <path> replaced`. A file the game read before
+  that pass kept its stock contents for that read.
 - **An override replaces the whole asset.** The loaded asset of that name is
   replaced by the file as it is, on every install that runs the mod. Assets
   whose contents differ between installs must not be overridden whole: the
@@ -100,17 +154,60 @@ _codxe/games/iw5/mods/my_mod/
   tables that DLC packs extend.
 - **Images.** `images/<name>.dds` replaces the pixels of the loaded image
   `<name>`. The file must be a legacy DDS (no DX10 header) with the same width,
-  height and format as the loaded image: DXT1, DXT3, DXT5, ATI2 (DXN) or
+  height and format as the image: DXT1, DXT3, DXT5, ATI2 (DXN) or
   A8R8G8B8, levels in order. Levels inside the image's packed mip tail are
   kept. A mismatch is refused and written to the debug output.
+  - **Streamed images.** The game loads some images (weapon textures) in
+    parts: a small size first, larger sizes when the image is needed close
+    up, and smaller ones again later, for instance at every weapon swap. Give
+    such a file its full mip chain: the level of the file that has the
+    loaded size is written, with the smaller levels after it, each time the
+    game loads a part. A file with only the full-size level is applied only
+    while the full size is loaded.
+  - **When it is written.** The file's texels are written while the game
+    loads a part, on the game's own loading thread, before the game sets the
+    texture up for the new size: the first frame that shows a new size shows
+    the file, also right after a weapon swap. Only what the game has just
+    read from its image file is written (the new top level, or everything
+    when the image was not loaded); the new size reaches the screen later by
+    the time the file takes to read (a 1024x1024 DXT5 top level is 1 MB).
+    If the game had the image loaded before the mod's file was known, the
+    frame thread writes it over several frames instead.
+  - **Memory.** Replacing images takes no memory: a file is read 16 KB at a
+    time and converted straight into the texture, whatever the number and
+    size of the files. The log says so at start:
+    `images: <n> file(s), no memory taken for them (...; free now: system pool <n> pages, title pool <n> pages); stream hook on`.
+  - The log has one line per change of a streamed image's size and one per
+    write:
+    `image <name> stream level 4 of 4: 1024x1024, 11 levels, ... bytes (top level at ..., smaller levels at ...; ...)`,
+    then
+    `image <name> replaced: 1024x1024 format 20 levels 6 (file level 0 of 1024x1024; in place before the frame, 1 stream-path writes since the last line; ...)`.
+    `in place before the frame` is the seamless case; `written on the frame
+    thread over <n> frames` means the file went in after the game's texels
+    were shown. `stream level: none loaded` means the game has dropped the
+    image's pixels. When no level of the file has the loaded size the second
+    line is
+    `image <name> refused: no level of the file has the loaded image's size (loaded 256x256, file 512x512 with 1 levels; ...)`.
+    At most 192 lines about streamed images are written per launch.
 - **`imagedump <name> [name...]`.** The console command writes each named
   loaded image to `_codxe/games/iw5/dump/images/<name>.dds` in exactly the
   layout above, so a dumped file is the template for a replacement. Without
   arguments it dumps the images listed in the active mod's `imagedump.txt`
   (one name per line). Names are 1 to 63 characters of letters, digits and
-  `_ ~ $ - . ,`.
+  `_ ~ $ - . ,`. A streamed image is dumped at the size that is loaded at
+  that moment.
 - **`mod.ff`.** An ordinary fastfile built with OpenAssetTools, loaded once at
   the menu, admitted without a signature like usermap fastfiles.
+  - **Materials.** A match holds at most 4704 materials, and the renderer
+    sorts at most 4095 of them; the largest stock maps leave only a few dozen
+    free. Every material a `mod.ff` carries takes one of those for the whole
+    launch, including a copy of a stock material (both copies stay loaded).
+    Refer to stock materials instead of embedding them: in the zone source,
+    write a material the game already loads (from `common_mp` or the map) as
+    `material,,<name>` (a comma before the name), which makes it a reference,
+    not a copy. Fonts and menu images are the usual cost. See
+    [`cx_material_planner`](#cx_material_planner-bool) for how CoD Xe checks
+    the budget and which log lines give the numbers.
 - `<script name>.gscbin` (a gsc-tool binary for the Xbox 360) replaces the
   script of that name. The custom maps build hands it to the game when a zone
   registers that script, so it replaces scripts the game's zones carry; a
@@ -122,15 +219,112 @@ _codxe/games/iw5/mods/my_mod/
     (`script <name> refused: the mod's bytecode is ... bytes`). Strings and
     other buffer data may grow.
 
-The menu's asset lookup is not hooked; overrides are written into the loaded
-assets in place, a little after they load.
+### New scripts
+
+A script that replaces no stock script goes into `mod.ff` as a script file
+named `scripts/<name>`. Not yet confirmed on a console.
+
+- **Build.** Compile the `.gsc` with gsc-tool for the Xbox 360
+  (`gsc-tool -m comp -g iw5 -s xb2`), put the `.gscbin` at
+  `scripts/<name>.gscbin` in the asset folder and list it in the zone file as
+  `scriptfile,scripts/<name>`. Link the zone with OpenAssetTools (game
+  `IW5Xenon`).
+- **When it runs.** Every script file under `scripts/` in `mod.ff` is loaded
+  with the game's script loader at each map start, in name order. Its `main()`
+  runs after the game mode's `main()` and its `init()` after the game mode has
+  started; both are optional. Scripts run on the host only.
+- **Limits.** At most 64 scripts and 384 KB of script memory together (each
+  script's compressed source plus its bytecode). Over that limit none of the
+  mod's scripts is run. Script names are lower case with forward slashes, at
+  most 63 characters.
+- **Script memory.** The game keeps the compressed source and bytecode of all
+  loaded scripts in 2 MB. The stock zones of a match use about 1.5 MB of it;
+  each zone's share is rounded up to 64 KB. A `mod.ff` whose scripts do not fit
+  next to a map's scripts stops the map load with the game's memory error.
+- **Errors.** A script that includes a script no zone carries, or calls a
+  function the game does not have, ends the map start with the game's own
+  error. The last `loading script` line of the log names it.
+- **Log.** `[ModScripts] script scripts/<name> noted from mod.ff: <n> bytes of
+  bytecode, <n> of script memory` when the zone loads, and at each map start
+  `map start <n>: ... <free> of 2097152 bytes free`, `script scripts/<name>
+  loaded: main yes, init yes`, `main called in ...` and `init called in ...`.
+  A refusal says why (`script <name> refused: ...`).
+- This needs the `usermaps`, `overrides` and `newscripts` modules. Without a
+  `mod.ff` nothing is hooked.
+
+The menu's asset lookup is not hooked. Rawfiles, string tables and scripts are
+put into the asset when its zone registers it. Images, and anything loaded
+before that hook was placed, are written into the loaded assets in place.
+
+### Base mods
+
+A base mod is a mod folder that is loaded in addition to the active mod,
+whatever the active mod is. Use it for a mod other mods build on, such as a
+bot mod. Not yet confirmed on a console.
+
+```json
+{
+  "base_mods": ["bot_warfare"],
+  "active_mod": "rx_gun_game"
+}
+```
+
+- `base_mods` is a list of folder names under `mods/`, at most four. They are
+  taken in list order, then the active mod. Where two mods carry the same
+  thing, the later one wins: the active mod over every base mod, a base mod
+  over the ones listed before it. `active_mod` may be empty; the base mods are
+  loaded all the same.
+- **Everything a mod folder can hold works in a base mod**: rawfiles, string
+  tables, images, `.gscbin` replacements, `mod.ff` with new scripts, and
+  `scriptdata/`.
+- **Files.** A loose file two mods have is taken from the mod that wins; the
+  other mod's copy is not read. The log names the first eight per mod
+  (`file <path> of mod <name> not used: a mod that comes after it has the
+  same file`) and gives the count.
+- **`mod.ff`.** Each mod's `mod.ff` is loaded as a zone of its own at the
+  menu: base mod 1 as `mod_base1`, base mod 2 as `mod_base2` and so on, then
+  the active mod's as `mod`. An asset of a later zone replaces the loaded one
+  of the same name. Each zone counts toward the game's 32 loaded zones and
+  each one's scripts are rounded up to 64 KB of script memory; none of it is
+  freed during that launch.
+- **Scripts.** The `scripts/` entries of all these zones are loaded at each
+  map start: the base mods' first, in list order, then the active mod's, each
+  mod's in name order. `main()` and `init()` run in that order. The limits of
+  [new scripts](#new-scripts) count all mods together: 64 scripts and 384 KB.
+  A mod whose scripts do not fit in what the mods before it left is left out
+  whole (`base mod <name>: <n> script(s), <n> bytes of script memory;
+  refused, none of this mod's is run`); the other mods run. A script name two
+  mods use: the game keeps one asset of that name, and the log says whose is
+  used (`script <name> is in mod <a> and in mod <b>: the one of <b> is used`).
+- **`replacefunc`.** Two mods that replace the same function: the one that
+  runs later wins, as within one mod.
+- **`openfile`.** A path is looked up in the active mod's folder first, then
+  in the base mods in list order; the first folder that has the file is used,
+  for reading and for writing. A file no mod has is opened (and, for writing,
+  made) in the active mod's folder, or in the first base mod's when no mod is
+  active. So a base mod finds the data in its own `scriptdata/`, and the
+  active mod can put a file of the same path in front of it. The log says
+  `[GSC] openfile <path> (<mode>): the file of base mod <name>` for the first
+  64 such opens.
+- **Log.** `base mod 1 of 1: <name>` at the start; `base mod folder <path>:
+  files=... modff=1` for each base mod next to the active mod's `mod folder`
+  line; `zone mod_base1 is mod.ff of base mod <name>`; `script scripts/<name>
+  noted from mod.ff of base mod <name>: ...`; at the first map starts one line
+  per mod with its script count and script memory. A folder that is not
+  there: `base mod <name>: no folder ...; nothing is taken from it`.
+- Without `base_mods` nothing changes: one mod, the zone `mod`, the same log
+  lines.
+- A name with a path separator or `..`, a name listed twice and names after
+  the fourth are left out; so is the active mod's own name.
 
 ## Images folder
 
 `_codxe/games/iw5/images/<name>.dds` replaces the loaded image `<name>` with or
-without an active mod; this is how CoD Xe ships its own menu background (for
-example `background_image`, `background_image_blur_less`, `menu_cloud_overlay`
-and `bg_blur_fogscroll` of `ui_mp`). The files follow the rules of the mod
+without an active mod. CoD Xe ships the folder empty, so the menus show the
+stock images; the Starter Pack is what adds a menu background this way
+(`background_image` and `background_image_blur_less` of `ui_mp`; the cloud and
+fog layers, `menu_cloud_overlay` and `bg_blur_fogscroll`, can be replaced the
+same way). The files follow the rules of the mod
 folder's `images/` files (same width, height and format as the loaded image)
 and are read when the game starts. They are written from the first frontend
 frame, before custom maps are ready. An image the active mod's `images/` folder
@@ -143,13 +337,88 @@ maps together hold at most 32 replacement images.
 name and description in the mode table (`mp/gametypesTable.csv`), an entry in
 the match rules mode enum and one in the server's gametype list. The mode is
 offered in the **Alternate game modes** menu, which CoD Xe extends with a
-seventh slot from its own menu zone (`_codxe/games/iw5/codxe_ui.ff`). The mode
-script is `_codxe/games/iw5/scripts/maps/mp/gametypes/gtnw.gscbin`; it is read
-whether or not a mod is active and served like a mod's `.gscbin`. A map needs
-an entity with the targetname `gtnw_zone` for the nuclear strike crate.
+seventh slot from its own menu zone (`_codxe/games/iw5/codxe_ui.ff`).
+
+The mode is a mod folder, with its files at their game paths. The CoD Xe release
+zip does not carry it; it comes in the Starter Pack:
+
+```text
+_codxe/games/iw5/mods/gtnw/
+    maps/mp/gametypes/gtnw.gscbin   the mode script
+    maps/mp/gametypes/gtnw.gsc      its source (not read)
+    mapsites.txt                    the maps the mode starts on
+```
+
+The folder is read whether or not it is the active mod or a base mod; it does
+not need to be listed in `codxe.json`. Only the mode script and `mapsites.txt`
+are taken from it, so the mode does not change anything else. The script is
+served like a mod's `.gscbin`; a loaded mod that carries its own
+`maps/mp/gametypes/gtnw.gscbin` wins. Removing the folder removes the mode's
+script: the mode is then still listed but starts as Free-for-all (see below).
+
+For this release the old places are still read when the mod folder does not
+have the file: `_codxe/games/iw5/scripts/maps/mp/gametypes/gtnw.gscbin` and
+`_codxe/games/iw5/mapsites.txt`. The log then says
+`read from its old place <path>; its place is now <path>`. Move the files into
+`mods/gtnw/`; the old places will not be read in a later release.
 
 Each list is changed only when the loaded copy is the TU24 one and has no
 `gtnw` entry yet, and is put back when the plugin unloads.
+
+- **The script must be served.** The game's own `gtnw` script does not start a
+  match; the load hangs. So the server's gametype list gets `gtnw` only when
+  `overrides` is on and `gtnw.gscbin` was read at start. Without it the mode
+  is still shown, but a match starts as Free-for-all. The log then says
+  `gtnw left out of the server's gametype list: its script is not served (<reason>); it starts Free-for-all`,
+  and the description in the menu gets a red line "Not available: its script is
+  not loaded."
+- **The map needs a nuke site.** A map needs an entity with the targetname
+  `gtnw_zone` for the nuclear strike crate. Of the stock maps, Terminal has one
+  that can be played. Liberation has one too, but outside the playable area.
+  The mode's description in the menu says so: the game's text is followed by a
+  line "Needs a map with a nuke site (Terminal)." (in the menus only; a match
+  shows the game's own objective text).
+- **Any other map is refused in the lobby.** The mode's script cannot start on
+  a map without a nuke site (the load would not end). Starting the mode on a
+  map that `mods/gtnw/mapsites.txt` lists with `0` is refused before anything loads: a
+  notification says
+  "Global Thermonuclear War is not supported on this map (no nuke site)" and
+  the lobby stays as it is. Private Match, System Link and Split Screen follow
+  the same rule, as they do for a custom map in a mode its `map.arena` does not
+  list. Other modes are not affected.
+  - **`_codxe/games/iw5/mods/gtnw/mapsites.txt`** says on which maps the mode starts, one
+    line per map: `<map> 1` it starts, `<map> 0` it is refused. Lines that
+    start with `#` are comments. The Starter Pack's file lists every stock map:
+    `mp_terminal_cls 1` and `0` for the 16 maps on the disc and the other 19
+    downloadable maps. The game's own map lists cannot say this: every map in
+    `mp/basemaps.arena` lists the same modes, and none lists `gtnw`.
+  - **You can edit it.** Change a line to allow or refuse the mode on a map.
+    CoD Xe never changes a line that is in the file. The file is read when the
+    game starts.
+  - **A map that is not listed** (a new map) starts. When the map loads, in any
+    mode, CoD Xe reads its entities and adds a line for it at the end of the
+    file: `1` when they hold a `gtnw_zone`, else `0`. If the mode was started
+    on such a map and its entities have no `gtnw_zone`, the start ends with
+    the game's error screen and the same text; the next start is refused in
+    the lobby.
+  - **Without the file** no stock map is refused in the lobby until it has
+    loaded once; CoD Xe then writes a new file from what it reads (in
+    `mods/gtnw/`, or at the old place when there is no `mods/gtnw/` folder).
+    Copy the Starter Pack's file back to get the stock answers.
+  - **Custom maps** in the CUSTOM MAPS row are not asked from this file: they
+    start in `gtnw` only when their `map.arena` and `.modes` file list it (see
+    [usermaps.md](usermaps.md)).
+  - The log says
+    `map entities <name>: gtnw_zone found; nuke site record: 1 (...)` (or
+    `no gtnw_zone`, `0`) when a map loads while the mode is offered,
+    `gtnw-start map=<map> nuke-site=<yes|no|not known> start=<refused|allowed>`
+    when the mode is started from a lobby, and `gtnw refused on <name>: ...`
+    when a start is ended after the map loaded.
+  - At start the log says
+    `nuke site record: <n> entries read from codxe:\mods\gtnw\mapsites.txt, <n> with a nuke site`
+    and `gtnw nuke site check on`. If the game's code is not the code the
+    check was written for, it says `gtnw nuke site check off`; the lobby still
+    refuses the maps the file lists with `0`.
 
 ## Dvars
 
@@ -157,6 +426,308 @@ Each list is changed only when the loaded copy is the TU24 one and has no
 
 Draws the frame rate, minimum frame rate, worst frame time and the number of
 hitches (frames over 33 ms). Off by default.
+
+The second line shows, for the last full second and the last ten seconds, how
+many frames took longer than 17.5, 20 and 25 ms (a 60 Hz frame takes 16.7 ms),
+and how long the main thread waited for the server thread in `SV_WaitServer`
+(`0x822D0260`; the game sleeps 1 ms at a time there until the server reaches
+its target time): total per second, number of waits over 0.1 ms, the longest,
+and the return address of the caller that waited longest. Its callers are a
+dvar setter (`0x8232DEA0`), the command buffer, the deferred command executor
+and the client's server message parser (`0x8217BEA8`, two places).
+
+```
+over 17.5/20/25ms 3/1/0 | 10s 20/8/2 | wait 12.3ms/s n4 max 9 top 8217BF3C
+```
+
+The third line splits the client frame (it shows on every console, host or
+not). The first two lines time the main thread from one screen draw to the
+next; that point moves inside the frame, so a frame over 17.5 ms there is not
+always a late frame on the screen. This line shows what the screen gets and
+where the main thread's time goes:
+
+```
+swap 60/s worst 16.9ms miss 0 10s 0 | work 9.4 max 13.1 | wait 7.2 max 11.8 | paced>17.5 2
+```
+
+| Field | Meaning |
+|---|---|
+| `swap n/s`, `worst`, `miss`, `10s` | swaps in the second, the longest time between two swaps, and swaps more than 20 ms after the one before (with `r_vsync` 1 a missed vertical blank) in the second and the last ten seconds. Read from the game's swap callback (`0x8240C5B8`), which keeps the time of the last eight swaps (`0x83D00170`) and counts them (`0x83CFC804`); no hook |
+| `work`, `max` | average and longest main thread time per frame between leaving the frame wait and entering it again |
+| `wait`, `max` | average and longest time in the frame wait (`0x8240CF78`): the main thread waits there, running worker commands meanwhile, until the render thread has at most one frame not swapped, then for what `com_maxfps` leaves (1000 / 60 = 16 ms, so with `r_vsync` the swaps, not `com_maxfps`, hold it back) and for the game's late-start delay (`cx_frame_nodelay`) |
+| `paced>17.5` | main thread frames, timed from one exit of the frame wait to the next, over 17.5 ms |
+
+A frame longer than 40 ms between two draws is logged with its parts, at most
+four times in ten seconds: `long frame <ms> ms between two draws: Com_EventLoop
+<ms>, frame wait <ms>, screen draw (cgame and UI) <ms>, CodXe <ms>, rest of the
+main thread <ms>; <n> swap(s), longest <ms> ms` (`Com_EventLoop` is
+`0x822A1A98`; the screen draw is `SCR_DrawScreenField`, which draws the cgame
+frame and the UI). Every ten seconds: `client split 10s: <n> swaps, longest
+<ms> ms, over 20 ms <n>, status word step <n>-<n>; main thread <n> paced frames,
+over 17.5/20/25 ms <n>/<n>/<n>, longest <ms> ms; work avg <ms> ms, longest <ms>;
+wait avg <ms> ms, longest <ms>; longest Com_EventLoop <ms> ms, screen draw <ms>
+ms, CodXe <ms> ms; frames over 40 ms between draws <n>`. The status word step is
+the change, from one swap to the next, of the swap status word the callback
+keeps (`+0x10`, ring at `0x83D001B0`); what that word counts is not known yet.
+
+On the console that hosts the match four more lines show the server's side,
+from the last full second. The game runs the server in its own thread, 20
+frames a second: a turn of that thread that takes longer than 50 ms puts the
+server behind, and players see it as rubber-banding while the frame rate stays
+high.
+
+```
+SV 20/s | turn 31.4ms | worst 74ms | late 3 | 10s worst 81ms late 22
+game 27.9ms max 69 | script 21.3ms max 58 | traces 240 6.1ms | bots 17/18
+snap gap 12-131ms | clock behind 95ms max 140 | 10s gap max 160ms behind max 180
+pings 0.3ms max 1 | bot thinks 4.1ms max 9 | send 8.2ms max 15
+```
+
+| Field | Meaning |
+|---|---|
+| `SV n/s` | game frames run in the second (20 when the server keeps up) |
+| `turn`, `worst`, `late` | average and longest turn of the server thread (packets, game frame, snapshots) and the number of turns over 50 ms, from the game's own counters, in whole milliseconds |
+| `10s worst`, `10s late` | the same over the last full ten seconds |
+| `game`, `max` | average and longest time inside the game frame (entities, players, due script threads) |
+| `script`, `max` | average and longest time inside the script machine per server frame |
+| `traces` | script trace calls per frame (`bullettrace`, `bullettracepassed`, `sighttracepassed`, `physicstrace`, `playerphysicstrace`) and their time per frame; counted only while `cx_drawfps` is on |
+| `bots n/m`, `drop n` | bots and all clients on the server; `drop n` (only when not 0): slots of dropped or kicked clients not freed yet. The game frees one `sv_zombietime` (2 s) after the drop |
+| `snap gap` | shortest and longest real time between two game frames, which is when snapshots go out; a client expects one every 50 ms |
+| `clock behind` | how far the server's game time is behind real time, counted from the first frame of the map (now, and the most in the second). A healthy server stays within one frame; when it grows and shrinks, clients are set back in time (the match timer steps backwards). The client's own clock is not read |
+| `10s gap max`, `behind max` | the same over the last full ten seconds |
+| `pings`, `bot thinks`, `send` | the rest of the server turn, outside the game frame, average per frame and longest: `SV_CalcPings` (`0x822CE380`), `SV_UpdateBots` (`0x822CF150`, a think for every test client) and the send phase (`0x822CEBF0`: `SV_CheckTimeouts` and `SV_SendClientMessages`, which builds and sends every client's snapshot) |
+
+While the overlay is on, `codxe.log` gets one line every ten seconds:
+`server 10s: <n> frames, clients <n> (bots <n>); turn avg <ms>, worst <ms>,
+late(>50ms) <n> of <n>; game frame avg <ms>, worst <ms>; script avg <ms>,
+worst <ms>, <n> runs/frame; traces <n>/frame (most <n>), <ms>/frame; snapshot gap <ms>
+to <ms>; clock behind <ms>, most <ms>; dropped slots not freed <n>; outside the
+game frame: pings avg <ms>, worst <ms>, bot thinks avg <ms>, worst <ms>, send avg
+<ms>, worst <ms>`, and one client line: `client 10s: <n> frames, over 17.5 ms <n>,
+over 20 ms <n>, over 25 ms <n>, worst <ms>; main thread waited for the server <ms>
+in <n> waits (<n> calls), longest <ms>, most from <address> (<ms> in <n> waits)`.
+After ten seconds in which bots joined (`addtestclient`), one more line gives
+the longest of each part of a join: `bot joins 10s: <n>, longest parts: connect
+<ms>, game state <ms>, enter world <ms>` (the connect includes the game's
+connect scripts; the game state is built and sent as for a player). With the
+overlay off the line is written only for ten seconds that had a turn or a game
+frame over 50 ms, and ends with `(traces not counted)`. At start the log says
+`server numbers on: ...`, or `server numbers off: unexpected code ...` when the
+game's code is not the code the two hooks were written for.
+
+##### `cx_bot_free_slots` _(bool)_
+
+On by default. A kicked test client's slot is freed `sv_zombietime` (2 s) after
+the kick, as for a player who leaves. CodXe keeps a bot's last packet time
+current every server frame (a bot sends no packets); before this switch it did
+so for kicked bots too, so their slots were never freed: kicked bots stayed in
+the overlay's count and new bots found no free slot. `0` brings that back, for
+diagnosis only.
+
+##### `cx_bot_nosnap` _(bool)_
+
+On by default. The server builds, writes and sends no snapshots for test
+clients (bots). A bot sends nothing back and its packets go nowhere, so the
+work was spent for nothing; with 17 bots it is most of the send phase of every
+server turn (`send` on the overlay). Before the send phase each connected bot's
+next snapshot time is set one second ahead. Killcams are not affected: the
+archive they replay from is written once per frame for all clients, and the
+player watching is not a bot. A bot's server commands are acknowledged by
+CodXe's think hook, not by snapshots. `0` sends them again as stock, for
+diagnosis. It works only while `cx_hook_send` is on.
+
+##### `cx_host_smooth` _(bool)_
+
+On by default. On the console that hosts a match, at each map start or
+restart, these dvars get CodXe's value when they still have their default:
+
+| Dvar | Default | CodXe |
+|---|---|---|
+| `sv_local_client_snapshot_msec` | 100 | 50: the host's own client gets a snapshot every server frame, not every second one |
+| `cl_timeBufferSize` | 4 | 8 |
+| `cl_minErrorTime` | 300 | 1000 |
+| `cl_penaltyTimeBookend` | 100 | 0 |
+
+A dvar the user changed is left alone. The values are written into the dvars
+directly, not with the `set` command: the game's setter stops the server thread
+before it changes a server dvar, and at a map start, while the server thread
+was still spawning the map, that froze the client at "Awaiting challenge". When this console stops hosting (it
+joins another host) or the switch goes off, a dvar that still holds CodXe's
+value gets its default back. The log says `host smoothness (cx_host_smooth):
+<n> dvar(s) set, <n> changed by the user left alone`.
+
+##### `cx_hook_clientframe` _(bool)_
+
+On by default. Puts in the two hooks behind the third overlay line's `work`,
+`wait` and `paced` numbers and the long frame parts: the frame wait
+(`0x8240CF78`) and `Com_EventLoop` (`0x822A1A98`). Both run on the main thread
+only and are put in or taken out by it at once, at most eight changes per
+launch. The swap numbers need no hook and still show with it off.
+
+##### `cx_frame_nodelay` _(bool)_
+
+On by default. In the frame wait (`0x8240CF78`), after the render thread has
+room for a frame, the game can hold the main thread longer: while a frame is
+still waiting for its swap it takes how long the render thread last waited for
+the swap before it (`0x8243FA18`, the device's swap status), at most 12 ms, less
+what the main thread already waited, and delays the main thread by that. That
+times the main thread to hand its frame over just as the swap happens, in whole
+milliseconds, so any frame whose work runs longer than the one before leaves the
+render thread less than a full frame before the next vertical blank. CodXe makes
+the branch that skips the delay (`0x8240D034`, `beq` to `b`) unconditional: the
+main thread is then held only by the render thread (at most one frame not
+swapped) and by `com_maxfps`, and hands its frame over up to a frame early.
+Input latency grows by up to the delay (12 ms at most). `0` puts the game's
+branch back at once. The log says `frame pacing (cx_frame_nodelay): the frame
+wait's late-start delay off` or `back (stock)`, or `off: unexpected code`.
+
+##### `cx_quiet_debuglink` _(bool)_
+
+On by default. The periodic numbers (the ten-second `server`, `scripts`,
+`bot joins`, `client` and `client split` lines and the `long frame` lines) go to
+`codxe.log` only. Printed on the debug link they cost the game a 60-90 ms frame
+each time while a debugger listened: on the console (Seatown, 0 to 17
+bots) every swap of 50-90 ms came 70-90 ms after a burst of these lines, every
+ten seconds, at the pace of the client and server windows. The other CodXe
+lines still go to both. `0` prints the periodic numbers on the debug link too.
+
+##### `cx_asset_pools` _(bool)_, `cx_asset_pools_scale` _(float)_
+
+On by default, scale 1.5 (1 to 4). At the first menu frame of a launch, before
+CodXe loads any zone of its own, the scriptfile, rawfile, stringtable,
+localize, fx and techset pools get `stock x (scale - 1)` extra entries from one
+block of the title's memory, put on each pool's free list. The game reaches
+these entries only through the free list (plain pop and push handlers, checked
+word for word; no instruction refers to their arrays but the pool table), so
+the entries outside the image work as stock ones. Pools are served in that
+order while the title keeps 96 free pages; a pool that does not fit keeps its
+size and the log says so. The material (4704), image (4288), xmodel (2208) and
+pixelshader (6144) pools keep their sizes: the game turns their entries into
+indices into the static array (material: `0x821F07F8`, 29 callers, and fixed
+4704-entry tables in the renderer), so an entry outside it would index past
+those tables. The log says `<pool> pool <stock> -> <new> entries` for each pool
+and, at the frontend after CodXe's zones, at each map load start and when the
+map has loaded, the use of the material pool and of the grown pools
+(`AssetPools ... material <used>/<limit> (<n> free)`). Both are read once per
+launch. `0` keeps every pool at its stock size.
+
+##### `cx_preview_unload` _(bool)_
+
+On by default. The custom-map preview zones (`<map>_preview.ff`, three
+materials and images each) are loaded with class 2, the class of `ui_mp`,
+instead of class 1. Every load call whose free mask holds class 2 frees them
+with `ui_mp`: the map load (`0x821F3FE0`, mask 6) and the party starts (mask 2).
+A match then carries none of their materials, images or zone memory; with 16
+maps that is 48 materials and about 4.8 MB. The mods' zones and `codxe_ui` keep
+class 1 and stay loaded. Back in the frontend, when the loaded-zone list
+(`0x82986394`, `0x82CA7A34`, names at `0x82C23E24`) no longer holds the preview
+zones, CodXe drops the catalog's preview materials, loads the preview zones
+again (eight a frame, as at the first frontend) and resolves the materials by
+name again; until then the lobby shows no image for a catalog map and the
+CUSTOM MAPS row is not offered. The log says `preview zones: class 2 (...)`,
+`zone list changed: catalog previews dropped, preview zones freed with the
+frontend zones are loaded again` and `catalog previews resolved again`. The
+choice is made once per launch, at the first preview load. `0` keeps them for
+the whole launch, as before.
+
+##### `cx_material_planner` _(bool)_
+
+On by default. CoD Xe keeps a material budget per map, so a map and mod
+combination that does not fit is refused in the lobby with a message, such as
+`Resistance + mods need 4731 of 4704 materials`, instead of the game's
+`Exceeded limit of 4704 'material' assets` during the load. Two limits count:
+the material pool (4704 entries, of which the game can fill 4703) and the
+renderer's material sort, which gives each material that is not a 2D one a
+12-bit index (4095 at most, `Exceeded limit of 4095 sorted materials`).
+
+- When a map has loaded, its pool use (the highest seen while it loaded), its
+  sorted use and the materials of CoD Xe's own zones at that time are written
+  to `_codxe/games/iw5/state/materials.txt`, with each zone's cost. Delete the
+  file to forget what was learned.
+- At a start (Private Match, System Link, Split Screen), the map's recorded
+  use is taken, CoD Xe's zone cost then is replaced by this launch's, and the
+  start is refused when the pool would pass 4703 or the sort 4095. Materials
+  a mod adds are counted as sorted ones. A map that has not loaded with the
+  planner yet starts; the log says that no prediction was made.
+- A map that starts without the lobby (the next map of a rotation) is not
+  refused; when it is over the budget, the `map load start` line says so.
+
+Log lines (`[MaterialPlanner]`):
+
+- `zone <name>: <n> material(s) (pool <before> -> <after>)` for each mod's
+  `mod.ff` (named after its folder), `codxe_ui`, and, with
+  `cx_preview_unload 0`, the preview zones. These are what CoD Xe adds to
+  every match.
+- `map loaded <map>: pool <used>/4704 (<free> free, highest while loading
+  <n>); sort counters: below key 54 <a>, key 54 <b>, total <c>; sorted use
+  <s>/4095; CodXe zones <z>`. `<free>` is the headroom left in that match.
+  `<a>` counts the 3D materials, `<b>` the 2D (menu and HUD) materials, and
+  `<c>` all of them. The sorted use is `<c>` when some material sorts after
+  the 2D ones, else `<a>`.
+- `<map>: predicted pool <p> of 4704, sorted <s> of 4095 (...): fits` (or
+  `over the budget`) at each start of a recorded map, and
+  `<map>: not seen yet, no prediction` for a map not in the record.
+
+`0` turns the planner off: nothing is recorded and no start is refused.
+
+##### `cx_server_core` _(bool)_
+
+On by default. TU24 runs the server thread on hardware thread 5, which shares
+core 2 with the renderer's third worker thread (hardware thread 4). On the
+console that hosts a match, at each map start or restart, `r_smp_worker_thread2`
+is set to 0 when it still has its default (1); a value the user changed is left
+alone. The renderer applies it on its next frame (`0x82437E00` checks the
+modified flag of the three `r_smp_worker_thread` dvars once a frame, lets the
+worker commands finish and suspends or resumes that worker), so CodXe writes the
+value and the modified flag directly, without the setter. When this console stops
+hosting or the switch goes off, the dvar gets 1 back if it still holds 0. The log
+says `server core (cx_server_core): r_smp_worker_thread2 0 while this console
+hosts` and `... back to 1`. On the console (17 bots, Seatown) this took the
+server turn from 41-57 ms to 36-42 ms and the ten-second late count from 22-93
+to 4-14, with the client frame rate unchanged.
+
+##### `cx_hook_waitserver`, `cx_hook_botthinks`, `cx_hook_send` _(bool)_
+
+On by default. Each puts in one of the hooks behind the overlay's numbers:
+`SV_WaitServer` (`0x822D0260`, the main thread wait), `SV_UpdateBots`
+(`0x822CF150`, `bot thinks`) and the send phase (`0x822CEBF0`, `send`; it also
+carries `cx_bot_nosnap`, which does nothing while it is off). A change is
+applied while no match runs on this console (in the lobby or the menus); one
+made during a match applies after it. The log says `hook <name> (<address>):
+on`, `off by its dvar` or `off: unexpected code` at start and `hook <name> ...
+installed|removed by its dvar` at a change, at most eight changes per launch.
+For finding a fault by switching one hook at a time.
+
+##### `cx_drawfps_scripts` _(bool)_
+
+With `cx_drawfps` on, on the console that hosts the match: names the script
+functions that take the script time. Off by default; nothing is measured while
+it or `cx_drawfps` is off.
+
+Every ten seconds `codxe.log` gets three lines (numbers invented):
+
+```
+scripts 200 frames: script 30.1 ms/frame, of it 29.8 ms in threads by the function they resumed in (ms/frame, runs/frame): maps/mp/bots/_bot_internal::_id_62D9 #41 6.20 17.0; ...
+scripts 200 frames: 21450 calls/frame (0 not counted), most called (calls/frame): maps/mp/bots/_bot_internal::bot_lookat #96 17.0; ...
+scripts: 5321 functions in 233 script files known (0 not noted)
+```
+
+- The first line takes each run of a script thread (a start, or a resume after
+  `wait`, `waittill` or `waittillframeend`) and credits its time to the
+  function it resumed in, which for a looping thread is the function with the
+  loop; time spent in the functions it calls counts with it. A thread woken
+  by a `notify` inside another thread's run is credited on its own. The ten
+  largest, with milliseconds and runs per server frame.
+- The second line counts script calls (plain, method, `thread`, through a
+  function value) by the function entered, the ten most called per frame.
+- Names are `<script file>::<function> #<n>`. A function whose name the script
+  keeps as a number is shown as `_id_XXXX` (as the gsc-tool listings show it);
+  `#<n>` is its place in the file counted from 0, the order of the functions in
+  a listing of that file.
+
+Cost while on: two counter reads per script run and a table entry per script
+call, included in the `script` numbers of the overlay. At start the log says
+`script profile ready` or `script profile off: unexpected code`.
 
 ##### `bg_rocketJump` _(bool)_
 
@@ -180,7 +751,11 @@ Adds a bot client and returns its entity. The retail function is empty.
 
 ##### `openfile(string <path>, string <mode>)`
 
-Opens a file in the active mod folder (`_codxe/mods/<active mod>/<path>`).
+Opens a file in the active mod folder
+(`_codxe/games/iw5/mods/<active mod>/<path>`); keep such files under
+`scriptdata/`, which the [mod folder](#mod-folder) scan leaves alone.
+With [base mods](#base-mods) the file is looked up in the active mod's folder
+first and then in each base mod's.
 `<mode>` is `"read"`, `"write"` or `"append"`; writing creates missing
 directories. Returns a handle, or 0 when the file cannot be opened, the mode is
 invalid or all 8 handles are in use. Files still open are closed when the script
@@ -198,6 +773,66 @@ Writes the text and a newline. Returns 1 on success, 0 otherwise.
 
 Returns the next line without its line break (at most 4095 characters), or
 `undefined` at the end of the file or for an invalid handle.
+
+##### `cmdexec(string <command>)`
+
+Queues the text on the console command buffer, as if it had been typed at the
+console; it runs when the game next executes the buffer (the same or the next
+frame), not before the function returns. Any script thread may call it. Returns
+1, or 0 for an empty text or one longer than 1022 characters (logged).
+
+##### `replacefunc(function <old>, function <new>)`
+
+From the call on, every script call of `<old>` runs `<new>` instead: plain
+calls, method calls, threads and calls through a function value, from every
+script, including scripts loaded before. `<new>` gets the same `self` and the
+same parameters, and its return value goes to the caller. Returns 1, or 0 when
+the replacement is refused (the log says why).
+
+- It lasts for the rest of the map. The replacements are undone when the game
+  shuts the map's scripts down (map end, `fast_restart`, round switch), so call
+  `replacefunc` from `main()` or `init()`, which run again each time.
+- Threads already running inside `<old>` finish there; only new calls change.
+- Replacing `<old>` a second time changes what runs instead. At most 64
+  functions can be replaced at a time.
+- `<new>` cannot call `<old>`: that call is redirected as well, so `<new>`
+  would call itself. Copy what is needed from `<old>` into `<new>`.
+- Only one step is followed: if `<new>` has itself been replaced, calls of
+  `<old>` still run `<new>`.
+- Functions the game starts itself are not redirected at that start: the game
+  mode's `main`, the `CodeCallback_` functions of the callback script and the
+  `main()` and `init()` of a [new script](#new-scripts). Replace what they call.
+- No bytecode is changed. While at least one replacement is active, the place
+  in the game's script machine that every script call passes is patched; it is
+  put back when the replacements are undone, and a session that never calls
+  `replacefunc` runs the game's own code throughout.
+
+##### Compiling `cmdexec` and `replacefunc`
+
+The game finds its script functions by number, and gsc-tool has no names for
+these two. They take the numbers of two file functions the retail game leaves
+empty, so write them in a script by number or by gsc-tool's name for that
+number:
+
+| Function | Number | In a script |
+|---|---|---|
+| `cmdexec` | `0x9C` | `_func_09C( command )` or `fprintfields( command )` |
+| `replacefunc` | `0x9E` | `_func_09E( old, new )` or `fgetarg( old, new )` |
+
+A script ported from another client keeps its own calls with two wrappers of
+those names in the same file (or in a script it includes):
+
+```
+cmdexec( command )
+{
+    return _func_09C( command );
+}
+
+replacefunc( old, new )
+{
+    return _func_09E( old, new );
+}
+```
 
 ## GSC player methods
 
@@ -245,8 +880,14 @@ problem, send both files.
 
 The log holds no gamertag, XUID, console ID or network address. It is written
 by a low-priority thread, never from the game's own threads, and is limited to
-256 KB per launch. With the diagnostics switch on it also carries the menu's
+2 MB per launch; past 512 KB the periodic developer-tool lines (`[DevTools]`) are
+left out, so the map, planner and warning lines of a long session still reach the
+file. With the diagnostics switch on it also carries the menu's
 step traces (level `D`).
+
+Debug-link output (the lines a debugger or a debug-output viewer shows) is
+printed by a CodXe thread of its own, slightly after the game produced it, so
+another plugin that hooks debug output cannot stall the game.
 
 Each line is `seconds level [module] text`, with level `E` error, `W` warning,
 `I` info or `D` detail.
@@ -264,7 +905,7 @@ and one-line status messages are always printed.
 
 `_codxe/games/iw5/modules_off.txt` lists modules to leave out of the next
 launch, one per line or separated by spaces: `events`, `branding`, `patches`,
-`pm`, `gsc`, `bots`, `usermaps`, `overrides`, `custommaps`. It is for bisecting
+`pm`, `gsc`, `bots`, `usermaps`, `overrides`, `newscripts`, `custommaps`. It is for bisecting
 a problem; a missing file leaves everything on.
 
 ##### Command mailbox

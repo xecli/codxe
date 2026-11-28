@@ -8,6 +8,19 @@ WHY? This started as a fun side project to run a CodJumper mod on older Call of 
 
 The name comes from Call of Duty and **Xe**non.
 
+> [!NOTE]
+> **This is a fork.** [xecli/codxe](https://github.com/xecli/codxe) adds **Modern Warfare 3 (IW5, TU24)
+> multiplayer** support to [CoD Xe](https://github.com/michaeloliverx/codxe) by michaeloliverx: custom maps in a
+> **CUSTOM MAPS** menu row, mod folders with rawfile, string table, image, script and fastfile overrides, support
+> for Global Thermonuclear War (the mode itself is in the Starter Pack), and a log file for problem reports. See
+> [docs/iw5.md](docs/iw5.md).
+>
+> - Release: **CodXe IW5 v0.1.0-beta.1** (pre-release, tag `iw5-v0.1.0-beta.1`). The IW5 work is console-tested;
+>   the other games are built from the same source but were not console-tested for this release.
+> - Custom maps are built with the IW5 Xbox support in [xecli/OpenAssetTools](https://github.com/xecli/OpenAssetTools).
+> - Report problems on this fork's issue page with the release tag and the build string from `codxe.log`, not
+>   upstream.
+
 ## Requirements
 
 To run CoD Xe, you will need one of the following:
@@ -20,7 +33,7 @@ To run CoD Xe, you will need one of the following:
 
 ## Installation
 
-Download the latest `codxe-<version>.zip` from the [releases page](https://github.com/XeCLI/codxe/releases) and follow [docs/install.md](docs/install.md).
+Download the latest release zip (for IW5, `codxe-iw5-v0.1.0-beta.1.zip`) from the [releases page](https://github.com/xecli/codxe/releases) and follow [docs/install.md](docs/install.md).
 
 ## Supported Games
 
@@ -63,6 +76,7 @@ Several supported games ship with a ready-to-use `codjumper` mod in this repo:
 - [`resources/t4/_codxe/mods/codjumper`](resources/t4/_codxe/mods/codjumper)
 
 These mods are practical examples of the `_codxe` mod layout and a starting point.
+The IW5 release zip carries no mods; its optional mods and maps come in a separate Starter Pack zip.
 
 Several games also include an `example` mod that demonstrates the GSC loader with small, focused scripts:
 
@@ -116,3 +130,6 @@ In some way or another, this project would not have been possible without the fo
 - [kej](https://github.com/kejjjjj)
 - [ClementDreptin](https://github.com/ClementDreptin/ModdingResources)
 - [cOz and xkelib contributors](https://github.com/cOzInABox/xkelib)
+
+IW5 support in this fork: XeCLI, on top of CoD Xe by [michaeloliverx](https://github.com/michaeloliverx/codxe).
+IW5 custom maps are built with [OpenAssetTools](https://github.com/Laupetin/OpenAssetTools) by Laupetin.
