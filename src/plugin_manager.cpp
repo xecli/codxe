@@ -261,11 +261,11 @@ void PluginManager::OnExecutableLoadStarted()
     ResetCurrentPlugin();
 }
 
-void PluginManager::OnExecutableLoaded(DWORD title_id, DWORD timestamp)
+bool PluginManager::OnExecutableLoaded(DWORD title_id, DWORD timestamp)
 {
     if (title_id == TITLE_ID_DASHBOARD)
     {
-        return;
+        return false;
     }
 
     const GameInfo *info = FindGameInfo(title_id, timestamp);
@@ -282,12 +282,12 @@ void PluginManager::OnExecutableLoaded(DWORD title_id, DWORD timestamp)
             DbgPrint("[codxe][PluginManager] Ignoring unknown executable Title ID:0x%08X TimeDateStamp=0x%08X\n",
                      title_id, timestamp);
         }
-        return;
+        return false;
     }
 
     DbgPrint("[codxe][PluginManager] Game detected: '%s'.\n", info->friendlyVersion);
     xbox::Notify(info->friendlyVersion);
-    LoadPlugin(info);
+    return LoadPlugin(info);
 }
 
 void PluginManager::OnTitleTerminate()

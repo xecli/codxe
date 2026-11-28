@@ -19,11 +19,12 @@ C_ASSERT(FIELD_OFFSET(LoaderModule, timestamp) == 0x50);
 typedef void (*FinishExecutableLoad)(LoaderModule *, const char *);
 extern "C"
 {
-    NTSYSAPI VOID NTAPI DbgPrint(const char *, ...);
     NTSYSAPI BOOL NTAPI MmIsAddressValid(PVOID);
     NTSYSAPI DWORD NTAPI XamGetCurrentTitleId(VOID);
     NTSYSAPI VOID NTAPI KeFlushCacheRange(PVOID, DWORD);
 }
+// DbgPrint is the queued CodxeDbgPrint, never the kernel export.
+#include "common/debug_link.h"
 
 #if defined(IW5_NATIVE_PICKER)
 #include "../hooks/catalog_abi.h"

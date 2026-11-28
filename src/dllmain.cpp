@@ -2,6 +2,7 @@
 #include "plugin_manager.h"
 #include "notifications.h"
 #include "kernel.h"
+#include "common/log.h"
 
 namespace
 {
@@ -98,10 +99,20 @@ void XexpFinishExecutableLoad_Hook(PLDR_DATA_TABLE_ENTRY module, const char *com
     {
         const DWORD timestamp = module != nullptr ? module->TimeDateStamp : 0;
         const bool spoofed_title_version = SpoofCurrentTitleVersionIfNeeded(timestamp);
-        g_plugin_manager->OnExecutableLoaded(ResolveCurrentTitleId(), timestamp);
+        const DWORD started = GetTickCount();
+        const bool plugin_loaded = g_plugin_manager->OnExecutableLoaded(ResolveCurrentTitleId(), timestamp);
         if (spoofed_title_version)
         {
             xbox::Notify("Title update spoofed: TU6 -> TU9");
+        }
+        if (plugin_loaded)
+        {
+            // The last thing CodXe does on the loader thread. The rest of the title load runs without CodXe: the
+            // load hooks of plugins loaded before it, then the system starting the title. A log that ends with this
+            // line is a load held there, not in CodXe.
+            codxe_log::Print("[codxe][Loader] plugin ready in %u ms; CodXe has left the title loader\n",
+                             GetTickCount() - started);
+            codxe_log::Flush(); // on disk even when the title never starts
         }
     }
 }
@@ -113,6 +124,8 @@ bool DllMain(HANDLE hModule, DWORD reason, LPVOID lpvReserved)
 
     if (reason == DLL_PROCESS_ATTACH)
     {
+        // Debug-link lines are printed by this thread, never by the caller (see common/debug_link.h).
+        codxe_log::StartDebugLink();
         DbgPrint("[codxe] DLL_PROCESS_ATTACH.\n");
 
         if (g_plugin_manager != nullptr)
@@ -151,6 +164,7 @@ bool DllMain(HANDLE hModule, DWORD reason, LPVOID lpvReserved)
         if (!Config::Initialize(hModule))
         {
             DbgPrint("[codxe][Config] Could not determine the plugin directory\n");
+            codxe_log::Shutdown(); // the DLL is unloaded after this: the debug-link thread must be gone first
             return FALSE;
         }
 
@@ -205,6 +219,7 @@ bool DllMain(HANDLE hModule, DWORD reason, LPVOID lpvReserved)
 
         delete g_plugin_manager;
         g_plugin_manager = nullptr;
+        codxe_log::Shutdown();
     }
 
     return TRUE;

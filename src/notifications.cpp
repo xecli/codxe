@@ -81,7 +81,13 @@ struct Notification
     WCHAR *text;
     bool unloading;
     volatile LONG queued;
+    // 1 from thread creation until the title thread no longer touches this record.
+    volatile LONG running;
+    KEVENT done;
 };
+
+// Plugin storage, not the caller's stack: a title thread can outlive an abandoned wait.
+Notification g_dispatch;
 
 DWORD WINAPI QueueNotification(void *argument)
 {
@@ -94,23 +100,84 @@ DWORD WINAPI QueueNotification(void *argument)
         g_queue_notification(XNOTIFYUI_TYPE_EXCLAIM, XUSER_INDEX_ANY, XNOTIFY_SYSTEM, notification->text, nullptr);
         InterlockedExchange(&notification->queued, 1);
     }
+    KeSetEvent(&notification->done, 0, FALSE);
+    InterlockedExchange(&notification->running, 0);
     return 0;
 }
 
-bool DispatchNotification(Notification &notification)
+bool DispatchBusy()
 {
-    // XNotifyQueueUI requires a title thread on hardware, even when the plugin is a system DLL.
-    PVOID thread = nullptr;
-    const NTSTATUS status = ExCreateThread(&thread, 0, nullptr, nullptr, QueueNotification, &notification,
-                                           EX_CREATE_FLAG_TITLE_EXEC | EX_CREATE_FLAG_RETURN_KTHREAD);
-    if (!NT_SUCCESS(status))
+    if (!InterlockedCompareExchange(&g_dispatch.running, 0, 0))
     {
         return false;
     }
-    // XAM copies the text during the call. Keep the context and plugin alive until it returns.
-    KeWaitForSingleObject(thread, Executive, KernelMode, FALSE, nullptr);
-    ObDereferenceObject(thread);
-    return InterlockedCompareExchange(&notification.queued, 0, 0) != 0;
+    // A title thread ends with its title, possibly before it clears the flag. Once a later title instance
+    // runs, the old one and its threads are gone.
+    if (g_dispatch.generation != InterlockedCompareExchange(&g_title_generation, 0, 0) && IsTitleRunning())
+    {
+        InterlockedExchange(&g_dispatch.running, 0);
+        return false;
+    }
+    return true;
+}
+
+bool DispatchNotification(DWORD title_id, LONG generation, WCHAR *text, bool unloading)
+{
+    if (DispatchBusy())
+    {
+        return false;
+    }
+    g_dispatch.title_id = title_id;
+    g_dispatch.generation = generation;
+    g_dispatch.text = text;
+    g_dispatch.unloading = unloading;
+    InterlockedExchange(&g_dispatch.queued, 0);
+    KeInitializeEvent(&g_dispatch.done, EventNotificationObject, FALSE);
+    InterlockedExchange(&g_dispatch.running, 1);
+
+    // XNotifyQueueUI requires a title thread on hardware, even when the plugin is a system DLL.
+    HANDLE thread = nullptr;
+    const NTSTATUS status =
+        ExCreateThread(&thread, 0, nullptr, nullptr, QueueNotification, &g_dispatch, EX_CREATE_FLAG_TITLE_EXEC);
+    if (!NT_SUCCESS(status))
+    {
+        InterlockedExchange(&g_dispatch.running, 0);
+        return false;
+    }
+    CloseHandle(thread);
+
+    // Never hold the thread object: it belongs to the title and is freed with it. Waiting on it and
+    // releasing it after the title exited faulted in the kernel on every retry and stalled the next title
+    // launch for minutes. Wait on plugin state, and stop waiting once the title is going away.
+    for (;;)
+    {
+        LARGE_INTEGER timeout;
+        timeout.QuadPart = -100LL * 10000;
+        if (KeWaitForSingleObject(&g_dispatch.done, Executive, KernelMode, FALSE, &timeout) != WAIT_TIMEOUT_STATUS)
+        {
+            break;
+        }
+        if (generation != InterlockedCompareExchange(&g_title_generation, 0, 0) || !IsTitleRunning())
+        {
+            break;
+        }
+    }
+    return InterlockedCompareExchange(&g_dispatch.queued, 0, 0) != 0;
+}
+
+// The unload notice runs plugin code on a title thread; let it finish before the plugin goes away.
+void WaitForDispatchToFinish()
+{
+    for (int waited = 0; waited < 2000 && DispatchBusy(); waited += 10)
+    {
+        LARGE_INTEGER timeout;
+        timeout.QuadPart = -10LL * 10000;
+        KeDelayExecutionThread(KernelMode, FALSE, &timeout);
+    }
+    // The thread clears the flag a few instructions before it leaves plugin code.
+    LARGE_INTEGER grace;
+    grace.QuadPart = -20LL * 10000;
+    KeDelayExecutionThread(KernelMode, FALSE, &grace);
 }
 
 DWORD WINAPI StartupThread(void *)
@@ -122,8 +189,7 @@ DWORD WINAPI StartupThread(void *)
         const LONG generation = InterlockedCompareExchange(&g_title_generation, 0, 0);
         if (delay.Observe(title_id, generation, title_id && IsTitleRunning()))
         {
-            Notification notification = {title_id, generation, g_startup_text, false, 0};
-            if (DispatchNotification(notification))
+            if (DispatchNotification(title_id, generation, g_startup_text, false))
             {
                 DbgPrint("[codxe] %s.\n", g_console_message);
                 return 0;
@@ -212,9 +278,8 @@ void xbox::notifications::Shutdown()
     {
         return;
     }
-    Notification notification = {title_id, InterlockedCompareExchange(&g_title_generation, 0, 0), g_unloaded_text, true,
-                                 0};
-    DispatchNotification(notification);
+    DispatchNotification(title_id, InterlockedCompareExchange(&g_title_generation, 0, 0), g_unloaded_text, true);
+    WaitForDispatchToFinish();
 }
 
 void xbox::notifications::OnTitleTerminate()

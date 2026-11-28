@@ -9,6 +9,9 @@
 // Every menu line goes through one bounded writer (custom_maps.cpp): at most a fixed number of lines per
 // launch, then one line saying the limit was reached. Nothing the menu prints can grow without bound.
 extern "C" void CustomMapsLog(const char *format, ...);
+#ifdef DbgPrint
+#undef DbgPrint
+#endif
 #define DbgPrint CustomMapsLog
 // The same writer for the raw-word and step diagnostics: they print only with codxe:\diagnostics.txt present.
 extern "C" void DiagPrint(const char *format, ...);

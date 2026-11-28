@@ -29,6 +29,9 @@
 #include <rtcapi.h>
 #include <xkelib.h>
 
+// After the SDK headers: from here on DbgPrint is the queued CodxeDbgPrint.
+#include "common/debug_link.h"
+
 #pragma comment(lib, "xjson.lib")
 
 // Project-specific includes

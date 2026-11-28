@@ -23,7 +23,8 @@ class PluginManager
     ~PluginManager();
 
     void OnExecutableLoadStarted();
-    void OnExecutableLoaded(DWORD title_id, DWORD timestamp);
+    // True when a game plugin was constructed for this executable.
+    bool OnExecutableLoaded(DWORD title_id, DWORD timestamp);
     void OnTitleTerminate();
     void SetTrampolinePoolBaseline(SIZE_T size);
 
