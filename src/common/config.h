@@ -19,10 +19,33 @@ class Config : public Module
     static const char *GetDataRoot();
     static const char *GetActiveMod();
     static std::string ResolveModPath(const char *relativePath);
+    // Base mods ("base_mods" in codxe.json, a list of mod folder names): read before the active mod, which wins
+    // where both carry the same thing. At most MAX_BASE_MODS; a name that is no plain folder name or is listed
+    // twice is left out, and so is the active mod's own name.
+    static const unsigned MAX_BASE_MODS = 4;
+    static unsigned GetBaseModCount();
+    static const char *GetBaseMod(unsigned index);
+    // The mods that are read, lowest priority first: the base mods in their order, then the active mod (when set).
+    static unsigned GetModCount();
+    static const char *GetMod(unsigned index);
+    // <mods>\<mod>\<relativePath>, or empty.
+    static std::string ResolveModPathIn(const char *mod, const char *relativePath);
+    // A file of the mods: the active mod's when it has one, else that of the first base mod (in list order) that
+    // has it. When no mod has the file, the path in the active mod (in the first base mod when no mod is active).
+    // supplier receives the name of the mod the path is in.
+    static std::string ResolveModFile(const char *relativePath, const char **supplier = nullptr);
     static std::string ResolveDataPath(const char *relativePath);
+    // "menu_theme" in codxe.json: the name of a menu look, or empty for the stock look. IW5 knows "codxe".
+    static const char *GetMenuTheme();
+    static bool MenuThemeIs(const char *name);
 
   private:
     static char active_mod[MAX_PATH];
+    static char base_mods[MAX_BASE_MODS][64];
+    static unsigned base_mod_count;
+    static char menu_theme[32];
+
+    static void AddBaseMod(const WCHAR *name);
 
     bool LoadFromJson(const char *jsonBuffer, DWORD bufferSize);
 };

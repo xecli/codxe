@@ -368,6 +368,7 @@
       <ClInclude Include="src\common\branding.h" />
       <ClInclude Include="src\common\brush_collision_tracker.h" />
       <ClInclude Include="src\common\config.h" />
+      <ClInclude Include="src\common\config_json.h" />
       <ClInclude Include="src\common\arena.h" />
       <ClInclude Include="src\common\debug_link.h" />
       <ClInclude Include="src\common\log.h" />
