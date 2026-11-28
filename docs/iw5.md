@@ -1,4 +1,4 @@
-# CoD Xe IW5: Call of Duty: Modern Warfare 3
+# CodXe IW5: Call of Duty: Modern Warfare 3
 
 IW5 support targets multiplayer on **TU24**.
 
@@ -6,7 +6,7 @@ Supported features include:
 
 - Custom maps from `usermaps` folders, listed in a **CUSTOM MAPS** row of the map lists.
 - Mods: rawfile, string table, image, script and fastfile overrides from a mod folder.
-- CoD Xe menu texts in the Xbox Live menu, and an optional menu theme (`"menu_theme": "codxe"`).
+- CodXe IW5 menu texts in the Xbox Live menu, and an optional menu theme (`"menu_theme": "codxe"`).
 - Global Thermonuclear War (`gtnw`) as a selectable mode, from the mod `mods/gtnw` (in the Starter Pack).
 - Bot control and file access from GSC.
 - CoD4-style rocket jumps.
@@ -14,28 +14,28 @@ Supported features include:
 
 ## Installation / folder layout
 
-See [install.md](install.md) for setup. CoD Xe keeps its IW5 data in `_codxe/games/iw5/`:
+See [install.md](install.md) for setup. CodXe IW5 keeps its data in `_codxe/games/iw5/`:
 
 ```text
 _codxe/games/iw5/
     codxe.json          options (copy of codxe.example.json)
-    codxe_ui.ff         CoD Xe's menu zone (the Alternate game modes menu's seventh slot)
+    codxe_ui.ff         CodXe IW5's menu zone (the Alternate game modes menu's seventh slot)
     mods/               all custom content: one folder per mod, files at their game paths
-                        (empty in the CoD Xe release; the Starter Pack adds the two below)
+                        (empty in the CodXe IW5 release; the Starter Pack adds the two below)
         gtnw/           Global Thermonuclear War (optional; remove the folder to remove the mode)
         cxfonts/        menu fonts (optional; used only when codxe.json names it)
                         (the Starter Pack's codxe.json lists it as a base mod and sets "menu_theme")
     usermaps/           custom maps, one folder per map
-    images/             DDS image replacements (empty in the CoD Xe release; the Starter Pack adds a
+    images/             DDS image replacements (empty in the CodXe IW5 release; the Starter Pack adds a
                         menu background)
     modules_off.txt     optional, modules to leave out
     diagnostics.txt     optional, enables diagnostic traces
-    state/              reserved for CoD Xe's own state; not a content folder
+    state/              reserved for CodXe IW5's own state; not a content folder
 ```
 
 All custom content is a mod: a folder under `mods/` whose files sit at their
 real game paths (a map is a folder under `usermaps/`). No other content folder
-is added next to them; `state/` is reserved for files CoD Xe itself keeps.
+is added next to them; `state/` is reserved for files CodXe IW5 itself keeps.
 
 ## Custom maps
 
@@ -66,18 +66,18 @@ notice names it.
 
 ## Menu texts and look
 
-With CoD Xe running, the Xbox Live menu shows CoD Xe texts in place of the online promotion:
+With CodXe IW5 running, the Xbox Live menu shows CodXe IW5 texts in place of the online promotion:
 
 - the side panel under the NAT type reads "Welcome to CodXe IW5" and "github.com/xecli/codxe" (the `motd`
-  value is set once; the game's own online write of it is switched off while CoD Xe is loaded);
-- the footer ticker shows CoD Xe entries only, in the six entry slots of the
+  value is set once; the game's own online write of it is switched off while CodXe IW5 is loaded);
+- the footer ticker shows CodXe IW5 entries only, in the six entry slots of the
   stock feed and one at a time as the stock entries are: the release version (for example
   "CodXe IW5 v0.1.0-beta.1"; the build string is in codxe.log) with the number of
   custom maps, the active mod on a line of its own with its full name, and a few
-  CoD Xe credits.
+  CodXe IW5 credits.
 
 These texts show with either menu look. The menu colours themselves stay
-stock unless `codxe.json` turns on the CoD Xe menu theme:
+stock unless `codxe.json` turns on the CodXe IW5 menu theme:
 
 ```json
 { "menu_theme": "codxe" }
@@ -93,7 +93,7 @@ colour (no item is written). The log says `menu theme: stock`, `codxe`, or
 `unknown, stock kept`. The key is read once when the game starts.
 
 The theme changes colours only. A menu background is a separate choice: image
-files in the [images folder](#images-folder). CoD Xe itself ships that folder
+files in the [images folder](#images-folder). CodXe IW5 itself ships that folder
 empty, so the stock background shows; the Starter Pack turns on the theme and
 adds a background.
 
@@ -130,7 +130,7 @@ _codxe/games/iw5/mods/my_mod/
   supports, for what the game files cannot say. It is never an override, and
   it is counted with the notes above. This build reads nothing from it yet.
   Plutonium and IW4x mods carry no such file (a mod is its folder name); the
-  name and its `name`/`description` fields follow the `map.json` that CoD Xe's
+  name and its `name`/`description` fields follow the `map.json` that CodXe IW5's
   World at War custom maps use. IW5 map folders keep their details in
   `map.arena` and read no rawfile overrides, so a `mod.json` there is not read
   either.
@@ -142,7 +142,7 @@ _codxe/games/iw5/mods/my_mod/
   This needs the `usermaps` module, as scripts do.
 - **Late pass.** A pass every half second or so, once the menu is up, writes
   the files into assets that are loaded and do not carry them yet: zones
-  loaded before CoD Xe started, or everything when `usermaps` is left out.
+  loaded before CodXe IW5 started, or everything when `usermaps` is left out.
   The log then says `rawfile <path> replaced`. A file the game read before
   that pass kept its stock contents for that read.
 - **An override replaces the whole asset.** The loaded asset of that name is
@@ -206,7 +206,7 @@ _codxe/games/iw5/mods/my_mod/
     write a material the game already loads (from `common_mp` or the map) as
     `material,,<name>` (a comma before the name), which makes it a reference,
     not a copy. Fonts and menu images are the usual cost. See
-    [`cx_material_planner`](#cx_material_planner-bool) for how CoD Xe checks
+    [`cx_material_planner`](#cx_material_planner-bool) for how CodXe IW5 checks
     the budget and which log lines give the numbers.
 - `<script name>.gscbin` (a gsc-tool binary for the Xbox 360) replaces the
   script of that name. The custom maps build hands it to the game when a zone
@@ -317,10 +317,26 @@ bot mod. Not yet confirmed on a console.
 - A name with a path separator or `..`, a name listed twice and names after
   the fourth are left out; so is the active mod's own name.
 
+### `codxe.json` keys
+
+`_codxe/games/iw5/codxe.json` is read once when the game starts. A missing
+file or key keeps the default.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `active_mod` | `""` | the mod folder under `mods/` to load ([Mod folder](#mod-folder)) |
+| `base_mods` | `[]` | up to four mod folders loaded under the active mod ([Base mods](#base-mods)) |
+| `menu_theme` | `""` | `"codxe"` turns on the menu theme ([Menu texts and look](#menu-texts-and-look)) |
+| `dump_rawfile` | `false` | shared with the other games: `true` writes each script the game loads to `_codxe/dump/`. Only some of the other games read it; Modern Warfare 3 does not, so it has no effect here |
+| `dump_map_ents` | `false` | shared with the other games: `true` writes each map's entity string to `_codxe/dump/`. Only some of the other games read it; Modern Warfare 3 does not, so it has no effect here |
+
+To get a Modern Warfare 3 map's entities or scripts, dump its fastfile with
+OpenAssetTools.
+
 ## Images folder
 
 `_codxe/games/iw5/images/<name>.dds` replaces the loaded image `<name>` with or
-without an active mod. CoD Xe ships the folder empty, so the menus show the
+without an active mod. CodXe IW5 ships the folder empty, so the menus show the
 stock images; the Starter Pack is what adds a menu background this way
 (`background_image` and `background_image_blur_less` of `ui_mp`; the cloud and
 fog layers, `menu_cloud_overlay` and `bg_blur_fogscroll`, can be replaced the
@@ -336,10 +352,10 @@ maps together hold at most 32 replacement images.
 `gtnw` is added to the game's mode lists at runtime: a row with the game's own
 name and description in the mode table (`mp/gametypesTable.csv`), an entry in
 the match rules mode enum and one in the server's gametype list. The mode is
-offered in the **Alternate game modes** menu, which CoD Xe extends with a
+offered in the **Alternate game modes** menu, which CodXe IW5 extends with a
 seventh slot from its own menu zone (`_codxe/games/iw5/codxe_ui.ff`).
 
-The mode is a mod folder, with its files at their game paths. The CoD Xe release
+The mode is a mod folder, with its files at their game paths. The CodXe IW5 release
 zip does not carry it; it comes in the Starter Pack:
 
 ```text
@@ -393,16 +409,16 @@ Each list is changed only when the loaded copy is the TU24 one and has no
     downloadable maps. The game's own map lists cannot say this: every map in
     `mp/basemaps.arena` lists the same modes, and none lists `gtnw`.
   - **You can edit it.** Change a line to allow or refuse the mode on a map.
-    CoD Xe never changes a line that is in the file. The file is read when the
+    CodXe IW5 never changes a line that is in the file. The file is read when the
     game starts.
   - **A map that is not listed** (a new map) starts. When the map loads, in any
-    mode, CoD Xe reads its entities and adds a line for it at the end of the
+    mode, CodXe IW5 reads its entities and adds a line for it at the end of the
     file: `1` when they hold a `gtnw_zone`, else `0`. If the mode was started
     on such a map and its entities have no `gtnw_zone`, the start ends with
     the game's error screen and the same text; the next start is refused in
     the lobby.
   - **Without the file** no stock map is refused in the lobby until it has
-    loaded once; CoD Xe then writes a new file from what it reads (in
+    loaded once; CodXe IW5 then writes a new file from what it reads (in
     `mods/gtnw/`, or at the old place when there is no `mods/gtnw/` folder).
     Copy the Starter Pack's file back to get the stock answers.
   - **Custom maps** in the CUSTOM MAPS row are not asked from this file: they
@@ -518,7 +534,7 @@ game's code is not the code the two hooks were written for.
 ##### `cx_bot_free_slots` _(bool)_
 
 On by default. A kicked test client's slot is freed `sv_zombietime` (2 s) after
-the kick, as for a player who leaves. CodXe keeps a bot's last packet time
+the kick, as for a player who leaves. CodXe IW5 keeps a bot's last packet time
 current every server frame (a bot sends no packets); before this switch it did
 so for kicked bots too, so their slots were never freed: kicked bots stayed in
 the overlay's count and new bots found no free slot. `0` brings that back, for
@@ -533,15 +549,15 @@ server turn (`send` on the overlay). Before the send phase each connected bot's
 next snapshot time is set one second ahead. Killcams are not affected: the
 archive they replay from is written once per frame for all clients, and the
 player watching is not a bot. A bot's server commands are acknowledged by
-CodXe's think hook, not by snapshots. `0` sends them again as stock, for
+CodXe IW5's think hook, not by snapshots. `0` sends them again as stock, for
 diagnosis. It works only while `cx_hook_send` is on.
 
 ##### `cx_host_smooth` _(bool)_
 
 On by default. On the console that hosts a match, at each map start or
-restart, these dvars get CodXe's value when they still have their default:
+restart, these dvars get CodXe IW5's value when they still have their default:
 
-| Dvar | Default | CodXe |
+| Dvar | Default | CodXe IW5 |
 |---|---|---|
 | `sv_local_client_snapshot_msec` | 100 | 50: the host's own client gets a snapshot every server frame, not every second one |
 | `cl_timeBufferSize` | 4 | 8 |
@@ -552,7 +568,7 @@ A dvar the user changed is left alone. The values are written into the dvars
 directly, not with the `set` command: the game's setter stops the server thread
 before it changes a server dvar, and at a map start, while the server thread
 was still spawning the map, that froze the client at "Awaiting challenge". When this console stops hosting (it
-joins another host) or the switch goes off, a dvar that still holds CodXe's
+joins another host) or the switch goes off, a dvar that still holds CodXe IW5's
 value gets its default back. The log says `host smoothness (cx_host_smooth):
 <n> dvar(s) set, <n> changed by the user left alone`.
 
@@ -573,7 +589,7 @@ the swap before it (`0x8243FA18`, the device's swap status), at most 12 ms, less
 what the main thread already waited, and delays the main thread by that. That
 times the main thread to hand its frame over just as the swap happens, in whole
 milliseconds, so any frame whose work runs longer than the one before leaves the
-render thread less than a full frame before the next vertical blank. CodXe makes
+render thread less than a full frame before the next vertical blank. CodXe IW5 makes
 the branch that skips the delay (`0x8240D034`, `beq` to `b`) unconditional: the
 main thread is then held only by the render thread (at most one frame not
 swapped) and by `com_maxfps`, and hands its frame over up to a frame early.
@@ -588,13 +604,13 @@ On by default. The periodic numbers (the ten-second `server`, `scripts`,
 `codxe.log` only. Printed on the debug link they cost the game a 60-90 ms frame
 each time while a debugger listened: on the console (Seatown, 0 to 17
 bots) every swap of 50-90 ms came 70-90 ms after a burst of these lines, every
-ten seconds, at the pace of the client and server windows. The other CodXe
+ten seconds, at the pace of the client and server windows. The other CodXe IW5
 lines still go to both. `0` prints the periodic numbers on the debug link too.
 
 ##### `cx_asset_pools` _(bool)_, `cx_asset_pools_scale` _(float)_
 
 On by default, scale 1.5 (1 to 4). At the first menu frame of a launch, before
-CodXe loads any zone of its own, the scriptfile, rawfile, stringtable,
+CodXe IW5 loads any zone of its own, the scriptfile, rawfile, stringtable,
 localize, fx and techset pools get `stock x (scale - 1)` extra entries from one
 block of the title's memory, put on each pool's free list. The game reaches
 these entries only through the free list (plain pop and push handlers, checked
@@ -606,7 +622,7 @@ pixelshader (6144) pools keep their sizes: the game turns their entries into
 indices into the static array (material: `0x821F07F8`, 29 callers, and fixed
 4704-entry tables in the renderer), so an entry outside it would index past
 those tables. The log says `<pool> pool <stock> -> <new> entries` for each pool
-and, at the frontend after CodXe's zones, at each map load start and when the
+and, at the frontend after CodXe IW5's zones, at each map load start and when the
 map has loaded, the use of the material pool and of the grown pools
 (`AssetPools ... material <used>/<limit> (<n> free)`). Both are read once per
 launch. `0` keeps every pool at its stock size.
@@ -621,7 +637,7 @@ A match then carries none of their materials, images or zone memory; with 16
 maps that is 48 materials and about 4.8 MB. The mods' zones and `codxe_ui` keep
 class 1 and stay loaded. Back in the frontend, when the loaded-zone list
 (`0x82986394`, `0x82CA7A34`, names at `0x82C23E24`) no longer holds the preview
-zones, CodXe drops the catalog's preview materials, loads the preview zones
+zones, CodXe IW5 drops the catalog's preview materials, loads the preview zones
 again (eight a frame, as at the first frontend) and resolves the materials by
 name again; until then the lobby shows no image for a catalog map and the
 CUSTOM MAPS row is not offered. The log says `preview zones: class 2 (...)`,
@@ -632,7 +648,7 @@ the whole launch, as before.
 
 ##### `cx_material_planner` _(bool)_
 
-On by default. CoD Xe keeps a material budget per map, so a map and mod
+On by default. CodXe IW5 keeps a material budget per map, so a map and mod
 combination that does not fit is refused in the lobby with a message, such as
 `Resistance + mods need 4731 of 4704 materials`, instead of the game's
 `Exceeded limit of 4704 'material' assets` during the load. Two limits count:
@@ -641,11 +657,11 @@ renderer's material sort, which gives each material that is not a 2D one a
 12-bit index (4095 at most, `Exceeded limit of 4095 sorted materials`).
 
 - When a map has loaded, its pool use (the highest seen while it loaded), its
-  sorted use and the materials of CoD Xe's own zones at that time are written
+  sorted use and the materials of CodXe IW5's own zones at that time are written
   to `_codxe/games/iw5/state/materials.txt`, with each zone's cost. Delete the
   file to forget what was learned.
 - At a start (Private Match, System Link, Split Screen), the map's recorded
-  use is taken, CoD Xe's zone cost then is replaced by this launch's, and the
+  use is taken, CodXe IW5's zone cost then is replaced by this launch's, and the
   start is refused when the pool would pass 4703 or the sort 4095. Materials
   a mod adds are counted as sorted ones. A map that has not loaded with the
   planner yet starts; the log says that no prediction was made.
@@ -656,7 +672,7 @@ Log lines (`[MaterialPlanner]`):
 
 - `zone <name>: <n> material(s) (pool <before> -> <after>)` for each mod's
   `mod.ff` (named after its folder), `codxe_ui`, and, with
-  `cx_preview_unload 0`, the preview zones. These are what CoD Xe adds to
+  `cx_preview_unload 0`, the preview zones. These are what CodXe IW5 adds to
   every match.
 - `map loaded <map>: pool <used>/4704 (<free> free, highest while loading
   <n>); sort counters: below key 54 <a>, key 54 <b>, total <c>; sorted use
@@ -678,7 +694,7 @@ console that hosts a match, at each map start or restart, `r_smp_worker_thread2`
 is set to 0 when it still has its default (1); a value the user changed is left
 alone. The renderer applies it on its next frame (`0x82437E00` checks the
 modified flag of the three `r_smp_worker_thread` dvars once a frame, lets the
-worker commands finish and suspends or resumes that worker), so CodXe writes the
+worker commands finish and suspends or resumes that worker), so CodXe IW5 writes the
 value and the modified flag directly, without the setter. When this console stops
 hosting or the switch goes off, the dvar gets 1 back if it still holds 0. The log
 says `server core (cx_server_core): r_smp_worker_thread2 0 while this console
@@ -869,9 +885,39 @@ raises a script error.
 - `botremoteangles(float <pitch>, float <yaw>)`: view angles while the bot
   controls a remote device.
 
+The methods below do work for Bot Warfare in native code that its scripts
+otherwise do with several script calls per bot and frame. A wrong number of
+arguments raises a script error.
+
+- `botnative()`: returns the version of these methods, `2` in this release
+  (`1`: `botcandidates` and `botlookat`; `2`: also `botcansee`). A plugin
+  without them passes the call on to the stock `getviewmodel`, which returns a
+  string, so a script checks for a number before it uses the others.
+- `botcandidates(float <fov>)`: returns an array of the other players that are
+  in use, playing and alive and whose origin is inside the bot's view cone, in
+  client number order. A player is inside when the dot product of the bot's
+  view direction and the normalised direction from the bot's origin to the
+  player's origin is at least `fov` (Bot Warfare's `getconedot` test). Team,
+  smoke, distance and visibility tests stay in the script.
+- `botcansee(vector <eye>, int <entnum>, string <tag> [, string <tag> ...])`:
+  returns `1` when any of the tags of entity `entnum` can be seen from `eye`,
+  else `0`. The tags are tried in order, and the first one seen ends the
+  search. For each tag: its world position (a missing tag counts as not
+  seen), a sight trace from `eye`, then a bullet trace; the tag is seen when
+  the bullet trace reaches it or hits glass. An entity number that is out of
+  range or not in use returns `0`.
+- `botlookat(vector <target>, float <time>, vector <eye> [, vector
+  <target_velocity>])`: turns the bot's view toward `target` in
+  `int(time * 20)` equal steps (at least one), one per server frame: the
+  first at once, the others after the bot's next thinks. `eye` is the point
+  the bot looks from. With `target_velocity`, `eye` is moved ahead by the
+  bot's own velocity and `target` by `target_velocity` over the time of the
+  remaining steps. A later `botangles` or `botlookat` ends the remaining
+  steps. The third person camera offset is not applied.
+
 ## Log file
 
-Each launch writes `_codxe/games/iw5/codxe.log`: the CodXe version, the active
+Each launch writes `_codxe/games/iw5/codxe.log`: the CodXe IW5 version, the active
 mod, what the mod folder, images folder and usermaps catalog loaded or refused
 and why, the custom maps menu and map loads. The previous launch is kept as
 `codxe.prev.log`; when that launch did not exit cleanly (a freeze or a crash),
@@ -886,7 +932,7 @@ file. With the diagnostics switch on it also carries the menu's
 step traces (level `D`).
 
 Debug-link output (the lines a debugger or a debug-output viewer shows) is
-printed by a CodXe thread of its own, slightly after the game produced it, so
+printed by a CodXe IW5 thread of its own, slightly after the game produced it, so
 another plugin that hooks debug output cannot stall the game.
 
 Each line is `seconds level [module] text`, with level `E` error, `W` warning,
