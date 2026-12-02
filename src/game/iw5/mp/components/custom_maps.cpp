@@ -172,8 +172,9 @@ const char *MapDisplayName_Hook(const char *map)
 }
 // PMem_Init (0x82333150, once per title, the game's start-up thread): the game takes its physical memory pool. Right
 // after it the custom maps page arena is taken from the top of that pool (title memory), before the game allocates
-// anything from that end. Prologue: mflr r12; bl __savegprlr_28; stwu r1,-0x80(r1); li r29,-1. (r672 had the address
-// and words of another default_mp image, 0x82328EB0: the check below refused it and the page stayed off.)
+// anything from that end. Prologue: mflr r12; bl __savegprlr_28; stwu r1,-0x80(r1); li r29,-1.
+// (One build had the address and words of another default_mp image, 0x82328EB0: the check below refused it and the page
+// stayed off.)
 typedef void (*PMemInit_t)();
 const DWORD PMEM_INIT_ADDRESS = 0x82333150;
 const UINT32 PMEM_INIT_PROLOGUE[4] = {0x7D8802A6, 0x48225185, 0x9421FF80, 0x3BA0FFFF};

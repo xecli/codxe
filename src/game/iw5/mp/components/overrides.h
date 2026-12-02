@@ -65,7 +65,7 @@ void OverridesApplyRegisteredImage(const char *name, const void *registered);
 // Writes each noted image whose texture is now set up (frame thread, every frame; no database lookup, no heap).
 // The periodic pass stays the fallback.
 void OverridesApplyPendingImages();
-// What CodXe's image work costs (build12): the parts timed, OverridesCostNow() at the start of one and
+// What CodXe's image work costs: the parts timed, OverridesCostNow() at the start of one and
 // OverridesCostAdd(kind, start) at its end, on any thread; a [Cost] line every 10 s when anything ran.
 enum
 {

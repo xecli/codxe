@@ -114,8 +114,8 @@ void Copy(char *out, size_t capacity, const char *text)
 }
 
 // camos.json, read whole into the caller's buffer (the Overrides constructor's scratch: nothing is taken from the
-// plugin's heap, which on this thread is the system pool, and nothing large is put on this thread's stack: build05
-// kept the 8 KB text there and the title hung on a black screen at start). False when the file is missing or does
+// plugin's heap, which on this thread is the system pool, and nothing large is put on this thread's stack: a test
+// build kept the 8 KB text there and the title hung on a black screen at start). False when the file is missing or does
 // not fit.
 bool ReadSmallFile(const char *path, char *data, size_t capacity, size_t &size)
 {
@@ -425,7 +425,7 @@ struct ScaleCandidate
 const unsigned MAX_GROUP_GUNS = 4, MAX_CANDIDATES = MAX_GROUP_GUNS * (ROWS - 1u) * 2u;
 unsigned g_scaleCursor = 0;
 // One round over the guns per zone list (the loaded zones' key, which changes only when a zone loads or is freed: the
-// map load, the frontend's zones); then nothing until the list changes. build11 ran rounds without end: 100 to 200
+// map load, the frontend's zones); then nothing until the list changes. A test build ran rounds without end: 100 to 200
 // database lookups on the frame thread every pass, in the match too.
 bool g_scaleSettled = false;
 unsigned g_scaleZones = 0;

@@ -38,8 +38,8 @@ const unsigned MAX_ZONE_MEMORY = 16;     // zones whose zone memory is remembere
 // The memory budget of the packs, checked before each pack zone is requested (WeaponPacksZoneAllowed). The plugin's
 // image and whatever its constructors take come out of the SYSTEM pool, which the dashboard, the guide, the profile
 // pages and Xbox Live sign-in share with it. Console figures (free 4 KB system pages at the main menu):
-//   release r636: 216; build01 r652: 184, and Xbox Live took 51 of them and worked (133 left);
-//   build03 r658 and build04 r660: 136 to 151, and Xbox Live failed with d0000017 (no memory), 99 left.
+//   the release build: 216; a test build: 184, and Xbox Live took 51 of them and worked (133 left);
+//   two later test builds: 136 to 151, and Xbox Live failed with d0000017 (no memory), 99 left.
 // So packs are refused below SYSTEM_FLOOR_PAGES. They take no system memory themselves (everything below comes
 // from title memory, on the frame thread), so the floor only says that this launch is already short.
 const unsigned SYSTEM_FLOOR_PAGES = 170;
@@ -49,7 +49,7 @@ const unsigned TITLE_FLOOR_PAGES = 64;
 const unsigned PACK_TITLE_PAGES = 48;
 // Zone memory (the game's physical pool, about 70 MB free at the frontend): Config::GetWeaponsKeepFreeMb() MB must
 // stay free after a pack zone, for the map a match loads (codxe.json "weapons_keep_free_mb", 48 by default). Proven
-// on console: 52 MB free at the frontend with one 16 MB pack loaded, and matches played (build01).
+// on console: 52 MB free at the frontend with one 16 MB pack loaded, and matches played.
 
 const char STATS_TABLE[] = "mp/statsTable.csv";
 const char ATTACHMENT_TABLE[] = "mp/attachmentTable.csv";
@@ -303,8 +303,8 @@ bool PagesFree(unsigned &title, unsigned &system)
 
 } // namespace
 
-// The guard's figures: the free pages at the main menu of the builds Live works with (title 126 in builds 09 and 10,
-// system 181 in build05 with everything off; the release build does not log them). A feature that would take pages
+// The guard's figures: the free pages at the main menu of the builds Live works with (title 126,
+// system 181 with everything off; the release build does not log them). A feature that would take pages
 // below them refuses.
 unsigned g_guardLines = 0;
 bool CodxeMemoryAllows(unsigned bytes, const char *who)
@@ -1675,13 +1675,13 @@ struct FloatExpression
 
 // The memory for filled slots: blocks of title memory (whole pages, TitleAlloc) taken only when a pack weapon is
 // listed, kept until the menus they were written into are gone (the frontend menus are loaded again after a match).
-// Build01 took 64 KB heap blocks up to 1 MB with no look at the title memory. The frontend has about 126 free 4 KB
-// title pages (launch 4 a3, no packs: 125 and 108 at the match transitions). Build01 left 30 and then 12 (its table
+// A test build took 64 KB heap blocks up to 1 MB with no look at the title memory. The frontend has about 126 free 4 KB
+// title pages (no packs: 125 and 108 at the match transitions). That build left 30 and then 12 (its table
 // copies, about 190 KB, and four 64 KB slot blocks; the fifth block was refused by the heap, logged as the 1 MB cap),
 // and the Private Match class editor then froze. So a block is taken only while TITLE_FLOOR_PAGES (256 KB, five
-// times the 12 pages build01 ran matches on) stay free after it, and the copies are capped at ARENA_BLOCKS blocks.
-// Builds 01 to 04 took the table copies and these blocks from the plugin's heap, which grows 64 KB at a time (the
-// 160 KB unlock table copy cost 64 pages in build04, 125 -> 61, and no list could be filled under the floor); in
+// times the 12 pages that build ran matches on) stay free after it, and the copies are capped at ARENA_BLOCKS blocks.
+// Earlier builds took the table copies and these blocks from the plugin's heap, which grows 64 KB at a time (the
+// 160 KB unlock table copy cost 64 pages, 125 -> 61, and no list could be filled under the floor); in
 // whole pages the copies cost 47.
 const unsigned ARENA_BLOCK = 16 * 1024;
 const unsigned ARENA_BLOCKS = 16; // 256 KB at most
@@ -1765,7 +1765,7 @@ struct Write
     uint32_t *field;
     uint32_t stock, value;
 };
-// A filled slot writes 12 or 13 fields (build01 and build02 logs), and the slot memory holds about nine slots.
+// A filled slot writes 12 or 13 fields (test build logs), and the slot memory holds about nine slots.
 const unsigned MAX_WRITES = 384;
 const unsigned LIST_WRITES = 128; // one list's writes, gathered behind the written ones before any is written
 Write *g_writes = nullptr; // [MAX_WRITES], in the packs' block

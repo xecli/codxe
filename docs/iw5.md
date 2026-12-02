@@ -503,7 +503,7 @@ choose what loads:
 - A pack loads only when `weapons_on` names it or one of its weapons.
   Without `weapons_on` no pack is read, nothing is hooked and nothing in the
   game changes, whatever is in `weapons/` and in the slot record; the log
-  says `<n> pack folder(s) installed, none loaded`. (Builds 01 to 04 loaded
+  says `<n> pack folder(s) installed, none loaded`. (Earlier test builds loaded
   every installed pack by its presence; three packs, 36 MB of zones, came up
   with a `codxe.json` that only lacked `weapons_off`.)
 - `weapons_on` lists what is active, in its order: `"<pack>"` gives all of
@@ -546,7 +546,7 @@ in the ... list`, a name the game has, a full table.
   take 8 and the two table copies 47, so about 7 pages are left over the
   floor: with the floor at 64 the lists are mostly left as they are, and a
   pack weapon is then reachable only through a class that already has it.
-  (Build04 took the table copies from the plugin's heap, which cost 64 pages,
+  (An earlier test build took the table copies from the plugin's heap, which cost 64 pages,
   and filled no list at all.)
 - Per-weapon stats are off for pack weapons: `getplayerdata`,
   `setplayerdata`, `getmatchdata` and `setmatchdata` skip a pack weapon name
@@ -655,12 +655,12 @@ behind the class's weapon):
   - Two guns per pass, every round again (a material loaded again is scaled
     again). Log: one `camo row <n> ...` line per row when its numbers change,
     and the free pages after the scale pass (`[Memory] after the camo scale
-    pass`). Build10 copied the tables into about 11 pages of title memory at
+    pass`). An earlier test build copied the tables into about 11 pages of title memory at
     the main menu, and Xbox Live sign-in then failed (d0000017).
 - `camos.json` may be 8 KB at most. It is read at plugin start into a buffer
   the plugin already has (the image writer's row buffer, idle until the start
   is over): no heap block from the system pool, and nothing large on the
-  stack of the thread the plugin starts on, which is small (build05 kept the
+  stack of the thread the plugin starts on, which is small (an earlier test build kept the
   8 KB there and the game hung on a black screen with a camo set).
 - Log lines (`[CamoSet]`): `camo set read starts ...`, each camo row with its
   set and name, or MW3's own, and `camo set read ends: <n> image(s)
@@ -700,15 +700,15 @@ at the main menu:
   image and everything its constructors take come out of this pool, and the
   dashboard, the guide, the profile pages and Xbox Live sign-in need it too.
   Xbox Live took 51 pages on the console and worked with 184 free at the main
-  menu (build01); with 136 to 151 free (builds 03 and 04) it failed with
+  menu in one test build; with 136 to 151 free in later ones it failed with
   `d0000017` (no memory), and opening the profile in the guide shut the
-  console down. Build04's image was 64 pages (256 KB) larger than the
+  console down. One of those images was 64 pages (256 KB) larger than the
   release's; 174 KB of that were fixed records (141 KB of them the weapon
   packs') that were there whether or not a pack was installed. This build's
   image is about 25 pages larger than the release's, nearly all of it code.
-  Builds up to r671 also took the custom maps page arena (156 pages) from
+  Earlier builds also took the custom maps page arena (156 pages) from
   this pool at start: 384 free at plugin start, 228 after init, 184 at the
-  main menu (run 4h). Without that block the main menu has about 340, the
+  main menu. Without that block the main menu has about 340, the
   figure of a launch without CodXe's runtime (the plugin image itself is
   resident from boot, like any other plugin).
 - **Title pages** (about 126 free at the frontend): the game's own pool.

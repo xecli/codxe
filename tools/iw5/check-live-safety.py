@@ -23,7 +23,7 @@ and every thread it creates on a system thread come out of that pool. Builds tha
       Every "address and the stock words expected there" pair in the IW5 sources (NAME_ADDRESS with NAME_PROLOGUE,
       NameAddress with NameWords, and {0x82......, {words}} table rows) is read from the title image. A pair that
       does not match was taken from another image: on the console its check refuses and the feature is silently
-      off (r672: PMem_Init, so no page arena and no CUSTOM MAPS page).
+      off (once seen with PMem_Init: no page arena and no CUSTOM MAPS page).
 
 Exit code 0 when everything passes, 1 otherwise. Usage: python -I check-live-safety.py <sub-command> <path> [...]"""
 import os, re, struct, sys
@@ -48,7 +48,7 @@ CALLS = ['XPhysicalAllocEx', 'XPhysicalAlloc', 'XMemAllocDefault', 'XMemAlloc', 
          'CreateThread', '_beginthreadex', '_beginthread', 'XamAlloc', 'MmCreateKernelStack']
 # The code of other games' plugins never runs in an MW3 launch.
 OTHER_GAMES = re.compile(r'^src/game/(?!iw5/)')
-# The r674 image (every game's plugin linked in) is 0x33FC00 bytes, 831 pages; with it the console has 384 system pages
+# The image (every game's plugin linked in) is 0x33FC00 bytes, 831 pages; with it the console has 384 system pages
 # free at plugin start and 338 to 340 at the MW3 main menu. Room for 16 more pages; raise it only together with the
 # main-menu figure of a console run of the larger build.
 IMAGE_BUDGET_BYTES = 0x34E000

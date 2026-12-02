@@ -237,13 +237,13 @@ struct ImageOverride
     const char *volatile hookError;
     unsigned char statLevels, statTextureLevels;
     unsigned short statWidth, statHeight;
-    // Ownership (build10): the thread of the image's last part read (SetStreamPart_Hook); the stream hook writes a
+    // Ownership: the thread of the image's last part read (SetStreamPart_Hook); the stream hook writes a
     // part only on that thread's own flush, when the image's blocks are recorded. Flushes on other threads while a
     // part was read, and writes left because the block was no longer the image's, are counted.
     volatile DWORD partThread;
     volatile LONG hookOtherThread, ownerLost;
     // Queued GPU block copies (0x8240A508) that would land on the blocks the stream hook just wrote, made no-ops
-    // there (build14, StopQueuedCopies); counted, the last one kept for the summary.
+    // there (StopQueuedCopies); counted, the last one kept for the summary.
     volatile LONG copiesStopped;
     unsigned lastCopy[4]; // the last one: destination, source, size, second part
     // One rewrite after a failed check per stream level (checkRewrite), then the image is left until its next stream
@@ -457,7 +457,7 @@ struct ImageGate
     }
 };
 
-// ---- What CodXe's image work costs, per thread kind (build12): microseconds in each part and the worst single one,
+// ---- What CodXe's image work costs, per thread kind: microseconds in each part and the worst single one,
 // logged every 10 s (OverridesCostReport) when anything ran. QueryPerformanceCounter ticks.
 struct Cost
 {
@@ -1931,9 +1931,9 @@ bool PlanFromRecord(const ImageAsset *image, const ImageOverride &o, ImagePlan &
 // yet: the file's texels are written there, so the first frame that shows a new stream level shows the file.
 // When a part was read (a level loaded from nothing, or a larger level), every level of the new stream level is written
 // from the file, the packed mip tail too, in the flush of the thread that read the part: that thread has recorded the
-// part's blocks by then (0x824092A0, 0x824093D0). Build09 also wrote in flushes of other threads, which could see the
-// new size with the old blocks, and wrote blocks the pool had moved: camo texels landed in another image (the MG36's
-// carry handle showed Ghostex, run 2d). Now:
+// part's blocks by then (0x824092A0, 0x824093D0). A test build also wrote in flushes of other threads, which could see
+// the new size with the old blocks, and wrote blocks the pool had moved: camo texels landed in another image (the
+// MG36's carry handle showed Ghostex). Now:
 //   - a flush of another thread while a part was read: nothing (the reading thread's own flush follows);
 //   - no part read (the pool moved blocks, or a part was dropped): nothing is written; the moved texels are the
 //     file's when the level before was, and the frame thread checks them against the file;
@@ -1956,7 +1956,7 @@ const unsigned StreamFlushCode[8] = {0x7D8802A6u, 0x4814DEA9u, 0x9421FF90u, 0x3D
 // 0x83CE1600, 0x14 bytes each, the count at 0x83CE2C24) when an image grows (its smaller levels and old top level
 // moved into the new blocks) or the pool closes gaps. The render side issues them (0x82409B28, 0x82409888: a GPU
 // copy) after this flush, before it builds the headers, and the GPU runs them later still: a queued copy into the
-// blocks the hook has just written lands on top of the file's texels. Run 2i: four times in a match a level differed
+// blocks the hook has just written lands on top of the file's texels. In a test, four times in a match a level differed
 // from the file four frames after the hook's write with the block still the image's (CM901 showed MW3's red camo).
 // The hook writes every level of the new stream level, so a copy into those blocks adds nothing: it is made a no-op
 // here (its destination set to its source), on the thread that owns the queue, before the flush posts it.
@@ -2472,7 +2472,7 @@ void OverridesCostReport()
         return;
     g_costTick = now;
     // One "name us/count/worst" group per kind: hook (the stream hook), hookfile (its file reads), write (frame-thread
-    // writes), file (their file reads), check, scale (the camo scale). (Image log lines are quiet since build12 and
+    // writes), file (their file reads), check, scale (the camo scale). (Image log lines are quiet and
     // no longer timed.)
     static const char *const NAMES[COST_KINDS] = {"hook", "hookfile", "write", "file", "check", "scale"};
     char line[320];

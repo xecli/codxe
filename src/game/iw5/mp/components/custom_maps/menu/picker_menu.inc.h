@@ -150,7 +150,7 @@ bool TakePickerPageArena()
     // allocated: its one free range [buf, buf + lent) becomes [buf, begin) and [end, buf + lent), and the free and
     // lent byte counts go down by the arena. The take itself is never called here: it enters the game's critical
     // section 27, and PMem_Init runs before the game sets its critical sections up (0x8233B258, the next but one
-    // call of the start-up routine); r673 called it and the console stopped at the title's start.
+    // call of the start-up routine); a test build called it and the console stopped at the title's start.
     PickerArenaStep("4: splitting the spare-memory range and lowering the pool's high end (data writes only)");
     volatile std::uint32_t *const range = reinterpret_cast<volatile std::uint32_t *>(PickerSpareRanges);
     range[2] = end;
