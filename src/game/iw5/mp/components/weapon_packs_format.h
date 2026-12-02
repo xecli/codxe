@@ -162,6 +162,47 @@ class JsonReader
         return true;
     }
 
+    // A decimal number: [-]digits[.digits], no exponent (camos.json's periods and densities).
+    bool Decimal(float &out)
+    {
+        SkipSpace();
+        bool negative = false;
+        if (p_ < end_ && *p_ == '-')
+            negative = true, ++p_;
+        if (p_ >= end_ || *p_ < '0' || *p_ > '9')
+        {
+            Fail("a number was expected");
+            return false;
+        }
+        double value = 0.0;
+        while (p_ < end_ && *p_ >= '0' && *p_ <= '9')
+        {
+            value = value * 10.0 + (*p_++ - '0');
+            if (value > 1000000.0)
+            {
+                Fail("a number too large");
+                return false;
+            }
+        }
+        if (p_ < end_ && *p_ == '.')
+        {
+            ++p_;
+            double scale = 0.1;
+            while (p_ < end_ && *p_ >= '0' && *p_ <= '9')
+            {
+                value += (*p_++ - '0') * scale;
+                scale *= 0.1;
+            }
+        }
+        if (p_ < end_ && (*p_ == 'e' || *p_ == 'E'))
+        {
+            Fail("a number with an exponent");
+            return false;
+        }
+        out = static_cast<float>(negative ? -value : value);
+        return true;
+    }
+
     // Any value, read and dropped.
     bool Skip(unsigned depth = 0)
     {

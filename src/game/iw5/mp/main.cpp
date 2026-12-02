@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "common/endian.h"
 #include "common/log.h"
+#include "plugin_manager.h"
 #include "components/branding.h"
 #include "components/devtools.h"
 #include "main.h"
@@ -13,6 +14,7 @@
 #include "components/overrides.h"
 #include "components/mod_scripts.h"
 #include "components/offline_unlock.h"
+#include "components/weapon_packs.h"
 #if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
 #include "components/custom_maps.h"
 namespace iw5_normal_file
@@ -275,6 +277,15 @@ bool ModuleOn(const char *name)
     return false;
 }
 
+// Launches of this module instance (1: the module was loaded for this title: a reboot, or CodXe loaded again), and
+// the free pages the last title's teardown ended with (after its modules were taken down).
+unsigned g_moduleLaunches = 0, g_teardownSystem = 0, g_teardownTitle = 0;
+
+void RecordTeardownMemory()
+{
+    WeaponPacksPagesFree(g_teardownTitle, g_teardownSystem);
+}
+
 } // namespace
 
 IW5_MP_Plugin::IW5_MP_Plugin()
@@ -282,6 +293,20 @@ IW5_MP_Plugin::IW5_MP_Plugin()
     RegisterModule(new Config());
     // The log file a user can send (codxe:\codxe.log); everything after this point is in it.
     codxe_log::Start("IW5 MP (Modern Warfare 3 TU24)");
+    // The free system pages are what the dashboard, the guide and Xbox Live have left beside the plugin.
+    WeaponPacksLogMemory("plugin start");
+    {
+        // A leak between titles shows here: the pages the last title's teardown left against this start.
+        unsigned title = 0, system = 0;
+        WeaponPacksPagesFree(title, system);
+        // launch 1: the module was loaded for this title (a reboot, or CodXe loaded again).
+        codxe_log::Print("[codxe][IW5][Memory] module launch %u; last teardown ended at system %u, title %u (now %u)\n",
+                         ++g_moduleLaunches, g_teardownSystem, g_teardownTitle, system);
+        g_after_plugin_unload = RecordTeardownMemory;
+#if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
+        g_on_module_unload = CustomMapsReleaseResident;
+#endif
+    }
     {
         const char *mod = ::Config::GetActiveMod();
         codxe_log::Print("[codxe][IW5] active mod: %s; diagnostics %s\n", mod && mod[0] ? mod : "none",
@@ -324,8 +349,9 @@ IW5_MP_Plugin::IW5_MP_Plugin()
         RegisterModule(new ModScripts());
     else
         ModScriptsResetForLaunch();
-    // codxe.json "offline_unlock": unlocks open in split screen and System Link (does nothing when the option is off).
-    if (ModuleOn("offlineunlock"))
+    // codxe.json "offline_unlock": unlocks open in split screen and System Link. Without the option the module is
+    // not made at all: nothing is hooked, registered or taken.
+    if (::Config::offline_unlock && ModuleOn("offlineunlock"))
         RegisterModule(new OfflineUnlock());
 
 #if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
@@ -344,6 +370,8 @@ IW5_MP_Plugin::IW5_MP_Plugin()
     DB_IsXAssetDefault_Detour = Detour(DB_IsXAssetDefault, DB_IsXAssetDefault_Hook);
     DB_IsXAssetDefault_Detour.Install();
 #endif
+    // What the plugin's start cost the system pool is the difference to the "plugin start" line.
+    WeaponPacksLogMemory("after init");
 }
 
 IW5_MP_Plugin::~IW5_MP_Plugin()
@@ -357,6 +385,8 @@ IW5_MP_Plugin::~IW5_MP_Plugin()
     DB_FindXAssetHeader_Detour.Remove();
     DB_IsXAssetDefault_Detour.Remove();
 #endif
+    // The modules are taken down after this line; the pages they leave are logged at the next start.
+    WeaponPacksLogMemory("teardown, before the modules are taken down");
     codxe_log::Stop();
 }
 

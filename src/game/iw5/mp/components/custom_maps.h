@@ -23,5 +23,7 @@ class CustomMaps : public Module
   private:
     static bool InstallEntryStubs();
 };
+// The module is unloaded: the page arena and the state copy kept between titles go back (g_on_module_unload).
+void CustomMapsReleaseResident();
 } // namespace mp
 } // namespace iw5

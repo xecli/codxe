@@ -40,14 +40,17 @@ class Config : public Module
     // "menu_theme" in codxe.json: the name of a menu look, or empty for the stock look. IW5 knows "codxe".
     static const char *GetMenuTheme();
     static bool MenuThemeIs(const char *name);
-    // Weapon packs (weapons/<pack>/): "weapons_on" lists what loads ("<pack>" or "<pack>/<weapon>"; without it every
-    // installed pack loads), "weapons_off" what does not (same forms; it wins over weapons_on).
+    // Weapon packs (weapons/<pack>/): "weapons_on" lists what loads ("<pack>" or "<pack>/<weapon>"; without it no
+    // pack loads), "weapons_off" what does not (same forms; it wins over weapons_on). "weapons_keep_free_mb": the
+    // zone memory (MB) that must stay free after a pack zone (48 by default, 16 to 64).
+    // The lists are in the plugin's image, which is system memory: 16 entries each.
     // Camos: "camo_set" names a camo set folder (camos/<set>/) for every camo slot, "camos" picks per slot ("mw3" or
     // a set name, in camoTable order from row 1; "camos" wins over "camo_set").
-    static const unsigned MAX_LIST = 64;
+    static const unsigned MAX_LIST = 16;
     static const unsigned LIST_TEXT = 96;
     static unsigned GetWeaponsOnCount();
     static const char *GetWeaponsOn(unsigned index);
+    static unsigned GetWeaponsKeepFreeMb();
     static unsigned GetWeaponsOffCount();
     static const char *GetWeaponsOff(unsigned index);
     static const char *GetCamoSet();
@@ -63,6 +66,7 @@ class Config : public Module
     static unsigned weapons_on_count;
     static char weapons_off[MAX_LIST][LIST_TEXT];
     static unsigned weapons_off_count;
+    static unsigned weapons_keep_free_mb;
     static char camo_set[64];
     static char camos[16][64];
     static unsigned camo_count;

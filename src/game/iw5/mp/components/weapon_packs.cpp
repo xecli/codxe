@@ -24,20 +24,35 @@ const int TYPE_WEAPON = 0x1B;
 const int TYPE_STRINGTABLE = 0x26;
 const int TYPE_STRUCTURED_DATA_DEF = 0x28;
 
-const unsigned MAX_PACKS = 8;            // pack zones loaded at the frontend
-const unsigned MAX_FOLDERS = 32;         // pack folders read
+const unsigned MAX_PACKS = 8;            // packs named in weapons_on that are read (and pack zones loaded)
+const unsigned MAX_FOLDERS = 32;         // pack folders looked at
 const unsigned MAX_PACK_WEAPONS = 32;    // per pack
-const unsigned MAX_WEAPONS = 96;         // all packs (installed)
+const unsigned MAX_WEAPONS = 16;         // weapons named in weapons_on that are read (12 can be active)
 const unsigned ASSUMED_ROOM = 12;        // TU24 weapon enum: 104 reserved, 92 used (checked again at the frontend)
-const unsigned MIN_FREE_AFTER = 4u << 20; // zone memory kept free after a pack zone
 const unsigned PATH_CAPACITY = 192;
 const int STATS_LAST_ROW = 149;          // the game's weapon list (_weapons.gsc) reads statsTable rows 0..149
 const int UNLOCK_MAX_ROWS = 0xA00;       // mp/unlocktable.csv: the game refuses more rows (TU24 0x82149E80)
-const unsigned ENUM_CAPACITY = 256;
+const unsigned ENUM_CAPACITY = 128;      // the weapon enum copy (TU24 reserves 104 entries)
+const unsigned MAX_ZONE_MEMORY = 16;     // zones whose zone memory is remembered
+
+// The memory budget of the packs, checked before each pack zone is requested (WeaponPacksZoneAllowed). The plugin's
+// image and whatever its constructors take come out of the SYSTEM pool, which the dashboard, the guide, the profile
+// pages and Xbox Live sign-in share with it. Console figures (free 4 KB system pages at the main menu):
+//   release r636: 216; build01 r652: 184, and Xbox Live took 51 of them and worked (133 left);
+//   build03 r658 and build04 r660: 136 to 151, and Xbox Live failed with d0000017 (no memory), 99 left.
+// So packs are refused below SYSTEM_FLOOR_PAGES. They take no system memory themselves (everything below comes
+// from title memory, on the frame thread), so the floor only says that this launch is already short.
+const unsigned SYSTEM_FLOOR_PAGES = 170;
+// Title pages: the frontend has about 126 free. The packs' records take 8, the table copies 47 (statsTable 7, unlock
+// table 40), and the Create-a-Class copies stop while fewer than TITLE_FLOOR_PAGES would be left.
+const unsigned TITLE_FLOOR_PAGES = 64;
+const unsigned PACK_TITLE_PAGES = 48;
+// Zone memory (the game's physical pool, about 70 MB free at the frontend): Config::GetWeaponsKeepFreeMb() MB must
+// stay free after a pack zone, for the map a match loads (codxe.json "weapons_keep_free_mb", 48 by default). Proven
+// on console: 52 MB free at the frontend with one 16 MB pack loaded, and matches played (build01).
 
 const char STATS_TABLE[] = "mp/statsTable.csv";
 const char ATTACHMENT_TABLE[] = "mp/attachmentTable.csv";
-unsigned TitlePagesFree(); // 4 KB title pages free (MmQueryStatistics)
 const char UNLOCK_TABLE[] = "mp/unlocktable.csv";
 const char PLAYER_DATA[] = "mp/playerdata.def";
 const char XP_PROPERTY[] = "weaponXP"; // the player data array indexed by the weapon enum
@@ -118,7 +133,8 @@ struct Pack
     char folder[64];
     char zone[16]; // set when the pack loads
     char fastfile[PATH_CAPACITY];
-    unsigned first, count; // its weapons in g_weapons
+    unsigned first, count; // its weapons in g_weapons (those weapons_on names)
+    unsigned unlisted;     // its other weapons: in the zone, not read
     DWORD fileBytes;
     bool load;              // at least one of its weapons is active
     const char *memoryRefusal; // its zone was not loaded: not enough zone memory
@@ -143,13 +159,21 @@ struct Weapon
     char rowIndex[8], rowId[8], stat[wp::STAT_COUNT][8];
 };
 
-Pack g_packs[MAX_FOLDERS];
+// Nothing of the packs is in the plugin's image: the records below are one block of TITLE memory, taken on the
+// frame thread the first time the frontend asks for the pack zones, and only when weapons_on names something
+// (Prepare). Until then every pointer is null and every count 0. The block is the title's: the kernel frees it when
+// the title exits, and WeaponPacksRead (the next launch's constructor) drops the pointers without touching it.
+bool g_wanted = false;     // weapons_on names something (constructor)
+volatile LONG g_ready = 0; // the block is there and the packs are read (frame thread)
+bool g_prepareFailed = false;
+Pack *g_packs = nullptr; // [MAX_PACKS]
 unsigned g_packCount = 0;
 unsigned g_loadOrder[MAX_PACKS]; // the packs that load, in zone order
 unsigned g_loadCount = 0;
-Weapon g_weapons[MAX_WEAPONS];
+Weapon *g_weapons = nullptr; // [MAX_WEAPONS]
 unsigned g_weaponCount = 0;
-wp::StateEntry g_state[wp::MAX_SLOTS];
+wp::StateEntry *g_state = nullptr; // [wp::MAX_SLOTS]
+bool *g_slotInstalled = nullptr;   // [wp::MAX_SLOTS]: the slot's weapon is in some pack folder (named or not)
 unsigned g_stateCount = 0;
 bool g_stateChanged = false;
 bool g_decided = false;
@@ -165,11 +189,15 @@ format::Cell *g_unlockCells = nullptr, *g_unlockStock = nullptr;
 int g_unlockStockRows = 0;
 // The weapon enum copy with the pack slots.
 SdEnum *g_enum = nullptr;
-format::EnumEntry g_enumEntries[ENUM_CAPACITY];
+format::EnumEntry *g_enumEntries = nullptr; // [ENUM_CAPACITY]
 format::EnumEntry *g_enumStock = nullptr;
 int g_enumStockCount = 0;
-const char *g_slotNames[wp::MAX_SLOTS];
-char g_fallbackNames[wp::MAX_SLOTS][wp::FIELD_CAPACITY];
+const char **g_slotNames = nullptr;                    // [wp::MAX_SLOTS]
+char (*g_fallbackNames)[wp::FIELD_CAPACITY] = nullptr; // [wp::MAX_SLOTS]
+char (*g_attachmentRefusal)[96] = nullptr;             // [MAX_WEAPONS]
+char (*g_memoryReason)[192] = nullptr;                 // [MAX_PACKS]
+unsigned g_statsBytes = 0, g_unlockBytes = 0;          // the table copies' blocks (kept, and used again)
+unsigned g_packZoneBytes = 0;                          // zone memory the pack zones let in so far need
 
 // The player data fields a Create-a-Class list writes its weapon to (found in the def: the struct property of the
 // weapon enum's type, and the array of such structs in the class struct): "weapon" and "weaponSetups" in TU24.
@@ -198,7 +226,7 @@ struct ZoneMemory
     char label[64];
     unsigned bytes;
 };
-ZoneMemory g_zoneMemory[32];
+ZoneMemory *g_zoneMemory = nullptr; // [MAX_ZONE_MEMORY]
 unsigned g_zoneMemoryCount = 0;
 bool g_zoneMemoryChanged = false;
 
@@ -242,8 +270,95 @@ bool ValidString(const char *s)
     return s && MmIsAddressValid(const_cast<char *>(s));
 }
 
-// ---- reading (plugin start) ----
+// ---- memory ----
 
+// The kernel's page counts (4 KB pages), as MmQueryStatistics gives them.
+struct PageCounts
+{
+    DWORD length, totalPhysicalPages, kernelPages, titleAvailablePages, titleTotalVirtualBytes,
+        titleReservedVirtualBytes, titlePhysicalPages, titlePoolPages, titleStackPages, titleImagePages, titleHeapPages,
+        titleVirtualPages, titlePageTablePages, titleCachePages;
+    DWORD systemAvailablePages, systemTotalVirtualBytes, systemReservedVirtualBytes, systemPhysicalPages,
+        systemPoolPages, systemStackPages, systemImagePages, systemHeapPages, systemVirtualPages, systemPageTablePages,
+        systemCachePages, highestPhysicalPage;
+};
+extern "C" NTSYSAPI NTSTATUS NTAPI MmQueryStatistics(PageCounts *);
+extern "C" NTSYSAPI DWORD NTAPI KeGetCurrentProcessType(VOID);
+const DWORD PROCESS_TITLE = 1; // KeGetCurrentProcessType: 1 on a title thread, 2 on a system thread
+
+bool PagesFree(unsigned &title, unsigned &system)
+{
+    PageCounts m = {};
+    m.length = sizeof(m);
+    const bool ok = NT_SUCCESS(MmQueryStatistics(&m));
+    title = ok ? static_cast<unsigned>(m.titleAvailablePages) : 0u;
+    system = ok ? static_cast<unsigned>(m.systemAvailablePages) : 0u;
+    return ok;
+}
+
+} // namespace
+
+// The guard's figures: the free pages at the main menu of the builds Live works with (title 126 in builds 09 and 10,
+// system 181 in build05 with everything off; the release build does not log them). A feature that would take pages
+// below them refuses.
+unsigned g_guardLines = 0;
+bool CodxeMemoryAllows(unsigned bytes, const char *who)
+{
+    unsigned title = 0, system = 0;
+    const bool known = PagesFree(title, system);
+    const unsigned pages = (bytes + 4095u) / 4096u;
+    const bool titleThread = KeGetCurrentProcessType() == PROCESS_TITLE;
+    const unsigned free = titleThread ? title : system;
+    const unsigned floor = titleThread ? CODXE_GUARD_TITLE_PAGES : CODXE_GUARD_SYSTEM_PAGES;
+    if (known && free >= pages + floor)
+        return true;
+    if (g_guardLines < 48u)
+    {
+        ++g_guardLines;
+        codxe_log::Print("[codxe][IW5][Memory] guard: %s refused: %u %s pages free, %u wanted, %u kept free (title %u, "
+                         "system %u)\n",
+                         who ? who : "?", free, titleThread ? "title" : "system", pages, floor, title, system);
+    }
+    return false;
+}
+
+namespace
+{
+unsigned TitlePagesFree()
+{
+    unsigned title = 0, system = 0;
+    PagesFree(title, system);
+    return title;
+}
+
+// Title memory, in whole pages and zeroed, as the asset pools take theirs. Only on a title thread: the same call on a
+// system thread (the constructors) would take system pages. Never the plugin's heap: a heap block taken on a title
+// thread can grow that heap into title memory, which the kernel frees when the title exits (see usermaps.cpp).
+void *TitleAlloc(size_t bytes)
+{
+    if (!bytes || KeGetCurrentProcessType() != PROCESS_TITLE || !CodxeMemoryAllows(static_cast<unsigned>(bytes),
+                                                                                    "weapon packs title memory"))
+        return nullptr;
+    void *p = XPhysicalAlloc(bytes, MAXULONG_PTR, 0, PAGE_READWRITE);
+    if (p)
+        std::memset(p, 0, bytes);
+    return p;
+}
+
+void TitleFree(void *p)
+{
+    if (p)
+        XPhysicalFree(p);
+}
+
+unsigned PagesOf(size_t bytes)
+{
+    return static_cast<unsigned>((bytes + 4095u) / 4096u);
+}
+
+// ---- reading (frame thread, at the frontend: Prepare) ----
+
+// A file read whole into title memory (TitleFree gives it back).
 char *ReadSmallFile(const char *path, size_t &size, size_t limit)
 {
     size = 0;
@@ -255,10 +370,10 @@ char *ReadSmallFile(const char *path, size_t &size, size_t limit)
     char *data = nullptr;
     DWORD read = 0;
     if (bytes != INVALID_FILE_SIZE && bytes <= limit)
-        data = static_cast<char *>(malloc(bytes + 1));
+        data = static_cast<char *>(TitleAlloc(bytes + 1));
     if (data && (!ReadFile(file, data, bytes, &read, nullptr) || read != bytes))
     {
-        free(data);
+        TitleFree(data);
         data = nullptr;
     }
     CloseHandle(file);
@@ -284,7 +399,7 @@ void ReadState()
     if (!text)
         for (unsigned i = 0; i < wp::MAX_SLOTS; ++i)
             std::memset(&g_state[i], 0, sizeof(g_state[i]));
-    free(text);
+    TitleFree(text);
     unsigned used = 0;
     for (unsigned i = 0; i < g_stateCount; ++i)
         used += g_state[i].used ? 1u : 0u;
@@ -316,7 +431,7 @@ void ReadZoneMemory()
     if (!text)
         return;
     const char *c = text;
-    while (*c && g_zoneMemoryCount < ARRAYSIZE(g_zoneMemory))
+    while (*c && g_zoneMemoryCount < MAX_ZONE_MEMORY)
     {
         char label[64];
         size_t n = 0;
@@ -339,7 +454,7 @@ void ReadZoneMemory()
             g_zoneMemory[g_zoneMemoryCount++].bytes = bytes;
         }
     }
-    free(text);
+    TitleFree(text);
 }
 
 void WriteZoneMemory()
@@ -376,101 +491,56 @@ const ZoneMemory *FindZoneMemory(const char *label)
     return nullptr;
 }
 
-void ReadPack(const char *folder)
-{
-    char root[PATH_CAPACITY], json[PATH_CAPACITY], fastfile[PATH_CAPACITY];
-    _snprintf_s(root, sizeof(root), _TRUNCATE, "%s\\%s", PACK_DIR, folder);
-    _snprintf_s(json, sizeof(json), _TRUNCATE, "%s\\weapons.json", root);
-    _snprintf_s(fastfile, sizeof(fastfile), _TRUNCATE, "%s\\mod.ff", root);
-    if (!FileExists(fastfile) || !FileExists(json))
-    {
-        Log("pack %s refused: it needs mod.ff and weapons.json", folder);
-        return;
-    }
-    size_t size = 0;
-    char *text = ReadSmallFile(json, size, 262144);
-    if (!text)
-    {
-        Log("pack %s refused: weapons.json could not be read (or is over 256 KB)", folder);
-        return;
-    }
-    static wp::ParsedWeapon parsed[MAX_PACK_WEAPONS]; // constructor only
-    unsigned count = 0;
-    const char *error = nullptr;
-    const bool ok = wp::ParsePackJson(text, size, parsed, MAX_PACK_WEAPONS, count, error);
-    free(text);
-    if (!ok)
-    {
-        Log("pack %s refused: weapons.json: %s", folder, error ? error : "not readable");
-        return;
-    }
-    Pack &p = g_packs[g_packCount];
-    std::memset(&p, 0, sizeof(p));
-    Copy(p.folder, sizeof(p.folder), folder);
-    Copy(p.fastfile, sizeof(p.fastfile), fastfile);
-    WIN32_FILE_ATTRIBUTE_DATA a;
-    p.fileBytes = GetFileAttributesExA(fastfile, GetFileExInfoStandard, &a) ? a.nFileSizeLow : 0;
-    p.first = g_weaponCount;
-    for (unsigned i = 0; i < count; ++i)
-    {
-        if (i >= MAX_PACK_WEAPONS)
-        {
-            Log("pack %s: weapon %u and later left out: at most %u weapons per pack", folder, i + 1, MAX_PACK_WEAPONS);
-            break;
-        }
-        const wp::ParsedWeapon &w = parsed[i];
-        const char *refusal = w.refusal;
-        for (unsigned k = 0; !refusal && k < g_weaponCount; ++k)
-            if (_stricmp(g_weapons[k].e.base, w.entry.base) == 0)
-                refusal = "another pack (or this one) already has a weapon of that name";
-        if (refusal)
-        {
-            Log("pack %s: weapon %s refused: %s", folder, w.entry.name[0] ? w.entry.name : "(no name)", refusal);
-            continue;
-        }
-        if (g_weaponCount >= MAX_WEAPONS)
-        {
-            Log("pack %s: weapon %s left out: at most %u installed pack weapons are read", folder, w.entry.name,
-                MAX_WEAPONS);
-            continue;
-        }
-        Weapon &t = g_weapons[g_weaponCount++];
-        std::memset(&t, 0, sizeof(t));
-        t.e = w.entry;
-        t.pack = g_packCount;
-        t.state = WEAPON_INACTIVE;
-        t.refusal = "not chosen";
-        t.slot = -1;
-        ++p.count;
-    }
-    Log("pack %s: %u weapon(s), mod.ff %u KB", folder, p.count, static_cast<unsigned>(p.fileBytes / 1024));
-    ++g_packCount;
-}
-
-// "<pack>" or "<pack>/<weapon>" (the weapon by its name or its name without _mp).
-bool EntryNames(const char *entry, const Pack &p, const Weapon *w)
+// A weapons_on or weapons_off entry: "<pack>" or "<pack>/<weapon>" (the weapon by its name or its name without _mp).
+// With no weapon given, whether the entry names the pack at all.
+bool EntryNames(const char *entry, const char *folder, const wp::WeaponEntry *w)
 {
     const char *slash = std::strchr(entry, '/');
     if (!slash)
-        return _stricmp(entry, p.folder) == 0;
+        return _stricmp(entry, folder) == 0;
     const size_t n = static_cast<size_t>(slash - entry);
-    if (n != std::strlen(p.folder) || _strnicmp(entry, p.folder, n) != 0)
+    if (n != std::strlen(folder) || _strnicmp(entry, folder, n) != 0)
         return false;
-    return w && (_stricmp(slash + 1, w->e.name) == 0 || _stricmp(slash + 1, w->e.base) == 0);
+    return !w || _stricmp(slash + 1, w->name) == 0 || _stricmp(slash + 1, w->base) == 0;
+}
+
+bool ListedOn(const char *folder, const wp::WeaponEntry *w)
+{
+    for (unsigned i = 0; i < Config::GetWeaponsOnCount(); ++i)
+        if (EntryNames(Config::GetWeaponsOn(i), folder, w))
+            return true;
+    return false;
 }
 
 bool ListedOff(const Weapon &w)
 {
     for (unsigned i = 0; i < Config::GetWeaponsOffCount(); ++i)
-        if (EntryNames(Config::GetWeaponsOff(i), g_packs[w.pack], &w))
+    {
+        const char *entry = Config::GetWeaponsOff(i);
+        // "<pack>" turns the whole pack off, "<pack>/<weapon>" that weapon
+        if (EntryNames(entry, g_packs[w.pack].folder, &w.e))
+            return true;
+    }
+    return false;
+}
+
+// A recorded slot whose weapon no pack folder read so far has.
+bool SlotsUnresolved()
+{
+    for (unsigned k = 0; k < g_stateCount; ++k)
+        if (g_state[k].used && !g_slotInstalled[k])
             return true;
     return false;
 }
 
+// Installed: in some pack folder under weapons/, named in weapons_on or not.
 bool Installed(const char *base)
 {
     for (unsigned i = 0; i < g_weaponCount; ++i)
         if (_stricmp(g_weapons[i].e.base, base) == 0)
+            return true;
+    for (unsigned k = 0; k < g_stateCount; ++k)
+        if (g_state[k].used && g_slotInstalled[k] && _stricmp(g_state[k].base, base) == 0)
             return true;
     return false;
 }
@@ -483,40 +553,128 @@ struct InstalledTest
     }
 };
 
-// The active set: weapons_on's order (a pack entry gives its weapons in weapons.json order), or every installed
-// weapon in pack name order; minus weapons_off; each gets a player data slot by the slot policy or is left out.
+// One pack folder. named: weapons_on names the pack; its named weapons are read into g_weapons. A pack that is not
+// named is only looked at for the weapons of recorded slots (the slot policy keeps a slot with an installed weapon).
+// parsed: MAX_PACK_WEAPONS entries of scratch.
+void ReadPack(const char *folder, bool named, wp::ParsedWeapon *parsed)
+{
+    char root[PATH_CAPACITY], json[PATH_CAPACITY], fastfile[PATH_CAPACITY];
+    _snprintf_s(root, sizeof(root), _TRUNCATE, "%s\\%s", PACK_DIR, folder);
+    _snprintf_s(json, sizeof(json), _TRUNCATE, "%s\\weapons.json", root);
+    _snprintf_s(fastfile, sizeof(fastfile), _TRUNCATE, "%s\\mod.ff", root);
+    if (!FileExists(fastfile) || !FileExists(json))
+    {
+        if (named)
+            Log("pack %s refused: it needs mod.ff and weapons.json", folder);
+        return;
+    }
+    size_t size = 0;
+    char *text = ReadSmallFile(json, size, 262144);
+    if (!text)
+    {
+        if (named)
+            Log("pack %s refused: weapons.json could not be read (or is over 256 KB, or title memory is short)", folder);
+        return;
+    }
+    unsigned count = 0;
+    const char *error = nullptr;
+    const bool ok = wp::ParsePackJson(text, size, parsed, MAX_PACK_WEAPONS, count, error);
+    TitleFree(text);
+    if (!ok)
+    {
+        if (named)
+            Log("pack %s refused: weapons.json: %s", folder, error ? error : "not readable");
+        return;
+    }
+    if (count > MAX_PACK_WEAPONS)
+        count = MAX_PACK_WEAPONS;
+    for (unsigned i = 0; i < count; ++i)
+        for (unsigned k = 0; !parsed[i].refusal && k < g_stateCount; ++k)
+            if (g_state[k].used && _stricmp(g_state[k].base, parsed[i].entry.base) == 0)
+                g_slotInstalled[k] = true;
+    if (!named)
+        return;
+    if (g_packCount >= MAX_PACKS)
+    {
+        Log("pack %s left out: at most %u packs named in weapons_on are read", folder, MAX_PACKS);
+        return;
+    }
+    Pack &p = g_packs[g_packCount];
+    std::memset(&p, 0, sizeof(p));
+    Copy(p.folder, sizeof(p.folder), folder);
+    Copy(p.fastfile, sizeof(p.fastfile), fastfile);
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    p.fileBytes = GetFileAttributesExA(fastfile, GetFileExInfoStandard, &a) ? a.nFileSizeLow : 0;
+    p.first = g_weaponCount;
+    for (unsigned i = 0; i < count; ++i)
+    {
+        const wp::ParsedWeapon &w = parsed[i];
+        const char *refusal = w.refusal;
+        if (!refusal && !ListedOn(folder, &w.entry))
+        {
+            ++p.unlisted;
+            continue;
+        }
+        for (unsigned k = 0; !refusal && k < g_weaponCount; ++k)
+            if (_stricmp(g_weapons[k].e.base, w.entry.base) == 0)
+                refusal = "another pack (or this one) already has a weapon of that name";
+        if (refusal)
+        {
+            Log("pack %s: weapon %s refused: %s", folder, w.entry.name[0] ? w.entry.name : "(no name)", refusal);
+            continue;
+        }
+        if (g_weaponCount >= MAX_WEAPONS)
+        {
+            Log("pack %s: weapon %s left out: at most %u weapons named in weapons_on are read (%u can be active)",
+                folder, w.entry.name, MAX_WEAPONS, ASSUMED_ROOM);
+            ++p.unlisted;
+            continue;
+        }
+        Weapon &t = g_weapons[g_weaponCount++];
+        std::memset(&t, 0, sizeof(t));
+        t.e = w.entry;
+        t.pack = g_packCount;
+        t.state = WEAPON_INACTIVE;
+        t.refusal = "not chosen";
+        t.slot = -1;
+        ++p.count;
+    }
+    if (!p.count)
+    {
+        Log("pack %s: none of its %u weapon(s) is named in weapons_on; its mod.ff is not loaded", folder, count);
+        return;
+    }
+    Log("pack %s: %u of %u weapon(s) named in weapons_on, mod.ff %u KB", folder, p.count, count,
+        static_cast<unsigned>(p.fileBytes / 1024));
+    ++g_packCount;
+}
+
+// The active set: weapons_on's order (a pack entry gives its weapons in weapons.json order), minus weapons_off; each
+// gets a player data slot by the slot policy or is left out.
 void ChooseActive()
 {
     unsigned order[MAX_WEAPONS];
     unsigned n = 0;
     const unsigned onCount = Config::GetWeaponsOnCount();
-    if (onCount)
+    for (unsigned e = 0; e < onCount; ++e)
     {
-        for (unsigned e = 0; e < onCount; ++e)
+        const char *entry = Config::GetWeaponsOn(e);
+        unsigned matched = 0;
+        for (unsigned i = 0; i < g_weaponCount; ++i)
         {
-            const char *entry = Config::GetWeaponsOn(e);
-            unsigned matched = 0;
-            for (unsigned i = 0; i < g_weaponCount; ++i)
-            {
-                const Weapon &w = g_weapons[i];
-                if (!EntryNames(entry, g_packs[w.pack], &w))
-                    continue;
-                ++matched;
-                bool seen = false;
-                for (unsigned k = 0; k < n && !seen; ++k)
-                    seen = order[k] == i;
-                if (!seen && n < MAX_WEAPONS)
-                    order[n++] = i;
-            }
-            if (!matched)
-                Log("weapons_on entry %s: no installed pack or pack weapon of that name", entry);
+            const Weapon &w = g_weapons[i];
+            if (!EntryNames(entry, g_packs[w.pack].folder, &w.e))
+                continue;
+            ++matched;
+            bool seen = false;
+            for (unsigned k = 0; k < n && !seen; ++k)
+                seen = order[k] == i;
+            if (!seen && n < MAX_WEAPONS)
+                order[n++] = i;
         }
-        for (unsigned i = 0; i < g_weaponCount; ++i)
-            g_weapons[i].refusal = "not listed in weapons_on";
+        if (!matched)
+            Log("weapons_on entry %s: no installed pack or pack weapon of that name (or it was left out above)", entry);
     }
-    else
-        for (unsigned i = 0; i < g_weaponCount; ++i)
-            order[n++] = i;
     // weapons_off wins
     unsigned m = 0;
     for (unsigned k = 0; k < n; ++k)
@@ -569,8 +727,7 @@ void ChooseActive()
     unsigned active = 0;
     for (unsigned i = 0; i < g_weaponCount; ++i)
         active += g_weapons[i].state == WEAPON_PENDING ? 1u : 0u;
-    Log("active set: %u of %u installed weapon(s) in %u pack zone(s)%s", active, g_weaponCount, g_loadCount,
-        onCount ? " (weapons_on)" : " (all installed)");
+    Log("active set: %u of %u weapon(s) named in weapons_on, in %u pack zone(s)", active, g_weaponCount, g_loadCount);
     for (unsigned i = 0; i < g_weaponCount; ++i)
     {
         const Weapon &w = g_weapons[i];
@@ -584,7 +741,7 @@ void ChooseActive()
             Log("pack %s: no active weapon; its mod.ff is not loaded", g_packs[i].folder);
         else
         {
-            unsigned idle = 0;
+            unsigned idle = g_packs[i].unlisted;
             for (unsigned k = g_packs[i].first; k < g_packs[i].first + g_packs[i].count; ++k)
                 idle += g_weapons[k].state == WEAPON_INACTIVE ? 1u : 0u;
             if (idle)
@@ -593,29 +750,49 @@ void ChooseActive()
         }
 }
 
-void ReadPacks()
+// Counts the pack folders under weapons/ (constructor: the stack only, no file is opened).
+unsigned CountPackFolders()
 {
-    // Folder names in name order (the folder listing has no order of its own).
-    static char names[MAX_FOLDERS][64]; // constructor only
-    unsigned n = 0;
     WIN32_FIND_DATAA data;
     char pattern[PATH_CAPACITY];
     _snprintf_s(pattern, sizeof(pattern), _TRUNCATE, "%s\\*", PACK_DIR);
     HANDLE search = FindFirstFileA(pattern, &data);
     if (search == INVALID_HANDLE_VALUE)
-        return;
+        return 0;
+    unsigned n = 0;
     do
     {
-        if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || data.cFileName[0] == '.')
-            continue;
-        if (std::strlen(data.cFileName) >= sizeof(names[0]) || std::strchr(data.cFileName, '/'))
-            continue;
-        if (n < MAX_FOLDERS)
-            Copy(names[n++], sizeof(names[0]), data.cFileName);
-        else
-            Log("pack %s left out: at most %u pack folders are read", data.cFileName, MAX_FOLDERS);
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && data.cFileName[0] != '.')
+            ++n;
     } while (FindNextFileA(search, &data));
     FindClose(search);
+    return n;
+}
+
+void ReadPacks()
+{
+    // Folder names in name order (the folder listing has no order of its own).
+    char names[MAX_FOLDERS][64];
+    unsigned n = 0;
+    WIN32_FIND_DATAA data;
+    char pattern[PATH_CAPACITY];
+    _snprintf_s(pattern, sizeof(pattern), _TRUNCATE, "%s\\*", PACK_DIR);
+    HANDLE search = FindFirstFileA(pattern, &data);
+    if (search != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || data.cFileName[0] == '.')
+                continue;
+            if (std::strlen(data.cFileName) >= sizeof(names[0]) || std::strchr(data.cFileName, '/'))
+                continue;
+            if (n < MAX_FOLDERS)
+                Copy(names[n++], sizeof(names[0]), data.cFileName);
+            else
+                Log("pack %s left out: at most %u pack folders are looked at", data.cFileName, MAX_FOLDERS);
+        } while (FindNextFileA(search, &data));
+        FindClose(search);
+    }
     for (unsigned i = 1; i < n; ++i)
         for (unsigned k = i; k > 0 && _stricmp(names[k - 1], names[k]) > 0; --k)
         {
@@ -624,8 +801,29 @@ void ReadPacks()
             Copy(names[k], sizeof(names[k]), names[k - 1]);
             Copy(names[k - 1], sizeof(names[k - 1]), t);
         }
+    // The parser's scratch (19 KB): title memory, given back below.
+    wp::ParsedWeapon *parsed =
+        static_cast<wp::ParsedWeapon *>(TitleAlloc(sizeof(wp::ParsedWeapon) * MAX_PACK_WEAPONS));
+    if (!parsed)
+    {
+        Log("no title memory to read the packs; none is loaded");
+        return;
+    }
+    // The packs weapons_on names first; the others only while a recorded slot's weapon has not been found.
+    unsigned others = 0;
     for (unsigned i = 0; i < n; ++i)
-        ReadPack(names[i]);
+        if (ListedOn(names[i], nullptr))
+            ReadPack(names[i], true, parsed);
+    for (unsigned i = 0; i < n; ++i)
+        if (!ListedOn(names[i], nullptr))
+        {
+            ++others;
+            if (SlotsUnresolved())
+                ReadPack(names[i], false, parsed);
+        }
+    TitleFree(parsed);
+    if (others)
+        Log("%u pack folder(s) not named in weapons_on: not loaded", others);
     ChooseActive();
 }
 
@@ -880,7 +1078,6 @@ bool Decide(OverrideFindAsset find, void *user, bool zonesSettled, const StringT
     if (attachments && (!SameNoCase(attachments->name, ATTACHMENT_TABLE) || !attachments->values ||
                         attachments->columnCount < 5))
         attachments = nullptr;
-    static char attachmentRefusal[MAX_WEAPONS][96];
     int rows = 0;
     for (unsigned i = 0; i < g_weaponCount; ++i)
     {
@@ -904,9 +1101,9 @@ bool Decide(OverrideFindAsset find, void *user, bool zonesSettled, const StringT
         for (unsigned k = 0; !refusal && k < w.e.attachmentCount; ++k)
             if (!attachments || FindRow(attachments, 4, w.e.attachments[k]) < 0)
             {
-                _snprintf_s(attachmentRefusal[i % MAX_WEAPONS], sizeof(attachmentRefusal[0]), _TRUNCATE,
+                _snprintf_s(g_attachmentRefusal[i % MAX_WEAPONS], sizeof(g_attachmentRefusal[0]), _TRUNCATE,
                             "attachment %s is not in mp/attachmentTable.csv (column 4)", w.e.attachments[k]);
-                refusal = attachmentRefusal[i % MAX_WEAPONS];
+                refusal = g_attachmentRefusal[i % MAX_WEAPONS];
             }
         if (!refusal && s.rowCount + rows > STATS_LAST_ROW)
             refusal = "the statsTable is full (the game's weapon list reads rows 0 to 149)";
@@ -958,6 +1155,19 @@ bool Decide(OverrideFindAsset find, void *user, bool zonesSettled, const StringT
     return true;
 }
 
+// The block of a table copy: the one taken before when the game's table no longer points at it and it is large
+// enough (a table loaded again gets its rows in the same block, so the copies never add up), else new title pages.
+bool g_statsRefused = false, g_unlockRefused = false, g_tablesRefused = false;
+format::Cell *TableBlock(format::Cell *held, unsigned &heldBytes, unsigned bytes)
+{
+    if (held && heldBytes >= bytes)
+        return held;
+    format::Cell *cells = static_cast<format::Cell *>(TitleAlloc(bytes));
+    if (cells)
+        heldBytes = bytes;
+    return cells;
+}
+
 format::Cell MakeCell(const char *text)
 {
     format::Cell c;
@@ -976,10 +1186,15 @@ void ApplyStats(StringTableAsset *t)
     int id = 3000;
     for (int r = 0; r < stock; ++r)
         id = (std::max)(id, std::atoi(CellText(t, r, 1)));
-    format::Cell *cells = static_cast<format::Cell *>(malloc(sizeof(format::Cell) * (stock + g_added) * columns));
+    const unsigned bytes = static_cast<unsigned>(sizeof(format::Cell) * (stock + g_added) * columns);
+    const unsigned pagesBefore = TitlePagesFree();
+    format::Cell *cells = TableBlock(g_statsCells, g_statsBytes, bytes);
     if (!cells)
     {
-        Log("statsTable: no memory for the pack rows");
+        if (!g_statsRefused)
+            Log("statsTable: no title memory for the pack rows (%u KB, %u title pages free)", bytes / 1024,
+                pagesBefore);
+        g_statsRefused = true;
         return;
     }
     std::memcpy(cells, t->values, sizeof(format::Cell) * stock * columns);
@@ -1026,14 +1241,13 @@ void ApplyStats(StringTableAsset *t)
     g_statsTable = t;
     g_statsStock = t->values;
     g_statsStockRows = stock;
-    g_statsCells = cells; // left allocated: a table the game may still read never points at freed memory
+    g_statsCells = cells; // never given back: a table the game may still read never points at freed memory
     t->values = cells;
     __sync();
     t->rowCount = row;
-    Log("statsTable: %d pack row(s) added (%d rows; the table copy takes %u KB of the title heap, %u title pages "
-        "free)",
-        row - stock, row, static_cast<unsigned>(sizeof(format::Cell) * (stock + g_added) * columns / 1024),
-        TitlePagesFree());
+    Log("statsTable: %d pack row(s) added (%d rows; the table copy takes %u KB of title memory, title pages %u -> "
+        "%u)",
+        row - stock, row, bytes / 1024, pagesBefore, TitlePagesFree());
 }
 
 void ApplyUnlocks(StringTableAsset *t)
@@ -1042,10 +1256,15 @@ void ApplyUnlocks(StringTableAsset *t)
         return;
     const int columns = t->columnCount;
     const int stock = t->rowCount;
-    format::Cell *cells = static_cast<format::Cell *>(malloc(sizeof(format::Cell) * (stock + g_added) * columns));
+    const unsigned bytes = static_cast<unsigned>(sizeof(format::Cell) * (stock + g_added) * columns);
+    const unsigned pagesBefore = TitlePagesFree();
+    format::Cell *cells = TableBlock(g_unlockCells, g_unlockBytes, bytes);
     if (!cells)
     {
-        Log("unlock table: no memory for the pack rows");
+        if (!g_unlockRefused)
+            Log("unlock table: no title memory for the pack rows (%u KB, %u title pages free)", bytes / 1024,
+                pagesBefore);
+        g_unlockRefused = true;
         return;
     }
     std::memcpy(cells, t->values, sizeof(format::Cell) * stock * columns);
@@ -1070,10 +1289,37 @@ void ApplyUnlocks(StringTableAsset *t)
     t->values = cells;
     __sync();
     t->rowCount = row;
-    Log("unlock table: %d pack row(s) added at rank 0 (%d rows; the table copy takes %u KB of the title heap, %u "
-        "title pages free)",
-        row - stock, row, static_cast<unsigned>(sizeof(format::Cell) * (stock + g_added) * columns / 1024),
-        TitlePagesFree());
+    Log("unlock table: %d pack row(s) added at rank 0 (%d rows; the table copy takes %u KB of title memory, title "
+        "pages %u -> %u)",
+        row - stock, row, bytes / 1024, pagesBefore, TitlePagesFree());
+}
+
+// Whether the table copies that are not in place can both be had: the pages of each new block, with
+// TITLE_FLOOR_PAGES left free after them. Logged once when not.
+bool TablesFit(const StringTableAsset *stats, const StringTableAsset *unlocks)
+{
+    unsigned pages = 0;
+    if (stats->values != g_statsCells && stats->rowCount > 0 && stats->columnCount > 0)
+    {
+        const unsigned bytes =
+            static_cast<unsigned>(sizeof(format::Cell) * (stats->rowCount + g_added) * stats->columnCount);
+        pages += g_statsCells && g_statsBytes >= bytes ? 0u : PagesOf(bytes);
+    }
+    if (unlocks->values != g_unlockCells && unlocks->rowCount > 0 && unlocks->columnCount > 0)
+    {
+        const unsigned bytes =
+            static_cast<unsigned>(sizeof(format::Cell) * (unlocks->rowCount + g_added) * unlocks->columnCount);
+        pages += g_unlockCells && g_unlockBytes >= bytes ? 0u : PagesOf(bytes);
+    }
+    const unsigned free = TitlePagesFree();
+    if (!pages || free >= pages + TITLE_FLOOR_PAGES)
+        return true;
+    if (!g_tablesRefused)
+        Log("pack rows not added: the table copies need %u title pages, %u are free and %u are kept; the pack weapons "
+            "are not in the menus",
+            pages, free, TITLE_FLOOR_PAGES);
+    g_tablesRefused = true;
+    return false;
 }
 
 // The weapon enum with every recorded slot: an added weapon by its name, a slot whose pack is missing, off or refused
@@ -1343,7 +1589,8 @@ void SdSet_Hook(const SdDef *def, void *buffer, int flags, const char *function)
 
 void InstallGuard()
 {
-    if (g_guardInstalled || (!g_added && !g_scanWanted) || !GuardCodeMatches())
+    // Only with a pack weapon added: a slot record without a loaded pack hooks nothing.
+    if (g_guardInstalled || !g_added || !GuardCodeMatches())
         return;
     g_getDetour = Detour(reinterpret_cast<void *>(GUARD_CODE[0].address), SdGet_Hook);
     g_getDetour.Install();
@@ -1418,35 +1665,18 @@ struct FloatExpression
     Statement *expression;
 };
 
-// Title memory, as MmQueryStatistics gives it (4 KB pages).
-struct TitleMemory
-{
-    DWORD length, totalPhysicalPages, kernelPages, titleAvailablePages, titleTotalVirtualBytes,
-        titleReservedVirtualBytes, titlePhysicalPages, titlePoolPages, titleStackPages, titleImagePages, titleHeapPages,
-        titleVirtualPages, titlePageTablePages, titleCachePages;
-    DWORD systemAvailablePages, systemTotalVirtualBytes, systemReservedVirtualBytes, systemPhysicalPages,
-        systemPoolPages, systemStackPages, systemImagePages, systemHeapPages, systemVirtualPages, systemPageTablePages,
-        systemCachePages, highestPhysicalPage;
-};
-extern "C" NTSYSAPI NTSTATUS NTAPI MmQueryStatistics(TitleMemory *);
-
-unsigned TitlePagesFree()
-{
-    TitleMemory m = {};
-    m.length = sizeof(m);
-    return NT_SUCCESS(MmQueryStatistics(&m)) ? static_cast<unsigned>(m.titleAvailablePages) : 0u;
-}
-
-// The memory for filled slots: blocks taken from the title heap only when a pack weapon is listed, kept until the
-// menus they were written into are gone (the frontend menus are loaded again after a match). Build01 took 64 KB
-// blocks up to 1 MB with no look at the title memory. The frontend has about 126 free 4 KB title pages (launch 4 a3,
-// no packs: 125 and 108 at the match transitions). Build01 left 30 and then 12 (its table copies, about 190 KB, and
-// four 64 KB slot blocks; the fifth block was refused by the heap, logged as the 1 MB cap), and the Private Match
-// class editor then froze. So a block is taken only while TITLE_FLOOR_PAGES (256 KB, five times the 12 pages build01
-// ran matches on) stay free after it, and the copies are capped at ARENA_BLOCKS blocks.
+// The memory for filled slots: blocks of title memory (whole pages, TitleAlloc) taken only when a pack weapon is
+// listed, kept until the menus they were written into are gone (the frontend menus are loaded again after a match).
+// Build01 took 64 KB heap blocks up to 1 MB with no look at the title memory. The frontend has about 126 free 4 KB
+// title pages (launch 4 a3, no packs: 125 and 108 at the match transitions). Build01 left 30 and then 12 (its table
+// copies, about 190 KB, and four 64 KB slot blocks; the fifth block was refused by the heap, logged as the 1 MB cap),
+// and the Private Match class editor then froze. So a block is taken only while TITLE_FLOOR_PAGES (256 KB, five
+// times the 12 pages build01 ran matches on) stay free after it, and the copies are capped at ARENA_BLOCKS blocks.
+// Builds 01 to 04 took the table copies and these blocks from the plugin's heap, which grows 64 KB at a time (the
+// 160 KB unlock table copy cost 64 pages in build04, 125 -> 61, and no list could be filled under the floor); in
+// whole pages the copies cost 47.
 const unsigned ARENA_BLOCK = 16 * 1024;
 const unsigned ARENA_BLOCKS = 16; // 256 KB at most
-const unsigned TITLE_FLOOR_PAGES = 64;
 char *g_blocks[ARENA_BLOCKS];
 unsigned g_blockCount = 0, g_blockUsed = 0, g_blocksTaken = 0;
 unsigned g_arenaBytes = 0; // bytes handed out (rounded to 8), for the per-copy figure
@@ -1485,7 +1715,7 @@ void *Alloc(size_t bytes)
         }
         if (!g_blocks[g_blockCount])
         {
-            // a new block from the title heap only while the game keeps its floor of free title pages
+            // a new block of title memory only while the game keeps its floor of free title pages
             const unsigned pages = TitlePagesFree();
             g_allocPages = pages;
             if (pages < TITLE_FLOOR_PAGES + ARENA_BLOCK / 4096u)
@@ -1493,10 +1723,10 @@ void *Alloc(size_t bytes)
                 g_allocWhy = "title memory is low";
                 return nullptr;
             }
-            g_blocks[g_blockCount] = static_cast<char *>(malloc(ARENA_BLOCK));
+            g_blocks[g_blockCount] = static_cast<char *>(TitleAlloc(ARENA_BLOCK));
             if (!g_blocks[g_blockCount])
             {
-                g_allocWhy = "the title heap refused a block";
+                g_allocWhy = "the title pool refused a block";
                 return nullptr;
             }
             ++g_blocksTaken;
@@ -1518,8 +1748,8 @@ struct Fill
     uint32_t value;
     unsigned weapon;
 };
-const unsigned MAX_FILLS = 96;
-Fill g_fills[MAX_FILLS];
+const unsigned MAX_FILLS = 48;
+Fill *g_fills = nullptr; // [MAX_FILLS], in the packs' block
 unsigned g_fillCount = 0;
 // Every field written, to put back at teardown when still in place.
 struct Write
@@ -1527,8 +1757,10 @@ struct Write
     uint32_t *field;
     uint32_t stock, value;
 };
-const unsigned MAX_WRITES = 1536;
-Write g_writes[MAX_WRITES];
+// A filled slot writes 12 or 13 fields (build01 and build02 logs), and the slot memory holds about nine slots.
+const unsigned MAX_WRITES = 384;
+const unsigned LIST_WRITES = 128; // one list's writes, gathered behind the written ones before any is written
+Write *g_writes = nullptr; // [MAX_WRITES], in the packs' block
 unsigned g_writeCount = 0;
 uint32_t g_menuSignature = 0;
 unsigned g_menuLines = 0;
@@ -2108,7 +2340,8 @@ void FillMenu(uint32_t menu, const StringTableAsset *stats)
             unsigned first, count, bytes;
         } planned[32];
         unsigned plannedCount = 0;
-        static Write writes[512];
+        Write *const writes = g_writes + g_writeCount;
+        const unsigned writeCapacity = (std::min)(LIST_WRITES, MAX_WRITES - g_writeCount);
         unsigned count = 0;
         const ArenaMark listMark = Mark();
         const char *failWeapon = nullptr;
@@ -2154,13 +2387,11 @@ void FillMenu(uint32_t menu, const StringTableAsset *stats)
             Merge m = {weaponOf[used], w.e.base, false, nullptr, false};
             for (int k = 0; k < stride && !m.fail; ++k)
                 if (!MergeItem(m, items[head + used * stride + k], items[head + target * stride + k], writes, count,
-                               ARRAYSIZE(writes)) &&
+                               writeCapacity) &&
                     !m.fail)
-                    m.Fail("the list's write record (512 fields) is full"); // never a slot with some items left out
+                    m.Fail("the write record is full"); // never a slot with some items left out
             if (!m.fail && count == first)
                 m.Fail("nothing to change");
-            if (!m.fail && g_writeCount + count > MAX_WRITES)
-                m.Fail("the write record is full");
             if (m.fail)
             {
                 failWeapon = w.e.name, failWhy = m.why ? m.why : "the copy failed", failMemory = m.memory;
@@ -2185,9 +2416,7 @@ void FillMenu(uint32_t menu, const StringTableAsset *stats)
         }
         if (!plannedCount)
             continue;
-        // everything is allocated and gathered: write the list
-        for (unsigned k = 0; k < count; ++k)
-            g_writes[g_writeCount + k] = writes[k];
+        // everything is allocated and gathered (the writes already stand behind the record): write the list
         for (unsigned q = 0; q < plannedCount; ++q)
         {
             const Planned &pl = planned[q];
@@ -2213,7 +2442,7 @@ void FillMenu(uint32_t menu, const StringTableAsset *stats)
 
 void ApplyMenus(const StringTableAsset *stats)
 {
-    if (!g_added || !stats)
+    if (!g_added || !stats || !g_writes || !g_fills)
         return;
     const uint32_t *count = reinterpret_cast<const uint32_t *>(UI_MENU_COUNT);
     const uint32_t *menus = reinterpret_cast<const uint32_t *>(UI_MENUS);
@@ -2259,48 +2488,164 @@ void ApplyMenus(const StringTableAsset *stats)
                 g_fillCount - fillsBefore, g_arenaBytes - bytesBefore, g_arenaBytes, g_blocksTaken, ARENA_BLOCKS,
                 pagesBefore, TitlePagesFree(), TITLE_FLOOR_PAGES);
 }
+// The packs' block: every record in one piece of title memory (about 31 KB, 8 pages).
+struct Carve
+{
+    size_t at;
+    template <class T> size_t Take(unsigned count)
+    {
+        at = (at + 7u) & ~static_cast<size_t>(7u);
+        const size_t here = at;
+        at += sizeof(T) * count;
+        return here;
+    }
+};
+
+// Drops every pointer into title memory (the memory itself is the title's and is left alone).
+void DropBlock()
+{
+    InterlockedExchange(&g_ready, 0);
+    g_packs = nullptr;
+    g_weapons = nullptr;
+    g_state = nullptr;
+    g_slotInstalled = nullptr;
+    g_enumEntries = nullptr;
+    g_slotNames = nullptr;
+    g_fallbackNames = nullptr;
+    g_attachmentRefusal = nullptr;
+    g_memoryReason = nullptr;
+    g_zoneMemory = nullptr;
+    g_fills = nullptr;
+    g_writes = nullptr;
+    g_packCount = g_loadCount = g_weaponCount = g_stateCount = g_zoneMemoryCount = 0;
+    g_fillCount = g_writeCount = 0;
+    for (unsigned i = 0; i < ARENA_BLOCKS; ++i)
+        g_blocks[i] = nullptr;
+    g_blockCount = g_blockUsed = g_blocksTaken = g_arenaBytes = 0;
+}
+
+// The first time the frontend asks for the pack zones, on the frame thread: takes the packs' block from title memory
+// and reads the slot record, the zone memory record and the packs weapons_on names. False while there is nothing to
+// do (weapons_on names nothing) or it could not be done; the plugin's constructor, a system thread, never comes here.
+bool Prepare()
+{
+    if (!g_wanted || g_prepareFailed)
+        return false;
+    if (g_ready)
+        return true;
+    if (KeGetCurrentProcessType() != PROCESS_TITLE)
+        return false;
+    unsigned titleBefore = 0, systemBefore = 0;
+    PagesFree(titleBefore, systemBefore);
+    Carve c = {0};
+    const size_t packs = c.Take<Pack>(MAX_PACKS), weapons = c.Take<Weapon>(MAX_WEAPONS),
+                 state = c.Take<wp::StateEntry>(wp::MAX_SLOTS), installed = c.Take<bool>(wp::MAX_SLOTS),
+                 entries = c.Take<format::EnumEntry>(ENUM_CAPACITY), names = c.Take<const char *>(wp::MAX_SLOTS),
+                 fallbacks = c.Take<char[wp::FIELD_CAPACITY]>(wp::MAX_SLOTS),
+                 attachment = c.Take<char[96]>(MAX_WEAPONS), reason = c.Take<char[192]>(MAX_PACKS),
+                 zones = c.Take<ZoneMemory>(MAX_ZONE_MEMORY), fills = c.Take<Fill>(MAX_FILLS),
+                 writes = c.Take<Write>(MAX_WRITES);
+    const unsigned pages = PagesOf(c.at);
+    char *block = titleBefore >= pages + PACK_TITLE_PAGES + TITLE_FLOOR_PAGES ? static_cast<char *>(TitleAlloc(c.at))
+                                                                               : nullptr;
+    if (!block)
+    {
+        g_prepareFailed = true;
+        Log("no pack is loaded: %u title pages free, and the packs need %u for their records, %u for the table copies "
+            "and %u kept free",
+            titleBefore, pages, PACK_TITLE_PAGES, TITLE_FLOOR_PAGES);
+        return false;
+    }
+    g_packs = reinterpret_cast<Pack *>(block + packs);
+    g_weapons = reinterpret_cast<Weapon *>(block + weapons);
+    g_state = reinterpret_cast<wp::StateEntry *>(block + state);
+    g_slotInstalled = reinterpret_cast<bool *>(block + installed);
+    g_enumEntries = reinterpret_cast<format::EnumEntry *>(block + entries);
+    g_slotNames = reinterpret_cast<const char **>(block + names);
+    g_fallbackNames = reinterpret_cast<char (*)[wp::FIELD_CAPACITY]>(block + fallbacks);
+    g_attachmentRefusal = reinterpret_cast<char (*)[96]>(block + attachment);
+    g_memoryReason = reinterpret_cast<char (*)[192]>(block + reason);
+    g_zoneMemory = reinterpret_cast<ZoneMemory *>(block + zones);
+    g_fills = reinterpret_cast<Fill *>(block + fills);
+    g_writes = reinterpret_cast<Write *>(block + writes);
+    ReadState();
+    ReadZoneMemory();
+    ReadPacks();
+    g_scanWanted = false;
+    for (unsigned k = 0; k < g_stateCount; ++k)
+        g_scanWanted = g_scanWanted || (g_state[k].used && !Installed(g_state[k].base));
+    unsigned titleAfter = 0, systemAfter = 0;
+    PagesFree(titleAfter, systemAfter);
+    Log("%u pack(s) read, %u weapon(s) named, %u recorded slot(s); records: %u bytes of title memory (title pages %u "
+        "-> %u, system pages %u -> %u)",
+        g_packCount, g_weaponCount, g_stateCount, static_cast<unsigned>(c.at), titleBefore, titleAfter, systemBefore,
+        systemAfter);
+    __sync();
+    InterlockedExchange(&g_ready, 1);
+    return true;
+}
 } // namespace
 
+// Plugin start (the Overrides constructor, a system thread): nothing is read and nothing is taken here. A block
+// taken on this thread, and every static record of this file, would come out of the system pool.
 void WeaponPacksRead()
 {
-    g_packCount = 0;
-    g_loadCount = 0;
-    g_weaponCount = 0;
-    g_stateCount = 0;
+    DropBlock();
+    g_prepareFailed = false;
     g_stateChanged = false;
     g_decided = false;
     g_added = 0;
     g_logLines = 0;
-    ReadState();
-    ReadZoneMemory();
-    ReadPacks();
     g_scanDone = 0;
     g_scanChanged = 0;
     g_scanWanted = false;
-    for (unsigned k = 0; k < g_stateCount; ++k)
-        g_scanWanted = g_scanWanted || (g_state[k].used && !Installed(g_state[k].base));
-    if (!g_packCount && !g_stateCount)
+    g_zoneMemoryChanged = false;
+    g_statsTable = g_unlockTable = nullptr;
+    g_statsCells = g_statsStock = g_unlockCells = g_unlockStock = nullptr;
+    g_statsBytes = g_unlockBytes = g_packZoneBytes = 0;
+    g_statsRefused = g_unlockRefused = g_tablesRefused = false;
+    g_enum = nullptr;
+    g_enumStock = nullptr;
+    g_enumStockCount = 0;
+    g_weaponField[0] = g_setupField[0] = '\0';
+    g_classArrayCount = 0;
+    g_playerDef = nullptr;
+    g_menuSignature = 0;
+    g_menuLines = 0;
+    g_blockedLines = 0;
+    g_wanted = Config::GetWeaponsOnCount() != 0;
+    if (g_wanted)
+    {
+        Log("weapons_on names %u entr%s: the packs are read at the frontend, into title memory", Config::GetWeaponsOnCount(),
+            Config::GetWeaponsOnCount() == 1 ? "y" : "ies");
         return;
-    Log("%u pack(s) on, %u weapon(s) to add, %u recorded slot(s)", g_packCount, g_weaponCount, g_stateCount);
+    }
+    const unsigned folders = CountPackFolders();
+    if (folders)
+        Log("%u pack folder(s) installed, none loaded: a pack loads only when codxe.json \"weapons_on\" names it (or "
+            "one of its weapons); nothing of the packs is read, hooked or changed",
+            folders);
 }
 
 unsigned WeaponPacksZoneCount()
 {
-    return g_loadCount;
+    return Prepare() ? g_loadCount : 0u;
 }
 
 const char *WeaponPacksZoneAt(unsigned index)
 {
-    return index < g_loadCount ? g_packs[g_loadOrder[index]].zone : "";
+    return g_ready && index < g_loadCount ? g_packs[g_loadOrder[index]].zone : "";
 }
 
 const char *WeaponPacksLabelAt(unsigned index)
 {
-    return index < g_loadCount ? g_packs[g_loadOrder[index]].folder : "";
+    return g_ready && index < g_loadCount ? g_packs[g_loadOrder[index]].folder : "";
 }
 
 bool WeaponPacksZonePath(const char *zone, char *path, size_t capacity)
 {
+    if (!g_ready)
+        return false;
     for (unsigned i = 0; zone && i < g_packCount; ++i)
         if (g_packs[i].load && _stricmp(g_packs[i].zone, zone) == 0)
         {
@@ -2323,7 +2668,14 @@ bool WeaponPacksTableStandsOn(const void *asset, const void *values)
 
 void WeaponPacksApply(OverrideFindAsset find, void *user, bool zonesSettled)
 {
-    if (!find || (!g_packCount && !g_stateCount))
+    // Without a pack zone to load nothing is looked up or changed: no table, no enum, no hook. A slot record alone
+    // (its packs not named in weapons_on, or refused) changes nothing either.
+    if (!find || !Prepare())
+        return;
+    if (g_zoneMemoryChanged)
+        WriteZoneMemory();
+    g_zoneMemoryChanged = false;
+    if (!g_loadCount || (g_decided && !g_added))
         return;
     StringTableAsset *stats = static_cast<StringTableAsset *>(find(user, TYPE_STRINGTABLE, STATS_TABLE));
     StringTableAsset *unlocks = static_cast<StringTableAsset *>(find(user, TYPE_STRINGTABLE, UNLOCK_TABLE));
@@ -2334,24 +2686,29 @@ void WeaponPacksApply(OverrideFindAsset find, void *user, bool zonesSettled)
     SdEnum *e = WeaponEnum(set);
     if (!e)
         return;
-    FindClassFields(set, e);
     if (!g_decided)
     {
         if (!Decide(find, user, zonesSettled, stats, unlocks, e))
             return;
         g_decided = true;
+        if (!g_added)
+        {
+            Log("no pack weapon was added: no table, no player data entry and no hook is changed");
+            return;
+        }
     }
-    if (g_added)
-    {
-        ApplyStats(stats);
-        ApplyUnlocks(unlocks);
-    }
+    // Both table copies or nothing: a weapon with a statsTable row and no unlock row, or a player data entry and no
+    // row, is never left behind.
+    if (!TablesFit(stats, unlocks))
+        return;
+    FindClassFields(set, e);
+    ApplyStats(stats);
+    ApplyUnlocks(unlocks);
+    if (stats->values != g_statsCells || unlocks->values != g_unlockCells)
+        return;
     InstallGuard();
     if (InterlockedExchange(&g_scanChanged, 0))
         WriteState();
-    if (g_zoneMemoryChanged)
-        WriteZoneMemory();
-    g_zoneMemoryChanged = false;
     ApplyEnum(e, stats, unlocks);
     ApplyMenus(stats);
 }
@@ -2370,8 +2727,55 @@ bool WeaponPacksZoneMemoryFree(unsigned &bytes)
     return true;
 }
 
+bool WeaponPacksPagesFree(unsigned &title, unsigned &system)
+{
+    return PagesFree(title, system);
+}
+
+// System pool watch (frame thread, every 5 s): a change of the free system pages is logged, with where the title
+// is. CodXe's own system-pool block is the page arena taken at start (logged then); a drop later, above all in a
+// match, is taken by someone else (XAM, the guide, Live) or by CodXe's heap, and is logged as found.
+unsigned g_poolLast = 0, g_poolLines = 0;
+DWORD g_poolTick = 0;
+
+void WeaponPacksWatchSystemPool(bool match)
+{
+    const DWORD now = GetTickCount();
+    if (now - g_poolTick < 5000u)
+        return;
+    g_poolTick = now;
+    unsigned title = 0, system = 0;
+    if (!PagesFree(title, system))
+        return;
+    if (g_poolLast && system != g_poolLast && g_poolLines < 200u)
+    {
+        ++g_poolLines;
+        WeaponPacksLogMemory(match ? "system pages changed, in a match" : "system pages changed, at the frontend");
+    }
+    g_poolLast = system;
+}
+
+void WeaponPacksLogMemory(const char *when)
+{
+    unsigned title = 0, system = 0, zone = 0;
+    PagesFree(title, system);
+    const bool known = WeaponPacksZoneMemoryFree(zone);
+    codxe_log::Print("[codxe][IW5][Memory] %s: system pages %u free, title pages %u free, zone memory %s%u KB free "
+                     "(process type %u)\n",
+                     when ? when : "?", system, title, known ? "" : "(not read) ", zone / 1024u,
+                     static_cast<unsigned>(KeGetCurrentProcessType()));
+}
+
+// The budget check before a pack zone is requested (frame thread). All three must hold, else the pack is refused
+// with a log line and its weapons are left out:
+// - system pages: SYSTEM_FLOOR_PAGES free (the dashboard, the guide, the profile pages and Xbox Live sign-in);
+// - title pages: the table copies and the floor of the Create-a-Class copies;
+// - zone memory: what the zone needs (learned at an earlier load, else twice its mod.ff), and weapons_keep_free_mb
+//   left free after it for the map of a match. Every pack let in before counts, loaded or still loading.
 bool WeaponPacksZoneAllowed(const char *zone, unsigned freeBytes, bool known)
 {
+    if (!g_ready)
+        return true;
     for (unsigned i = 0; zone && i < g_packCount; ++i)
     {
         Pack &p = g_packs[i];
@@ -2379,25 +2783,42 @@ bool WeaponPacksZoneAllowed(const char *zone, unsigned freeBytes, bool known)
             continue;
         const ZoneMemory *learned = FindZoneMemory(p.folder);
         const unsigned need = learned ? learned->bytes : p.fileBytes * 2u;
-        if (!known)
+        const unsigned keep = Config::GetWeaponsKeepFreeMb() << 20;
+        unsigned title = 0, system = 0;
+        PagesFree(title, system);
+        char *reason = g_memoryReason[i % MAX_PACKS];
+        const size_t capacity = sizeof(g_memoryReason[0]);
+        reason[0] = '\0';
+        if (system < SYSTEM_FLOOR_PAGES)
+            _snprintf_s(reason, capacity, _TRUNCATE,
+                        "its pack zone was not loaded: %u system pages are free and %u are kept for the dashboard, the "
+                        "guide and Xbox Live",
+                        system, SYSTEM_FLOOR_PAGES);
+        else if (title < PACK_TITLE_PAGES + TITLE_FLOOR_PAGES && !g_statsCells)
+            _snprintf_s(reason, capacity, _TRUNCATE,
+                        "its pack zone was not loaded: %u title pages are free; the table copies need %u and %u are "
+                        "kept",
+                        title, PACK_TITLE_PAGES, TITLE_FLOOR_PAGES);
+        else if (!known)
+            _snprintf_s(reason, capacity, _TRUNCATE,
+                        "its pack zone was not loaded: the zone memory does not read as expected (not the TU24 title)");
+        else if (freeBytes < need || freeBytes - need < keep)
+            _snprintf_s(reason, capacity, _TRUNCATE,
+                        "its pack zone was not loaded: it needs %u KB of zone memory (%s), %u KB are free and %u MB "
+                        "are kept for the map (weapons_keep_free_mb)",
+                        need / 1024, learned ? "learned" : "estimate", freeBytes / 1024, keep >> 20);
+        if (!reason[0])
         {
-            Log("pack %s: zone memory unknown (the pool does not read as expected); the zone loads", p.folder);
+            g_packZoneBytes += need;
+            Log("pack %s: zone needs %u KB (%s); %u KB free, %u MB kept; system pages %u (%u kept), title pages %u "
+                "(%u kept): loads (pack zones so far: %u KB)",
+                p.folder, need / 1024, learned ? "learned at an earlier load" : "estimate: twice mod.ff",
+                freeBytes / 1024, keep >> 20, system, SYSTEM_FLOOR_PAGES, title, PACK_TITLE_PAGES + TITLE_FLOOR_PAGES,
+                g_packZoneBytes / 1024);
             return true;
         }
-        if (freeBytes >= need && freeBytes - need >= MIN_FREE_AFTER)
-        {
-            Log("pack %s: zone needs %u KB (%s), %u KB free: loads", p.folder, need / 1024,
-                learned ? "learned at an earlier load" : "estimate: twice mod.ff", freeBytes / 1024);
-            return true;
-        }
-        static char reason[MAX_PACKS][128];
-        const unsigned r = static_cast<unsigned>(&p - g_packs) % MAX_PACKS;
-        _snprintf_s(reason[r], sizeof(reason[r]), _TRUNCATE,
-                    "its pack zone was not loaded: it needs %u KB of zone memory (%s) and %u KB are free (4 MB are "
-                    "kept)",
-                    need / 1024, learned ? "learned" : "estimate", freeBytes / 1024);
-        p.memoryRefusal = reason[r];
-        Log("pack %s refused: %s", p.folder, reason[r]);
+        p.memoryRefusal = reason;
+        Log("pack %s refused: %s", p.folder, reason);
         return false;
     }
     return true;
@@ -2405,10 +2826,11 @@ bool WeaponPacksZoneAllowed(const char *zone, unsigned freeBytes, bool known)
 
 void WeaponPacksNoteZoneMemory(const char *label, unsigned used)
 {
-    if (!label || !label[0] || !used)
+    // The record is kept only while packs are wanted: without them nothing is written to the state folder.
+    if (!g_ready || !label || !label[0] || !used)
         return;
     ZoneMemory *z = const_cast<ZoneMemory *>(FindZoneMemory(label));
-    if (!z && g_zoneMemoryCount < ARRAYSIZE(g_zoneMemory))
+    if (!z && g_zoneMemoryCount < MAX_ZONE_MEMORY)
     {
         z = &g_zoneMemory[g_zoneMemoryCount++];
         Copy(z->label, sizeof(z->label), label);
@@ -2431,7 +2853,8 @@ void WeaponPacksTeardown()
     g_guardInstalled = false;
     unsigned restored = 0;
     // menu fields still holding a copy (the copies themselves are left allocated: a menu may still be drawing)
-    for (unsigned i = g_writeCount; i-- > 0;)
+    // (the record is title memory: read only while it is still there)
+    for (unsigned i = g_writeCount; g_writes && Valid(g_writes, sizeof(Write) * MAX_WRITES) && i-- > 0;)
     {
         const Write &w = g_writes[i];
         if (Valid(w.field, 4) && *w.field == w.value)
@@ -2442,21 +2865,23 @@ void WeaponPacksTeardown()
     }
     g_writeCount = 0;
     g_fillCount = 0;
-    if (g_enum && Valid(g_enum, sizeof(SdEnum)) && g_enum->entries == g_enumEntries)
+    if (g_enum && g_enumEntries && Valid(g_enum, sizeof(SdEnum)) && g_enum->entries == g_enumEntries)
     {
         g_enum->entryCount = g_enumStockCount;
         __sync();
         g_enum->entries = g_enumStock;
         ++restored;
     }
-    if (g_statsTable && Valid(g_statsTable, sizeof(StringTableAsset)) && g_statsTable->values == g_statsCells)
+    if (g_statsTable && g_statsCells && Valid(g_statsTable, sizeof(StringTableAsset)) &&
+        g_statsTable->values == g_statsCells)
     {
         g_statsTable->rowCount = g_statsStockRows;
         __sync();
         g_statsTable->values = g_statsStock;
         ++restored;
     }
-    if (g_unlockTable && Valid(g_unlockTable, sizeof(StringTableAsset)) && g_unlockTable->values == g_unlockCells)
+    if (g_unlockTable && g_unlockCells && Valid(g_unlockTable, sizeof(StringTableAsset)) &&
+        g_unlockTable->values == g_unlockCells)
     {
         g_unlockTable->rowCount = g_unlockStockRows;
         __sync();

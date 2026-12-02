@@ -64,6 +64,21 @@ void OverridesApplyRegisteredImage(const char *name, const void *registered);
 // Writes each noted image whose texture is now set up (frame thread, every frame; no database lookup, no heap).
 // The periodic pass stays the fallback.
 void OverridesApplyPendingImages();
+// What CodXe's image work costs (build12): the parts timed, OverridesCostNow() at the start of one and
+// OverridesCostAdd(kind, start) at its end, on any thread; a [Cost] line every 10 s when anything ran.
+enum
+{
+    COST_HOOK,        // the stream hook (stream threads), its writes included
+    COST_HOOK_FILE,   // the hook's file opens and reads
+    COST_FRAME_WRITE, // the frame thread's image writes
+    COST_FRAME_FILE,  // their file opens and reads
+    COST_CHECK,       // the frame thread's checks against the file's hashes
+    COST_SCALE,       // the camo set's scale pass
+    COST_KINDS
+};
+__int64 OverridesCostNow();
+void OverridesCostAdd(unsigned kind, __int64 since);
+void OverridesCostReport();
 // Diagnostic: logs, on each change, whether the loaded script entry of each served .gscbin name carries the mod's
 // bytecode. Frame thread, database idle (the caller's lookup); no heap.
 void OverridesScriptCheck(OverrideFindAsset find, void *user);
@@ -86,7 +101,10 @@ void OverridesApplyGametypeList(OverrideFindAsset find, void *user);
 bool OverridesGtnwScriptServed();
 // A camo set picture (camo_set.cpp; constructor only). False when a mod or the images folder carries that image, or
 // when the camo set's 26 images are used up.
-bool OverridesAddCamoImage(const char *asset, const char *path);
+bool OverridesAddCamoImage(const char *asset, const char *path, bool expAdjust);
+// 16 KB of scratch for a reader that runs in the Overrides constructor (never later: it is the frame thread's row
+// buffer). Use it instead of the stack (a system thread's, small) or the heap (the system pool's).
+char *OverridesConstructorScratch(size_t &capacity);
 // The mode's description in the Alternate game modes menu (localize entry OBJECTIVES_GTNW, which the menu shows for
 // the gtnw row): in the frontend, while this module's gtnw row is in the mode table, the game's text followed by a
 // note that the mode needs a map with a nuke site (or that its script is not loaded); the game's own text in a match. Teardown puts it back. Frame

@@ -244,12 +244,17 @@ bool PluginManager::LoadPlugin(const GameInfo *info)
     return true;
 }
 
+void (*g_after_plugin_unload)() = nullptr;
+void (*g_on_module_unload)() = nullptr;
+
 void PluginManager::ResetCurrentPlugin()
 {
     if (m_current_plugin)
     {
         DbgPrint("[codxe][PluginManager] Unloading plugin.\n");
         m_current_plugin.reset();
+        if (g_after_plugin_unload)
+            g_after_plugin_unload();
         Detour::ResetTrampolinePool(m_trampoline_pool_baseline);
         DbgPrint("[codxe][PluginManager] Plugin unloaded.\n");
     }

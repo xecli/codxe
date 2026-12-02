@@ -72,6 +72,7 @@ bool InitializeStandaloneProfile();
 unsigned char *HeldPageArena();
 void RestoreTitleWrites();
 void AdoptPageArena(unsigned char *arena);
+void DropPageArena();
 void StandaloneFrame(int localClient);
 void StandaloneStart(int localClient);
 unsigned StandalonePartyStartCustom();
@@ -387,6 +388,19 @@ void ResetState()
               reinterpret_cast<DWORD>(arena));
 }
 } // namespace
+
+// The module is being unloaded (no title runs): what CustomMaps keeps between titles goes back, the page arena (its
+// system pages) and the state copy. While the module stays loaded both are kept and used again by the next title.
+void CustomMapsReleaseResident()
+{
+    unsigned char *arena = iw5_normal_file::HeldPageArena();
+    iw5_normal_file::DropPageArena();
+    if (arena)
+        XPhysicalFree(arena);
+    free(g_state_copy);
+    g_state_copy = nullptr;
+    g_state_copy_bytes = 0;
+}
 
 bool CustomMaps::Installed()
 {

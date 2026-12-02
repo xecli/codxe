@@ -14,6 +14,7 @@ char Config::weapons_on[Config::MAX_LIST][Config::LIST_TEXT] = {};
 unsigned Config::weapons_on_count = 0;
 char Config::weapons_off[Config::MAX_LIST][Config::LIST_TEXT] = {};
 unsigned Config::weapons_off_count = 0;
+unsigned Config::weapons_keep_free_mb = 48;
 char Config::camo_set[64] = {};
 char Config::camos[16][64] = {};
 unsigned Config::camo_count = 0;
@@ -162,6 +163,7 @@ Config::~Config()
     base_mod_count = 0;
     weapons_on_count = 0;
     weapons_off_count = 0;
+    weapons_keep_free_mb = 48;
     camo_set[0] = '\0';
     camo_count = 0;
     menu_theme[0] = '\0';
@@ -207,6 +209,11 @@ void Config::AddListEntry(const char *key, const WCHAR *name, char (*list)[LIST_
         return;
     }
     strcpy_s(list[count++], text);
+}
+
+unsigned Config::GetWeaponsKeepFreeMb()
+{
+    return weapons_keep_free_mb;
 }
 
 unsigned Config::GetWeaponsOnCount()
@@ -313,6 +320,7 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
     base_mod_count = 0;
     weapons_on_count = 0;
     weapons_off_count = 0;
+    weapons_keep_free_mb = 48;
     camo_set[0] = '\0';
     camo_count = 0;
     offline_unlock = false;
@@ -348,6 +356,14 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
             {
                 if (token == config_json::TOKEN_STRING)
                     AddListEntry("weapons_off", text, weapons_off, weapons_off_count, MAX_LIST);
+            }
+            else if (wcscmp(key, L"weapons_keep_free_mb") == 0)
+            {
+                const int mb = token == config_json::TOKEN_NUMBER ? _wtoi(text) : -1;
+                if (mb >= 16 && mb <= 64)
+                    weapons_keep_free_mb = static_cast<unsigned>(mb);
+                else
+                    DbgPrint("[codxe][Config] WARNING: weapons_keep_free_mb must be a number from 16 to 64; 48 kept\n");
             }
             else if (wcscmp(key, L"camo_set") == 0 && token == config_json::TOKEN_STRING)
                 wcstombs_s(nullptr, camo_set, ARRAYSIZE(camo_set), text, _TRUNCATE);

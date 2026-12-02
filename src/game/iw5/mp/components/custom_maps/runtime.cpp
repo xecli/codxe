@@ -94,6 +94,7 @@ namespace iw5_normal_file
 namespace
 {
 namespace tu24 = iw5::mp::tu24;
+std::uint32_t PickerZoneListKey(); // a number that changes when a zone is loaded or freed
 bool StaticActive = false, StaticBound = false;
 iw5_native_guard::InstalledHooks Hooks = {};
 
@@ -2053,7 +2054,11 @@ void ServerFrameHook(int localClient)
     // An images-folder or mod image noted at its registration is written on the first frame its texture is set
     // up (no database lookup), before the periodic pass below.
     if (localClient == 0 && titleIsMw3)
+    {
         ::iw5::mp::OverridesApplyPendingImages();
+        // (the connection state word, as the pass reads it; the title's own data)
+        ::iw5::mp::WeaponPacksWatchSystemPool(*reinterpret_cast<const volatile std::uint32_t *>(0x8271366Cu) != 0u);
+    }
     if (localClient == 0 && titleIsMw3)
         PickerHoldOnlineWrites(); // before the first online download can complete
     if (localClient == 0 && (!(PickerFrameSerial & 31u) || (PickerPassPending && !(PickerFrameSerial & 3u))) &&
@@ -2100,7 +2105,7 @@ void ServerFrameHook(int localClient)
         ::iw5::mp::OverridesApplyModeRows(PickerOverrideFind, 0);
         ::iw5::mp::OverridesApplyMatchRulesGametypes(PickerOverrideFind, 0);
         ::iw5::mp::WeaponPacksApply(PickerOverrideFind, 0, PickerPreviewIssued);
-        ::iw5::mp::CamoSetApply(PickerOverrideFind, 0);
+        ::iw5::mp::CamoSetApply(PickerOverrideFind, 0, PickerZoneListKey());
         ::iw5::mp::OverridesApplyGametypeList(PickerOverrideFind, 0);
         ::iw5::mp::OverridesApplyModeDescription(PickerOverrideFind, 0, passConnection == 0u);
         ::iw5::mp::OverridesSaveMapSites();
@@ -2464,6 +2469,12 @@ unsigned char *HeldPageArena()
     return 0;
 #endif
 }
+void DropPageArena()
+{
+#if defined(IW5_NATIVE_PICKER)
+    PickerPageStorage = 0;
+#endif
+}
 void AdoptPageArena(unsigned char *arena)
 {
 #if defined(IW5_NATIVE_PICKER)
@@ -2811,6 +2822,8 @@ void PickerPreviewZonesSettled(unsigned k)
             PickerPreviewResident[PickerPreviewResidentCount++] = i;
     DiagPrint("[codxe][IW5][CustomMaps] preview-zones loaded=%u of %u class=%u\n", PickerPreviewResidentCount,
               k > PickerPreviewFirst ? k - PickerPreviewFirst : 0u, PickerPreviewClass);
+    // The frontend zones (mods, packs, codxe_ui, previews) are in: what is free at the main menu.
+    ::iw5::mp::WeaponPacksLogMemory("main menu");
 }
 // A request whose material cost the planner has still to learn: its name (fixed for the launch), the pool use before
 // it, and whether it adds to that name's cost (preview zone batches).

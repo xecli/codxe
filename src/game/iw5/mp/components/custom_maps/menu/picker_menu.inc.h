@@ -87,7 +87,8 @@ bool AcquirePickerPageArena()
     // The calling thread's process pays: the system pool, since the plugin is constructed on a system thread
     // (the title pool is taken whole by the game at start). Leave a margin rather than take the last pages.
     const DWORD available = process == 2u ? before.systemAvailablePages : before.titleAvailablePages;
-    if (queried < 0 || available < pages + PickerPageArenaReservePages)
+    if (queried < 0 || available < pages + PickerPageArenaReservePages ||
+        !::iw5::mp::CodxeMemoryAllows(static_cast<unsigned>(PickerPageStorageBytes), "custom maps page arena"))
     {
         DbgPrint("[codxe][IW5][CustomMaps] gate=page-arena refused reason=pool-too-small available-pages=%u "
                  "need-pages=%u margin-pages=%u\n",

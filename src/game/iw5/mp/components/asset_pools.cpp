@@ -2,6 +2,7 @@
 #include "common/log.h"
 #include "asset_pools.h"
 #include "devtools.h"
+#include "weapon_packs.h"
 
 #include <cstdarg>
 
@@ -229,7 +230,9 @@ void AssetPoolsExtend()
     if (!total)
         return;
     unsigned char *const block =
-        static_cast<unsigned char *>(XPhysicalAlloc(total, MAXULONG_PTR, 0, PAGE_READWRITE));
+        CodxeMemoryAllows(total, "asset pools")
+            ? static_cast<unsigned char *>(XPhysicalAlloc(total, MAXULONG_PTR, 0, PAGE_READWRITE))
+            : nullptr;
     MemoryCounters after = {};
     after.length = sizeof(after);
     MmQueryStatistics(&after);

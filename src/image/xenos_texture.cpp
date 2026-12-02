@@ -381,6 +381,146 @@ bool TileTextureRows(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_
     return true;
 }
 
+void GetPackedMipOffset(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t &xBlocks,
+                        uint32_t &yBlocks)
+{
+    xBlocks = yBlocks = 0;
+    const TextureFormatInfo *formatInfo = GetTextureFormatInfo(gpuFormat);
+    const uint32_t tailLevel = GetMipTailBaseLevel(width, height);
+    if (formatInfo == NULL || mipLevel < tailLevel)
+        return;
+    const uint32_t log2Width = Log2Ceil(width), log2Height = Log2Ceil(height);
+    const uint32_t packedLevel = mipLevel - tailLevel;
+    uint32_t x, y;
+    if (packedLevel < 3u)
+    {
+        if (log2Width > log2Height)
+        {
+            x = 0u;
+            y = 16u >> packedLevel;
+        }
+        else
+        {
+            x = 16u >> packedLevel;
+            y = 0u;
+        }
+    }
+    else if (log2Width > log2Height)
+    {
+        x = (1u << (log2Width - tailLevel)) >> (packedLevel - 2u);
+        y = 0u;
+    }
+    else
+    {
+        x = 0u;
+        y = (1u << (log2Height - tailLevel)) >> (packedLevel - 2u);
+    }
+    xBlocks = x / formatInfo->blockWidth;
+    yBlocks = y / formatInfo->blockHeight;
+}
+
+bool GetLevelPlace(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
+                   bool packedMips, bool hasMipAddress, LevelPlace &place)
+{
+    place.inMips = false;
+    place.offset = place.pitchBlocks = place.xBlocks = place.yBlocks = 0;
+    const TextureFormatInfo *formatInfo = GetTextureFormatInfo(gpuFormat);
+    if (formatInfo == NULL || mipLevel >= 16u)
+        return false;
+    const uint32_t tail = packedMips ? GetMipTailBaseLevel(width, height) : 16u;
+    if (mipLevel == 0u)
+        place.pitchBlocks = CalculateLevelLayout(width, height, 0u, *formatInfo, basePitch).storedWidthBlocks;
+    else if (tail == 0u)
+    {
+        // The top level is in the tail: the levels after it share one tail of their own, laid out as a level 0 of
+        // power-of-two edges, at the mip address (or in the top level's block when the texture has none).
+        place.inMips = hasMipAddress;
+        place.pitchBlocks = AlignTo(max(1u, DivideRoundUp(NextPow2(width), formatInfo->blockWidth)), 32u);
+    }
+    else
+    {
+        const uint32_t storageLevel = mipLevel < tail ? mipLevel : tail;
+        place.inMips = true;
+        place.offset = CalculateMipLevelOffset(width, height, storageLevel, gpuFormat, 1u);
+        place.pitchBlocks = CalculateLevelLayout(width, height, storageLevel, *formatInfo, 0u).storedWidthBlocks;
+    }
+    if (mipLevel >= tail)
+        GetPackedMipOffset(width, height, mipLevel, gpuFormat, place.xBlocks, place.yBlocks);
+    return place.pitchBlocks != 0u;
+}
+
+namespace
+{
+// Byte offset of block (x, y) of a level from its block's start.
+uint32_t PlaceBlockOffset(const image::xenos_texture::LevelPlace &place,
+                          const image::xenos_texture::TextureFormatInfo &formatInfo, uint32_t x, uint32_t y)
+{
+    const uint32_t log2BytesPerBlock = CalculateLog2BytesPerBlock(formatInfo.bytesPerBlock);
+    const uint32_t sx = x + place.xBlocks, sy = y + place.yBlocks;
+    const uint32_t tiled =
+        TiledOffset2DColumn(sx, sy, log2BytesPerBlock, TiledOffset2DRow(sy, place.pitchBlocks, log2BytesPerBlock)) >>
+        log2BytesPerBlock;
+    return place.offset + tiled * formatInfo.bytesPerBlock;
+}
+} // namespace
+
+bool CalculateLevelSpan(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat,
+                        const LevelPlace &place, uint32_t &first, uint32_t &end)
+{
+    first = end = 0;
+    const TextureFormatInfo *formatInfo = GetTextureFormatInfo(gpuFormat);
+    if (formatInfo == NULL || place.pitchBlocks == 0u)
+        return false;
+    const TextureLevelLayout layout = CalculateLevelLayout(width, height, mipLevel, *formatInfo, 0u);
+    first = ~0u;
+    for (uint32_t y = 0; y < layout.heightBlocks; ++y)
+        for (uint32_t x = 0; x < layout.widthBlocks; ++x)
+        {
+            const uint32_t at = PlaceBlockOffset(place, *formatInfo, x, y);
+            if (at < first)
+                first = at;
+            if (at + formatInfo->bytesPerBlock > end)
+                end = at + formatInfo->bytesPerBlock;
+        }
+    return first != ~0u;
+}
+
+bool TileLevelRows(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, const LevelPlace &place,
+                   void *destination, size_t destinationSize, const void *source, size_t sourceSize,
+                   uint32_t sourceRowPitch, uint32_t firstRow, uint32_t rowCount)
+{
+    const TextureFormatInfo *formatInfo = GetTextureFormatInfo(gpuFormat);
+    if (formatInfo == NULL || destination == NULL || source == NULL || sourceRowPitch == 0 || place.pitchBlocks == 0u)
+        return false;
+    const TextureLevelLayout layout = CalculateLevelLayout(width, height, mipLevel, *formatInfo, 0u);
+    if (sourceRowPitch < layout.widthBlocks * formatInfo->bytesPerBlock || firstRow > layout.heightBlocks ||
+        rowCount > layout.heightBlocks - firstRow)
+        return false;
+    const unsigned char *sourceBytes = static_cast<const unsigned char *>(source);
+    unsigned char *destinationBytes = static_cast<unsigned char *>(destination);
+    for (uint32_t row = 0; row < rowCount; ++row)
+    {
+        const uint32_t y = firstRow + row;
+        for (uint32_t x = 0; x < layout.widthBlocks; ++x)
+        {
+            const size_t sourceOffset =
+                static_cast<size_t>(row) * sourceRowPitch + static_cast<size_t>(x) * formatInfo->bytesPerBlock;
+            const size_t destinationOffset = PlaceBlockOffset(place, *formatInfo, x, y);
+            if (sourceOffset + formatInfo->bytesPerBlock > sourceSize ||
+                destinationOffset + formatInfo->bytesPerBlock > destinationSize)
+                return false;
+            memcpy(destinationBytes + destinationOffset, sourceBytes + sourceOffset, formatInfo->bytesPerBlock);
+        }
+    }
+    return true;
+}
+
+uint32_t LevelBlockOffset(const LevelPlace &place, uint32_t gpuFormat, uint32_t x, uint32_t y)
+{
+    const TextureFormatInfo *formatInfo = GetTextureFormatInfo(gpuFormat);
+    return formatInfo ? PlaceBlockOffset(place, *formatInfo, x, y) : 0u;
+}
+
 bool UntileTextureLevel(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
                         void *destination, uint32_t destinationRowPitch, const void *source)
 {

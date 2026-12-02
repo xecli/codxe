@@ -16,6 +16,11 @@ enum TitleID : DWORD
     TITLE_ID_T5 = 0x41560855,
 };
 
+// Set by a game plugin: called after the plugin is destroyed (its modules too) at a title exit, and when the module
+// is unloaded (DLL_PROCESS_DETACH, no title running), to give back what it keeps between titles.
+extern void (*g_after_plugin_unload)();
+extern void (*g_on_module_unload)();
+
 class PluginManager
 {
   public:

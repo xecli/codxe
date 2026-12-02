@@ -219,6 +219,8 @@ bool DllMain(HANDLE hModule, DWORD reason, LPVOID lpvReserved)
 
         delete g_plugin_manager;
         g_plugin_manager = nullptr;
+        if (g_on_module_unload)
+            g_on_module_unload();
         codxe_log::Shutdown();
     }
 

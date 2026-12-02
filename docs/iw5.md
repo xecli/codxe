@@ -157,8 +157,13 @@ _codxe/games/iw5/mods/my_mod/
 - **Images.** `images/<name>.dds` replaces the pixels of the loaded image
   `<name>`. The file must be a legacy DDS (no DX10 header) with the same width,
   height and format as the image: DXT1, DXT3, DXT5, ATI2 (DXN) or
-  A8R8G8B8, levels in order. Levels inside the image's packed mip tail are
-  kept. A mismatch is refused and written to the debug output.
+  A8R8G8B8, levels in order. Every level the image and the file have is
+  written, the packed mip tail (16x16 and smaller) included, also for
+  images of 16 texels or less on a side. A level whose memory the game does
+  not hold is left, and the log gives the level and the numbers. A mismatch
+  is refused and written to the debug output. Every 60 s the log has a
+  summary line per image: writes, refusals, failed checks, and
+  "levels N of M" for the last write.
   - **Streamed images.** The game loads some images (weapon textures) in
     parts: a small size first, larger sizes when the image is needed close
     up, and smaller ones again later, for instance at every weapon swap. Give
@@ -169,10 +174,15 @@ _codxe/games/iw5/mods/my_mod/
   - **When it is written.** The file's texels are written while the game
     loads a part, on the game's own loading thread, before the game sets the
     texture up for the new size: the first frame that shows a new size shows
-    the file, also right after a weapon swap. Only what the game has just
-    read from its image file is written (the new top level, or everything
-    when the image was not loaded); the new size reaches the screen later by
-    the time the file takes to read (a 1024x1024 DXT5 top level is 1 MB).
+    the file, also right after a weapon swap. Every level is written when
+    the game reads a part, in that loading thread's own step; when the game
+    only moves the blocks or drops a size, the moved texels are kept. A write
+    goes only to blocks that are still the image's at that moment (its stream
+    record and texture header are read again before every 16 KB written). A
+    few frames later the levels are compared with the file; a level that
+    differs is written again once, if the block is still the image's. The
+    new size reaches the screen later by the time the file takes to read (a
+    1024x1024 DXT5 top level is 1 MB).
     If the game had the image loaded before the mod's file was known, the
     frame thread writes it over several frames instead.
   - **Memory.** Replacing images takes no memory: a file is read 16 KB at a
@@ -328,8 +338,9 @@ file or key keeps the default.
 |---|---|---|
 | `active_mod` | `""` | the mod folder under `mods/` to load ([Mod folder](#mod-folder)) |
 | `base_mods` | `[]` | up to four mod folders loaded under the active mod ([Base mods](#base-mods)) |
-| `weapons_on` | none | weapon packs or pack weapons that load (`"<pack>"`, `"<pack>/<weapon>"`); without it all installed packs load ([Weapon packs](#weapon-packs-test-build)) |
+| `weapons_on` | none | weapon packs or pack weapons that load (`"<pack>"`, `"<pack>/<weapon>"`), at most 16 entries; without it no pack loads ([Weapon packs](#weapon-packs-test-build)) |
 | `weapons_off` | `[]` | weapon packs or pack weapons that do not load; wins over `weapons_on` |
+| `weapons_keep_free_mb` | `48` | zone memory (MB, 16 to 64) that must stay free after a pack zone ([Memory](#memory)) |
 | `camo_set` | `""` | a camo set folder under `camos/` for every camo ([Camos](#camos)) |
 | `camos` | none | the camo set per camo row (`"mw3"` or a set name), in camoTable order; wins over `camo_set` |
 | `menu_theme` | `""` | `"codxe"` turns on the menu theme ([Menu texts and look](#menu-texts-and-look)) |
@@ -426,11 +437,16 @@ choose what loads:
 }
 ```
 
-- Without `weapons_on`, every installed pack's weapons are active (pack
-  folders in name order, weapons in `weapons.json` order), up to the limits.
-- With `weapons_on`, only what it lists is active, in its order: `"<pack>"`
-  gives all of that pack's weapons, `"<pack>/<weapon>"` one weapon (by its
-  name, with or without `_mp`).
+- A pack loads only when `weapons_on` names it or one of its weapons.
+  Without `weapons_on` no pack is read, nothing is hooked and nothing in the
+  game changes, whatever is in `weapons/` and in the slot record; the log
+  says `<n> pack folder(s) installed, none loaded`. (Builds 01 to 04 loaded
+  every installed pack by its presence; three packs, 36 MB of zones, came up
+  with a `codxe.json` that only lacked `weapons_off`.)
+- `weapons_on` lists what is active, in its order: `"<pack>"` gives all of
+  that pack's weapons, `"<pack>/<weapon>"` one weapon (by its name, with or
+  without `_mp`). At most 16 entries, 8 packs and 16 named weapons are read
+  (12 can be active).
 - `weapons_off` takes the same forms and wins over `weapons_on`.
 - A pack whose weapons are all inactive is not loaded at all. A pack with at
   least one active weapon loads its whole `mod.ff`: the weapons of that pack
@@ -439,10 +455,11 @@ choose what loads:
   weapons works at the menu and class level; for memory, choose whole packs
   (or build smaller packs).
 
-At start the log lists the active set (`active set: ...`, one `on:` line per
-weapon with its player data slot) and every weapon left out and why: `not
-listed in weapons_on`, `turned off by weapons_off`, `no player data slot`,
-the 8-pack limit, or, at the frontend, `not enough zone memory`, `no free slot
+The packs are read at the frontend, not at plugin start (see
+[Memory](#memory)). The log then lists the active set (`active set: ...`, one
+`on:` line per weapon with its player data slot) and every named weapon left
+out and why: `turned off by weapons_off`, `no player data slot`, the 8-pack
+limit, the memory budget (`its pack zone was not loaded: ...`), `no free slot
 in the ... list`, a name the game has, a full table.
 
 ### What CodXe does with the active weapons
@@ -460,18 +477,25 @@ in the ... list`, a name the game has, a full table.
   is either filled or left exactly as the game loaded it. A copy of one slot
   takes about 27 KB (the log gives the bytes of each); a primary weapon is in 4
   lists (primary, second primary and their Private Match `_gamesettings`
-  forms). The copies come from the title heap and stop while fewer than 64
+  forms). The copies come from title memory and stop while fewer than 64
   title pages (256 KB) would be left (`list ... left as it is: ... title memory
-  is low`), so with little title memory a weapon may be missing from some
-  lists.
+  is low`). The frontend has about 126 free title pages; the packs' records
+  take 8 and the two table copies 47, so about 7 pages are left over the
+  floor: with the floor at 64 the lists are mostly left as they are, and a
+  pack weapon is then reachable only through a class that already has it.
+  (Build04 took the table copies from the plugin's heap, which cost 64 pages,
+  and filled no list at all.)
 - Per-weapon stats are off for pack weapons: `getplayerdata`,
   `setplayerdata`, `getmatchdata` and `setmatchdata` skip a pack weapon name
   that their data has no entry for (`weaponStats`), so saved stats are never
   touched. Weapon XP and weapon level (which unlock camos) do work: they are
   kept in the weapon's slot.
 
-Without packs and without the slot record nothing in the game changes: no
-table, no list and no player data is touched.
+Without a loaded pack weapon nothing in the game changes: no table, no list,
+no player data entry and no hook, whether or not a slot record is there. A
+class saved with a pack weapon then reads as the game reads an entry it does
+not have, as it would without CodXe. The fallback to the category's default
+weapon (below) works while at least one pack weapon is loaded.
 
 ### Slot policy (more than 12 weapons installed)
 
@@ -480,7 +504,8 @@ entries and uses 92). `_codxe/games/iw5/state/weapon_packs.txt` keeps which
 weapon has which slot:
 
 1. A slot stays with its weapon while that weapon is installed (in any pack
-   folder under `weapons/`, on or off). While the weapon is not active, a class
+   folder under `weapons/`, named in `weapons_on` or not; the folders that are
+   not named are looked at only for this). While the weapon is not active, a class
    saved with it shows its category's default weapon (the first weapon of that
    class that is unlocked from the start: MP5, M16, L86 LSW, ...); when the
    weapon is active again, the class has it again.
@@ -497,7 +522,7 @@ So swapping the active weapons among installed packs is safe (slots are kept),
 and a removed weapon's slot is given to another weapon only when no saved
 class of the checked profile could turn into the new gun. Other profiles on the
 same console are not checked; to be safe with several profiles, keep removed
-packs installed (with `weapons_off`) instead of deleting them.
+packs installed (left out of `weapons_on`) instead of deleting them.
 
 ### Camos
 
@@ -512,11 +537,16 @@ weapon; a camo set changes them for all weapons.
 
 **Camo sets.** `_codxe/games/iw5/camos/<set>/` holds `camos.json` and, per
 camo, the pattern image `weapon_camo_<camo>.dds` (128x128 DXT1, 8 mips, the
-stock form) and the menu picture `weapon_camo_menu_<camo>.dds` (408x152
-DXT5):
+stock form), the camo menu's square swatch `weapon_camo_menu_<camo>_sm.dds`
+(128x128 DXT5, one level; the menu draws it through `ui_camoskin_<camo>_sm`
+for the selected camo) and the Create-a-Class band
+`weapon_camo_menu_<camo>.dds` (408x152 DXT5, drawn through `ui_camoskin_<camo>`
+behind the class's weapon):
 
 ```json
-{ "camos": [ { "row": 1, "camo": "classic", "name": "DEVGRU", "description": "DEVGRU, a Black Ops II camo." } ] }
+{ "camos": [ { "row": 1, "camo": "classic", "name": "DEVGRU", "description": "DEVGRU, a Black Ops II camo.",
+               "copies": 1, "period": 12.51 } ],
+  "guns": { "mtl_weapon_pecheneg": 29.93, "mtl_weapon_ump45_iw5": 17.61 } }
 ```
 
 - `"camo_set": "bo2"` in `codxe.json` uses the set for every camo it has.
@@ -529,36 +559,127 @@ DXT5):
   descriptions replace the camo rows' localized strings at the frontend.
   Weapons, classes and saved data are not touched: the class still saves one
   of the same 13 camos.
-- The set's pictures go through the image replacement and have 26 images of
-  their own (they do not count toward the 32 loose images). A mod or the images
-  folder carrying the same image wins.
-- Log lines (`[CamoSet]`): each camo row with its set and name, or MW3's own.
+- The set's pictures go through the image replacement. The patterns and
+  swatches (24 for 12 camos) have records of their own (they do not count
+  toward the 32 loose images); the Create-a-Class bands take loose-image
+  records the mods, the images folder and the maps left free, and a band
+  without one keeps MW3's picture (`camo row <n> (<camo>): Create-a-Class
+  picture not used`). A mod or the images folder carrying the same image wins.
+- The camo menu lists the rows in camoTable order (its entries are written
+  in the menu by name: classic, snow, ... gold, marine, winter), so a set's
+  order in the menu is its row order, with gold in row 11.
+- **Per-gun scale.** MW3 tiles a camo image at `uv * detailScale`, one value
+  per camo material, so one image shows at a different size on every gun
+  (2.9 to 9.4 inches per image on the 33 view models). One image repeat
+  spans `density / detailScale` inches, and an image holding `copies` copies
+  of the pattern repeats it every `density / (detailScale * copies)` inches.
+  With `"period"` (inches of one copy of the pattern; with `"copies"` 1 the
+  whole image) and `"guns"` (camo material base name: inches per UV unit on
+  the gun's view model), every camo material `mq/` and `mqg/`
+  `<base>_<camo>` of a row the set replaces gets `detailScale` (x and y) =
+  `density / (copies * period)`; nothing clamps it. Gold, MW3's rows and
+  materials of guns not in `"guns"` (the BO2 weapon packs' own) keep their
+  scale.
+  - No memory is taken: the value goes into the material's own constant
+    table. A table can be shared by several materials, and only by materials
+    with identical content; in common_mp those are the camo materials of the
+    same gun (and two pairs of guns: as50 with sa80, m60 with spas12), never
+    gold or other materials. So each gun is read with the guns whose tables
+    have its content, shared tables are found by pointer, and a shared table
+    gets the geometric mean of what its materials want (logged as a
+    compromise with its size error), or is left when it is shared with a row
+    the set does not replace.
+  - Two guns per pass, every round again (a material loaded again is scaled
+    again). Log: one `camo row <n> ...` line per row when its numbers change,
+    and the free pages after the scale pass (`[Memory] after the camo scale
+    pass`). Build10 copied the tables into about 11 pages of title memory at
+    the main menu, and Xbox Live sign-in then failed (d0000017).
+- `camos.json` may be 8 KB at most. It is read at plugin start into a buffer
+  the plugin already has (the image writer's row buffer, idle until the start
+  is over): no heap block from the system pool, and nothing large on the
+  stack of the thread the plugin starts on, which is small (build05 kept the
+  8 KB there and the game hung on a black screen with a camo set).
+- Log lines (`[CamoSet]`): `camo set read starts ...`, each camo row with its
+  set and name, or MW3's own, and `camo set read ends: <n> image(s)
+  registered, no heap block taken; system pages <before> -> <after>`: what
+  reading the set cost the system pool. A log that has the first line and
+  not the last stopped inside the camo set's read.
 
 ### Memory
 
+**Guard.** A CodXe feature that takes physical memory while the title runs
+(weapon pack copies, asset pool growth, the image dump, the custom maps page
+arena) first checks that at least 126 title pages or 181 system pages (its
+thread's pool) stay free after it, the main-menu figures of the builds Xbox
+Live works with; else it refuses and logs `[Memory] guard: <who> refused`.
+The camo set's per-gun scale takes no memory at all.
+
+The console has two pools of 4 KB pages that matter here, and both are small
+at the main menu:
+
+- **System pages** (about 216 free with the release build): the plugin's
+  image and everything its constructors take come out of this pool, and the
+  dashboard, the guide, the profile pages and Xbox Live sign-in need it too.
+  Xbox Live took 51 pages on the console and worked with 184 free at the main
+  menu (build01); with 136 to 151 free (builds 03 and 04) it failed with
+  `d0000017` (no memory), and opening the profile in the guide shut the
+  console down. Build04's image was 64 pages (256 KB) larger than the
+  release's; 174 KB of that were fixed records (141 KB of them the weapon
+  packs') that were there whether or not a pack was installed. This build's
+  image is about 25 pages larger than the release's, nearly all of it code.
+- **Title pages** (about 126 free at the frontend): the game's own pool.
+
+So the weapon packs keep no records in the image and read nothing at plugin
+start. When `weapons_on` names something, the records (8 pages), the table
+copies (47 pages) and the Create-a-Class copies are taken from the title pool,
+on the game's frame thread at the frontend, in whole pages (`[WeaponPacks] ...
+records: <n> bytes of title memory (title pages a -> b, system pages c -> d)`).
+The camo set and offline unlock take nothing when they are not asked for; a
+camo set keeps 24 image records and its names in the image (18 KB).
+
+Three `[Memory]` lines give the free pages at each launch: `plugin start`,
+`after init` (the difference is what the plugin's start cost the system
+pool) and `main menu` (each time the frontend zones are in).
+
+**Budget.** Before each pack zone is requested, three things are checked, and
+the pack is refused with a log line (`pack ... refused: its pack zone was not
+loaded: ...`; its weapons are then left out) unless all hold:
+
+1. 170 system pages are free (`... system pages are free and 170 are kept for
+   the dashboard, the guide and Xbox Live`). The packs take no system memory
+   themselves; the floor says that this launch is already short.
+2. 112 title pages are free (48 for the table copies, 64 kept).
+3. The zone memory (the game's pool for loaded zones, about 70 MB free at the
+   frontend) holds what the zone needs, which is what it took at an earlier
+   load (`_codxe/games/iw5/state/zone_memory.txt`) or twice its `mod.ff` at
+   the first load, and `weapons_keep_free_mb` (48) MB stay free after it for
+   the map a match loads. With 52 MB free at the frontend (one 16 MB pack)
+   matches were played on the console; less is not proven, so the three test
+   packs together (36 MB) do not all load: the third is refused. Lower
+   `weapons_keep_free_mb` only to test a larger total.
+
 Before each zone CodXe loads at the frontend (mods, packs, `codxe_ui`), the log
 gives the free zone memory and the title and system pages (`before zone ...`),
-and after it what the zone took (`zone ... took ... KB`). That is recorded in
-`_codxe/games/iw5/state/zone_memory.txt`. A pack zone needs what it took at an
-earlier load, or twice its `mod.ff` at the first load; when that and 4 MB more
-are not free, the pack is not loaded and its weapons are refused (`pack ...
-refused: its pack zone was not loaded: it needs ...`), instead of the load
-running out of memory.
+and after it what the zone took (`zone ... took ... KB`); with packs on, that
+is recorded in `zone_memory.txt`.
 
 ### Limits
 
 | Limit | Value |
 |---|---|
 | Active pack weapons | 12 (player data slots), all packs together |
-| Pack zones loaded | 8 |
-| Pack folders read | 32; weapons per pack 32; installed weapons read 96 |
+| Pack zones loaded | 8, within the memory budget |
+| `weapons_on`, `weapons_off` | 16 entries each |
+| Pack folders looked at | 32; weapons per pack 32; named weapons read 16 |
 | statsTable rows | up to row 149 (25 pack rows over the 124 stock ones) |
 | Unlock table | 2560 rows (12 free over the stock 2548) |
 | Free list slots | assault rifles 1, SMGs 5, LMGs 6, sniper rifles 5, shotguns 5, handguns 5, machine pistols 7, launchers 5 |
 | Menu copies | 16 blocks of 16 KB (about 27 KB per filled slot, 4 lists per primary weapon), while 64 title pages stay free |
-| Camo rows | 13 (gold stays); a camo set's own images: 26 |
+| Camo rows | 13 (gold stays); a camo set's own images: 24 |
 | Materials | each pack's materials count in the material planner's budget (4704 per match) like a mod's |
-| Zone memory | 4 MB kept free after a pack zone |
+| Zone memory | `weapons_keep_free_mb` (48) MB kept free after a pack zone |
+| System pages | 170 free before a pack zone |
+| Title pages | 112 free before a pack zone |
 
 ## Offline unlock
 

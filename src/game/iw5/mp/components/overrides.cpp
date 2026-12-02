@@ -33,10 +33,11 @@ const int TYPE_LOCALIZE = 0x19;
 const unsigned MAX_RAWFILES = 64;
 const unsigned MAX_STRING_TABLES = 32;
 const unsigned MAX_IMAGES = 32;  // loose files of the mods, the images folder and the maps
-const unsigned CAMO_IMAGES = 26; // a camo set's pattern and menu pictures (13 camos less gold)
+const unsigned CAMO_IMAGES = 24; // kept for a camo set's patterns and menu swatches (13 camos less gold, 2 each)
 const unsigned MAX_SCRIPTS = 64;
 const unsigned SCRIPT_ZONES = 2; // loaded zones that can carry one replaced script at a time
 const unsigned NAME_CAPACITY = 96;
+const unsigned IMAGE_NAME_CAPACITY = 64; // image asset names (an image override slot: 56 of them in the image)
 const unsigned PATH_CAPACITY = 192;
 const unsigned MAP_CAPACITY = 64;
 const size_t MAX_FILE_BYTES = 4u << 20;   // one loose file
@@ -190,7 +191,7 @@ struct ImageKey
 
 struct ImageOverride
 {
-    char name[NAME_CAPACITY];
+    char name[IMAGE_NAME_CAPACITY];
     char path[PATH_CAPACITY];
     format::DdsInfo info;
     unsigned size;
@@ -201,6 +202,8 @@ struct ImageOverride
     const ImageAsset *applied;
     const unsigned char *appliedPixels, *appliedTop, *appliedAt, *appliedMipAt;
     unsigned appliedBytes, appliedMipBytes, appliedSamples, appliedSignature;
+    const unsigned char *appliedTailAt; // the packed mip tail's written blocks (null: not compared)
+    unsigned appliedTailBytes;
     unsigned short appliedWidth, appliedHeight;
     bool appliedRefused;
     // The streamed image of that name the periodic pass found loaded; the frame thread follows it every frame
@@ -212,7 +215,7 @@ struct ImageOverride
     DWORD rewriteTick;             // when the last of them started
     unsigned changedWhileWritten;  // frame-thread writes dropped because the image changed before they ended
     // What the stream hook (StreamFlush_Hook, on the game's stream threads) last saw of the watched image and did:
-    // hookKey the texture, hookOurs 1 when every level of it above the mip tail holds the file's texels, hookDone 1
+    // hookKey the texture, hookOurs 1 when every level of it written (PlanLevels) holds the file's texels, hookDone 1
     // when that is so and the frame thread has nothing to write. hookWrites: writes since the last log line.
     ImageKey hookKey;
     volatile LONG hookOurs, hookDone, hookWrites;
@@ -225,6 +228,48 @@ struct ImageOverride
     const ImageAsset *logged;
     const char *loggedRefusal;
     unsigned unlogged; // writes and refusals at a size already logged, since that line
+    unsigned short placesLogged; // loaded sizes (bit: log2 of the width) whose places line was logged (LogPlaces)
+    // For the summary line (LogImageSummaries): writes on the frame thread, writes and failures of the stream hook
+    // (the hook's last error), refusals, checks against the file that failed, and the levels of the last write.
+    unsigned short statWrites, statRefusals, statChecksFailed, statSummed;
+    volatile LONG statHookWrites, hookFailures;
+    unsigned short hookFailuresSeen;
+    const char *volatile hookError;
+    unsigned char statLevels, statTextureLevels;
+    unsigned short statWidth, statHeight;
+    // Ownership (build10): the thread of the image's last part read (SetStreamPart_Hook); the stream hook writes a
+    // part only on that thread's own flush, when the image's blocks are recorded. Flushes on other threads while a
+    // part was read, and writes left because the block was no longer the image's, are counted.
+    volatile DWORD partThread;
+    volatile LONG hookOtherThread, ownerLost;
+    // Queued GPU block copies (0x8240A508) that would land on the blocks the stream hook just wrote, made no-ops
+    // there (build14, StopQueuedCopies); counted, the last one kept for the summary.
+    volatile LONG copiesStopped;
+    unsigned lastCopy[4]; // the last one: destination, source, size, second part
+    // One rewrite after a failed check per stream level (checkRewrite), then the image is left until its next stream
+    // change (checkGaveUp).
+    bool checkRewrite, checkGaveUp;
+    // The stream hook's last write (stream thread), logged by the frame thread once per image and size.
+    struct
+    {
+        const unsigned char *top, *pixels;
+        unsigned short width, height, topPages, pixelsPages, holeStart, holeEnd;
+        DWORD thread;
+        unsigned char levels;
+    } hookWrite;
+    unsigned char hookWriteSeen; // the low byte of hookWriteSerial at the frame thread's last look
+    unsigned char expBits;       // exp_adjust 1 for this image (camos.json "exp_adjust"): EXP_* bits
+    unsigned short hookLogged;   // sizes (bit: log2 of the width) whose stream hook write was logged
+    unsigned short streamLogged; // sizes whose stream level line was logged (later changes are counted only)
+    unsigned short writeLogged;  // sizes whose replaced/refused line was logged (later ones are counted only)
+    unsigned short streamEvents; // stream level changes since the last summary
+    unsigned char diffLines;     // "differs" lines logged for the image (at most 4; then the summary counts them)
+    // Two blocks of each level of the file as written (its first and its last), hashed to 8 bits each, by file level
+    // (fileHashKnown: bit per level), taken from the file's bytes as they were written: the frame thread compares the
+    // texels with them without opening the file.
+    unsigned char fileHashFirst[14], fileHashLast[14];
+    unsigned short fileHashKnown;
+    volatile LONG hookWriteSerial;
     char map[MAP_CAPACITY];          // The usermaps folder of a per-map image; empty for the mod's
     const void *volatile registered; // the image a zone of that map registered (database thread)
     bool base;                       // From the CoD Xe images folder (always on, no mod needed)
@@ -412,6 +457,59 @@ struct ImageGate
     }
 };
 
+// ---- What CodXe's image work costs, per thread kind (build12): microseconds in each part and the worst single one,
+// logged every 10 s (OverridesCostReport) when anything ran. QueryPerformanceCounter ticks.
+struct Cost
+{
+    volatile LONG us, worst, count;
+} g_costs[COST_KINDS];
+LONGLONG g_costFrequency = 0;
+DWORD g_costTick = 0;
+unsigned g_costLines = 0;
+
+LONGLONG CostNow()
+{
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return t.QuadPart;
+}
+
+void CostAdd(unsigned kind, LONGLONG since)
+{
+    if (kind >= COST_KINDS)
+        return;
+    if (!g_costFrequency)
+    {
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        g_costFrequency = f.QuadPart ? f.QuadPart : 1;
+    }
+    const LONGLONG ticks = CostNow() - since;
+    const LONG us = static_cast<LONG>(ticks * 1000000 / g_costFrequency);
+    Cost &c = g_costs[kind];
+    InterlockedExchangeAdd(&c.us, us);
+    InterlockedIncrement(&c.count);
+    for (;;)
+    {
+        const LONG worst = c.worst;
+        if (us <= worst || InterlockedCompareExchange(&c.worst, us, worst) == worst)
+            break;
+    }
+}
+
+struct CostScope
+{
+    unsigned kind;
+    LONGLONG start;
+    explicit CostScope(unsigned k) : kind(k), start(CostNow())
+    {
+    }
+    ~CostScope()
+    {
+        CostAdd(kind, start);
+    }
+};
+
 void Log(const char *format, ...)
 {
     if (g_logLines >= 96)
@@ -430,7 +528,7 @@ void Log(const char *format, ...)
 unsigned g_streamLogLines = 0;
 void StreamLog(const char *format, ...)
 {
-    if (g_streamLogLines >= 192)
+    if (g_streamLogLines >= 640)
         return;
     ++g_streamLogLines;
     char text[256];
@@ -439,8 +537,26 @@ void StreamLog(const char *format, ...)
     _vsnprintf_s(text, sizeof(text), _TRUNCATE, format, args);
     va_end(args);
     codxe_log::Print("[codxe][IW5][Overrides] %s\n", text);
-    if (g_streamLogLines == 192)
+    if (g_streamLogLines == 640)
         codxe_log::Print("[codxe][IW5][Overrides] further lines about streamed images are not logged\n");
+}
+
+// The lines about where an image's levels are written, refusals with their numbers, checks against the file and the
+// summaries: a budget of their own, so they are there after the other image lines have used theirs.
+unsigned g_placesLogLines = 0;
+void PlacesLog(const char *format, ...)
+{
+    if (g_placesLogLines >= 800)
+        return;
+    ++g_placesLogLines;
+    char text[360];
+    va_list args;
+    va_start(args, format);
+    _vsnprintf_s(text, sizeof(text), _TRUNCATE, format, args);
+    va_end(args);
+    codxe_log::Print("[codxe][IW5][Overrides] %s\n", text);
+    if (g_placesLogLines == 800)
+        codxe_log::Print("[codxe][IW5][Overrides] further image place lines are not logged\n");
 }
 
 void Copy(char *out, size_t capacity, const char *text)
@@ -587,8 +703,7 @@ void AddImage(const char *asset, const char *path, const char *map, unsigned lim
         // One line per file left out, naming the folder it was read from (the file is not opened).
         const char *slash = std::strrchr(path, '\\');
         const int folder = slash ? static_cast<int>(slash - path) : static_cast<int>(std::strlen(path));
-        Log("image %s from %.*s not used: over the %u-image limit", asset, folder, path,
-            limit == MAX_IMAGES ? MAX_IMAGES : CAMO_IMAGES);
+        Log("image %s from %.*s not used: over the %u-image limit", asset, folder, path, limit);
         return;
     }
     HANDLE file =
@@ -601,6 +716,11 @@ void AddImage(const char *asset, const char *path, const char *map, unsigned lim
     const bool ok = ReadFile(file, header, sizeof(header), &read, nullptr) && read == sizeof(header);
     CloseHandle(file);
     ImageOverride &o = g_images[g_imageCount];
+    if (std::strlen(asset) >= IMAGE_NAME_CAPACITY)
+    {
+        Log("image %s refused: the name is longer than %u characters", asset, IMAGE_NAME_CAPACITY - 1u);
+        return;
+    }
     if (!ok || size == INVALID_FILE_SIZE || size > MAX_FILE_BYTES || !format::ParseDds(header, sizeof(header), o.info))
     {
         Log("image %s refused: not a supported .dds (legacy header, DXT1/DXT3/DXT5/ATI2 or A8R8G8B8)", asset);
@@ -923,7 +1043,7 @@ format::DdsFormat DdsFormatOf(GPUTEXTUREFORMAT gpu)
     }
 }
 
-// Levels that can be written: every level above the packed mip tail (the tail itself is left as loaded).
+// Levels above the packed mip tail, for the image dump (which stops above it; writes take every level: PlanLevels).
 unsigned WritableLevels(const D3DBaseTexture &texture, unsigned width, unsigned height, unsigned wanted)
 {
     const unsigned levels = image::xenos_texture::GetTextureLevelCount(&texture);
@@ -1038,19 +1158,34 @@ struct ImagePlan
 {
     GPUTEXTUREFORMAT gpu;
     unsigned width, height, pitch, endian;
-    unsigned levels;               // levels written, from the top one
+    unsigned levels;               // levels written, from the top one (PlanLevels)
+    unsigned textureLevels;        // the loaded texture's levels
     unsigned fileLevel, fileStart; // the file's level of the loaded size and where its data starts
-    unsigned char *base, *mips;    // the top level's memory and the smaller levels'
-    unsigned baseLimit, mipLimit;  // bytes the game holds at each
+    unsigned char *base, *mips;    // the top level's memory and the smaller levels' (null: none, all in base)
+    unsigned baseLimit, mipLimit;  // bytes the game holds at each (mipLimit: up to the stream record's hole)
     unsigned baseBytes;            // tiled bytes of the top level; the smaller levels follow it in the staging block
+    // The smaller levels' whole block from plan.mips on, and the stream record's hole in it, in bytes from plan.mips
+    // (holeStart == holeEnd: none). Levels after the hole are written too (the packed mip tail lies there).
+    unsigned mipEnd, holeStart, holeEnd;
+    unsigned short recordPages, recordHoleStart, recordHoleEnd, recordTopPages; // the record's fields, for the log
+    bool packed; // the texture has a packed mip tail
     bool streamed;
+    // What the blocks belonged to when the plan was made (StillOwned compares it before every band written): the image,
+    // its pixels pointer and size, the stream record's top block and page counts, and (frame thread, header) the
+    // texture header's two addresses.
+    const ImageAsset *owner;
+    const unsigned char *ownerPixels, *ownerTop;
+    unsigned short ownerWidth, ownerHeight, ownerTopPages, ownerPixelsPages, ownerHoleStart, ownerHoleEnd;
+    bool ownerHeader;
+    unsigned ownerBaseAddress, ownerMipAddress;
+    char note[112]; // for the log: "all levels", or the level the write stops at and why, with the numbers
 };
 
 bool SamePlan(const ImagePlan &a, const ImagePlan &b)
 {
     return a.gpu == b.gpu && a.width == b.width && a.height == b.height && a.pitch == b.pitch && a.endian == b.endian &&
            a.levels == b.levels && a.fileLevel == b.fileLevel && a.base == b.base && a.mips == b.mips &&
-           a.baseLimit == b.baseLimit && a.mipLimit == b.mipLimit;
+           a.baseLimit == b.baseLimit && a.mipLimit == b.mipLimit && a.mipEnd == b.mipEnd;
 }
 
 // True when a texture header's address is this block. The game gives the header the block's virtual address
@@ -1060,6 +1195,145 @@ bool HeaderIs(const unsigned char *header, const unsigned char *block)
     const unsigned address = reinterpret_cast<unsigned>(block);
     return header == block ||
            reinterpret_cast<unsigned>(header) == (address & 0x1FFFF000u) + (((address >> 20u) + 0x200u) & 0x1000u);
+}
+
+// The stream record's block at the pixels pointer, for the smaller levels at plan.mips (mipsFromPixels bytes into
+// it): mipLimit as before (up to the hole, or the block's end), mipEnd the block's end and the hole. The game leaves
+// out the pages of a level that its blocks do not reach (a 32x32 DXT1 level's blocks take the first 1856 bytes of its
+// 8 KB, the second page is the hole); the tail lies after it, where the tail base level starts.
+void SetMipBlock(ImagePlan &plan, const StreamRecord *record, unsigned mipsFromPixels)
+{
+    const unsigned pages = record->pixelsPages;
+    const bool hole = record->pixelsHoleStart && record->pixelsHoleStart < pages;
+    const unsigned total = pages << 12u;
+    const unsigned holeStart = hole ? static_cast<unsigned>(record->pixelsHoleStart) << 12u : total;
+    // The hole's end is taken as the first page after it; an end at or before its start is one page.
+    const unsigned holeEndPage = record->pixelsHoleEnd > record->pixelsHoleStart
+                                     ? (record->pixelsHoleEnd < pages ? record->pixelsHoleEnd : pages)
+                                     : record->pixelsHoleStart + 1u;
+    const unsigned holeEnd = hole ? holeEndPage << 12u : total;
+    plan.recordPages = record->pixelsPages;
+    plan.recordHoleStart = record->pixelsHoleStart;
+    plan.recordHoleEnd = record->pixelsHoleEnd;
+    plan.recordTopPages = record->topPages;
+    plan.mipLimit = holeStart > mipsFromPixels ? holeStart - mipsFromPixels : 0u;
+    plan.mipEnd = total > mipsFromPixels ? total - mipsFromPixels : 0u;
+    plan.holeStart = holeStart > mipsFromPixels ? holeStart - mipsFromPixels : 0u;
+    plan.holeEnd = holeEnd > mipsFromPixels ? holeEnd - mipsFromPixels : 0u;
+}
+
+void NoMipBlock(ImagePlan &plan, unsigned limit)
+{
+    plan.mipLimit = plan.mipEnd = plan.holeStart = plan.holeEnd = limit;
+    plan.recordPages = plan.recordHoleStart = plan.recordHoleEnd = plan.recordTopPages = 0;
+}
+
+// Where a level of the plan lies (image::xenos_texture::GetLevelPlace, after OpenAssetTools' layout): the top level,
+// the levels above the packed mip tail, and the tail's levels at their block offsets in it.
+bool PlaceOf(const ImagePlan &plan, unsigned level, image::xenos_texture::LevelPlace &place)
+{
+    return image::xenos_texture::GetLevelPlace(plan.width, plan.height, level, plan.gpu, level ? 0u : plan.pitch,
+                                               plan.packed, plan.mips != nullptr, place);
+}
+
+// Notes what the plan's blocks belong to now (see ImagePlan::owner). header: the frame thread, after the game built
+// the texture header for these blocks; the stream hook runs before that.
+void SnapshotOwner(ImagePlan &plan, const ImageAsset *image, bool header)
+{
+    plan.owner = image;
+    plan.ownerPixels = image->pixels;
+    plan.ownerWidth = image->width;
+    plan.ownerHeight = image->height;
+    const StreamRecord *const record = image->streaming ? StreamRecordOf(image) : nullptr;
+    plan.ownerTop = record ? record->top : nullptr;
+    plan.ownerTopPages = record ? record->topPages : 0;
+    plan.ownerPixelsPages = record ? record->pixelsPages : 0;
+    plan.ownerHoleStart = record ? record->pixelsHoleStart : 0;
+    plan.ownerHoleEnd = record ? record->pixelsHoleEnd : 0;
+    plan.ownerHeader = header;
+    plan.ownerBaseAddress = image->texture.Format.BaseAddress;
+    plan.ownerMipAddress = image->texture.Format.MipAddress;
+}
+
+// True while the plan's blocks are still the image's blocks: the image's pixels pointer and size, its stream record's
+// top block and page counts, and (when the plan was made from it) its texture header's addresses are what they were
+// when the plan was made. Read again right before every band of texels is written, on whichever thread writes, so a
+// block the game moved or gave to another image is not written. A plan without an owner (none) passes.
+bool StillOwned(const ImagePlan &plan)
+{
+    const ImageAsset *const image = plan.owner;
+    if (!image)
+        return true;
+    if (image->pixels != plan.ownerPixels || image->width != plan.ownerWidth || image->height != plan.ownerHeight)
+        return false;
+    if (image->streaming)
+    {
+        const StreamRecord *const record = StreamRecordOf(image);
+        if (!record || record->top != plan.ownerTop || record->topPages != plan.ownerTopPages ||
+            record->pixelsPages != plan.ownerPixelsPages || record->pixelsHoleStart != plan.ownerHoleStart ||
+            record->pixelsHoleEnd != plan.ownerHoleEnd)
+            return false;
+    }
+    return !plan.ownerHeader || (image->texture.Format.BaseAddress == plan.ownerBaseAddress &&
+                                 image->texture.Format.MipAddress == plan.ownerMipAddress);
+}
+
+const char OWNER_LOST[] = "block moved/reassigned";
+const char OUTSIDE_GAME_MEMORY[] = "outside the game's image memory";
+
+// The game's image memory (TU24 0x82333150, at start): one physical block of 0x1B9E0000 bytes, its base kept at
+// 0x8388D1B0 (the zone memory pool, size 0x1B7E0000), the script memory pool after it (its base at 0x8388CEB8 =
+// base + 0x1B7E0000, 2 MB), and the image stream pool given the whole block (0x82408DC8(base, base + 0x1B9E0000)).
+// Every texture the game holds, loaded or streamed, lies in it. A texel write anywhere else (XAM, the system pool,
+// CodXe) is refused: true only when [at, at + bytes) lies wholly inside and the two bases agree.
+bool GameMemoryHolds(const void *at, unsigned bytes)
+{
+    // (the title's own data: mapped while the title runs; the refusal is logged by the write's caller)
+    const unsigned b = *reinterpret_cast<const unsigned *>(0x8388D1B0u), a = reinterpret_cast<unsigned>(at);
+    const unsigned BLOCK = 0x1B9E0000u;
+    return b && *reinterpret_cast<const unsigned *>(0x8388CEB8u) == b + 0x1B7E0000u && a >= b && bytes <= BLOCK &&
+           a - b <= BLOCK - bytes;
+}
+
+// Every level the texture and the file have (fileLevels: the file's levels from the loaded size on), the packed mip
+// tail included, as far as each level's blocks lie in memory the game holds for it: the top level's block up to
+// baseLimit, the smaller levels' block up to mipEnd and clear of the stream record's hole. The write stops at the
+// first level that does not fit; note gives it with the numbers.
+void PlanLevels(ImagePlan &plan, unsigned textureLevels, unsigned fileLevels)
+{
+    plan.textureLevels = textureLevels ? textureLevels : 1u;
+    unsigned levels = plan.textureLevels < fileLevels ? plan.textureLevels : fileLevels;
+    if (levels > 16u)
+        levels = 16u;
+    if (!levels)
+        levels = 1u;
+    strcpy_s(plan.note, sizeof(plan.note), levels < plan.textureLevels ? "the file has no more levels" : "all levels");
+    for (unsigned level = 0; level < levels; ++level)
+    {
+        image::xenos_texture::LevelPlace place;
+        unsigned first = 0, end = 0;
+        if (!PlaceOf(plan, level, place) ||
+            !image::xenos_texture::CalculateLevelSpan(plan.width, plan.height, level, plan.gpu, place, first, end))
+        {
+            _snprintf_s(plan.note, sizeof(plan.note), _TRUNCATE, "level %u: no layout for format %u", level,
+                        static_cast<unsigned>(plan.gpu));
+            levels = level;
+            break;
+        }
+        unsigned char *const block = place.inMips ? plan.mips : plan.base;
+        const unsigned limit = place.inMips ? plan.mipEnd : plan.baseLimit;
+        const bool inHole = place.inMips && first < plan.holeEnd && end > plan.holeStart;
+        if (!block || end > limit || inHole || !MmIsAddressValid(block + first) || !MmIsAddressValid(block + end - 1u))
+        {
+            _snprintf_s(plan.note, sizeof(plan.note), _TRUNCATE,
+                        "level %u not written: bytes %u-%u of the %s block at %08X, held %u, hole %u-%u", level, first,
+                        end, place.inMips ? "mips" : "top", reinterpret_cast<unsigned>(block), limit,
+                        place.inMips ? plan.holeStart : 0u, place.inMips ? plan.holeEnd : 0u);
+            levels = level;
+            break;
+        }
+    }
+    plan.levels = levels;
 }
 
 // Where the loaded texture's levels are (plan.gpu, width and height are set): null, or why not. wait as PlanImage.
@@ -1089,7 +1363,7 @@ const char *ImagePlaces(const ImageAsset *image, const D3DBaseTexture &texture, 
             plan.base = record->top;
             plan.baseLimit = static_cast<unsigned>(record->topPages) << 12u;
             plan.mips = image->pixels;
-            plan.mipLimit = pixelsBytes;
+            SetMipBlock(plan, record, 0u);
         }
         else
         {
@@ -1100,7 +1374,10 @@ const char *ImagePlaces(const ImageAsset *image, const D3DBaseTexture &texture, 
             plan.base = image->pixels;
             plan.mips = headerMips ? image->pixels + (headerMips - headerBase) : nullptr;
             plan.baseLimit = headerMips ? static_cast<unsigned>(headerMips - headerBase) : pixelsBytes;
-            plan.mipLimit = headerMips ? pixelsBytes - static_cast<unsigned>(headerMips - headerBase) : 0u;
+            if (headerMips)
+                SetMipBlock(plan, record, static_cast<unsigned>(headerMips - headerBase));
+            else
+                NoMipBlock(plan, 0u);
         }
         wait = false;
         if (!plan.baseLimit)
@@ -1113,9 +1390,24 @@ const char *ImagePlaces(const ImageAsset *image, const D3DBaseTexture &texture, 
             return "the loaded texture is smaller than the image says";
         plan.base = image::xenos_texture::GetTextureBase(&texture, image->pixels);
         plan.mips = image::xenos_texture::GetTextureMipBase(&texture, plan.base, plan.width, plan.height, plan.gpu, 1u);
-        plan.baseLimit = plan.mipLimit = ~0u;
+        // A texture whose top level is in the packed tail has no mip address: its levels share the top level's tile.
+        if (!texture.Format.MipAddress && texture.Format.PackedMips &&
+            !image::xenos_texture::GetMipTailBaseLevel(plan.width, plan.height))
+            plan.mips = nullptr;
+        // The texture memory the game gave it (cardMemory), the top level's block first, the smaller levels after it.
+        const unsigned card = image->cardMemory > 0 ? static_cast<unsigned>(image->cardMemory) : ~0u;
+        const unsigned baseSize = image::xenos_texture::CalculateBaseSize(&texture, plan.width, plan.height, 1u);
+        plan.baseLimit = card;
+        NoMipBlock(plan, card == ~0u ? ~0u : (card > baseSize ? card - baseSize : 0u));
     }
     return nullptr;
+}
+
+// A write that stops before the texture's last level, or does not start: the level and the numbers (PlanLevels).
+void LogPlanNote(const ImageOverride &o, const ImagePlan &plan)
+{
+    PlacesLog("image %s %ux%u: levels %u of %u: %s", o.name, plan.width, plan.height, plan.levels, plan.textureLevels,
+              plan.note);
 }
 
 // The checks before a file is written into a loaded image: null with the plan, or why not. wait is set when the
@@ -1159,22 +1451,26 @@ const char *PlanImage(const ImageAsset *image, const ImageOverride &o, ImagePlan
     const char *const places = ImagePlaces(image, texture, record, plan, wait);
     if (places)
         return places;
+    SnapshotOwner(plan, image, true);
+    // The copy of the header the plan was made from: the addresses compared later are the ones checked above.
+    plan.ownerBaseAddress = texture.Format.BaseAddress;
+    plan.ownerMipAddress = texture.Format.MipAddress;
     if (!FileLevelFor(o, plan.width, plan.height, plan.gpu, plan.fileLevel, plan.fileStart))
         return "no level of the file has the loaded image's size";
     plan.pitch = texture.Format.Pitch;
     plan.endian = texture.Format.Endian;
-    plan.levels = WritableLevels(texture, plan.width, plan.height, o.info.mipCount - plan.fileLevel);
-    if (!plan.base || !MmIsAddressValid(plan.base) || (plan.levels > 1 && !plan.mips))
+    if (!plan.base || !MmIsAddressValid(plan.base))
         return "no texture memory";
-    plan.baseBytes = image::xenos_texture::CalculateTiledLevelSize(plan.width, plan.height, 0, plan.gpu, plan.pitch);
-    if (!streamed)
+    plan.packed = texture.Format.PackedMips != 0;
+    PlanLevels(plan,
+               streamed ? static_cast<unsigned>(image->levelCount) : image::xenos_texture::GetTextureLevelCount(&texture),
+               o.info.mipCount - plan.fileLevel);
+    if (!plan.levels)
     {
-        unsigned textureBytes = image::xenos_texture::CalculateBaseSize(&texture, plan.width, plan.height, 1u);
-        for (unsigned level = 1; level < plan.levels; ++level)
-            textureBytes += image::xenos_texture::CalculateTiledLevelSize(plan.width, plan.height, level, plan.gpu, 0u);
-        if (image->cardMemory > 0 && textureBytes > static_cast<unsigned>(image->cardMemory))
-            return "larger than the loaded texture memory";
+        LogPlanNote(o, plan);
+        return "the top level does not fit the memory the game holds (numbers in the line before)";
     }
+    plan.baseBytes = image::xenos_texture::CalculateTiledLevelSize(plan.width, plan.height, 0, plan.gpu, plan.pitch);
     return nullptr;
 }
 
@@ -1201,8 +1497,12 @@ unsigned ImageSignature(const unsigned char *at, unsigned bytes, unsigned sample
 // the smaller levels of a new stream level from the blocks it had loaded), of any other image its first word.
 unsigned MarkSignature(const ImageOverride &o)
 {
-    const unsigned top = ImageSignature(o.appliedAt, o.appliedBytes, o.appliedSamples);
-    return o.appliedMipAt ? top ^ (ImageSignature(o.appliedMipAt, o.appliedMipBytes, 4u) << 1u) : top;
+    unsigned signature = ImageSignature(o.appliedAt, o.appliedBytes, o.appliedSamples);
+    if (o.appliedMipAt)
+        signature ^= ImageSignature(o.appliedMipAt, o.appliedMipBytes, 4u) << 1u;
+    if (o.appliedTailAt)
+        signature ^= ImageSignature(o.appliedTailAt, o.appliedTailBytes, 4u) << 2u;
+    return signature;
 }
 
 // What the file was written into or refused for, so the image is left until that changes.
@@ -1220,7 +1520,11 @@ void MarkImage(ImageOverride &o, const ImageKey &key, const unsigned char *at, u
     o.appliedMipAt = streamed ? mipAt : nullptr;
     o.appliedMipBytes = mipBytes;
     o.appliedSamples = streamed ? 8u : 1u;
+    o.appliedTailAt = nullptr;
+    o.appliedTailBytes = 0;
     o.appliedSignature = MarkSignature(o);
+    if (refused)
+        ++o.statRefusals;
 }
 
 void MarkRefused(ImageOverride &o, const ImageAsset *image)
@@ -1250,6 +1554,16 @@ bool ImageLogDue(ImageOverride &o, const ImageAsset *image, const char *refusal,
         ++o.unlogged;
         return false;
     }
+    // A streamed image: one line per size (the summary counts the rest), unless diagnostics are on.
+    unsigned bit = 0;
+    while (bit < 15u && (2u << bit) <= image->width)
+        ++bit;
+    if (image->streaming && (o.writeLogged & (1u << bit)) && !DevToolsDiagnostics())
+    {
+        ++o.unlogged;
+        return false;
+    }
+    o.writeLogged = static_cast<unsigned short>(o.writeLogged | (1u << bit));
     o.logged = image;
     o.loggedWidth = image->width;
     o.loggedHeight = image->height;
@@ -1280,26 +1594,33 @@ const char LARGER[] = "larger than the memory the game holds for this level";
 
 // Tiles the plan's levels from the open file (at the first level's data) into the texture, from <level>, <row> on;
 // both are moved on, level == p.levels when all is written. budget: file bytes this call may read before it
-// returns (the frame thread writes a streamed image over several frames). extents: bytes of each level written so
-// far. Null, or the error; rows written before an error stay.
-const char *TileFromFile(HANDLE file, const ImagePlan &p, unsigned char *band, unsigned bandBytes, unsigned &level,
-                         unsigned &row, unsigned budget, unsigned *extents)
+// returns (the frame thread writes a streamed image over several frames). Each level goes to its place (PlaceOf):
+// the top level, the levels above the packed mip tail, and the tail's levels at their offsets in it; PlanLevels has
+// checked that each lies in memory the game holds. Null, or the error; rows written before an error stay.
+unsigned char BlockHash(const unsigned char *bytes, unsigned size)
 {
+    unsigned h = 2166136261u;
+    for (unsigned i = 0; i < size; ++i)
+        h = (h ^ bytes[i]) * 16777619u;
+    return static_cast<unsigned char>(h ^ (h >> 8) ^ (h >> 16) ^ (h >> 24));
+}
+
+const char *TileFromFile(HANDLE file, const ImagePlan &p, unsigned char *band, unsigned bandBytes, unsigned &level,
+                         unsigned &row, unsigned budget, ImageOverride *hashes, unsigned readCost)
+{
+    const image::xenos_texture::TextureFormatInfo *const info = image::xenos_texture::GetTextureFormatInfo(p.gpu);
     unsigned used = 0;
     while (level < p.levels && level < 16u)
     {
         const unsigned rowPitch = image::xenos_texture::CalculateLinearRowPitch(p.width, level, p.gpu);
         const unsigned linear = image::xenos_texture::CalculateLinearLevelSize(p.width, p.height, level, p.gpu);
-        const unsigned tiled = image::xenos_texture::CalculateTiledLevelSize(p.width, p.height, level, p.gpu, p.pitch);
-        const unsigned mipOffset =
-            level ? image::xenos_texture::CalculateMipLevelOffset(p.width, p.height, level, p.gpu, 1u) : 0u;
-        const unsigned limit = level ? p.mipLimit : p.baseLimit;
-        if (!rowPitch || !linear || !tiled || linear % rowPitch || rowPitch > bandBytes)
+        image::xenos_texture::LevelPlace place;
+        if (!rowPitch || !linear || linear % rowPitch || rowPitch > bandBytes || !PlaceOf(p, level, place))
             return "level layout";
-        if (mipOffset >= limit)
+        unsigned char *const destination = place.inMips ? p.mips : p.base;
+        const unsigned limit = place.inMips ? p.mipEnd : p.baseLimit;
+        if (!destination)
             return LARGER;
-        const unsigned room = limit - mipOffset < tiled ? limit - mipOffset : tiled;
-        unsigned char *const destination = level ? p.mips + mipOffset : p.base;
         const unsigned rows = linear / rowPitch, rowsPerRead = bandBytes / rowPitch;
         while (row < rows)
         {
@@ -1309,14 +1630,33 @@ const char *TileFromFile(HANDLE file, const ImagePlan &p, unsigned char *band, u
                 return "stopped";
             const unsigned count = rows - row < rowsPerRead ? rows - row : rowsPerRead;
             DWORD read = 0;
-            if (!ReadFile(file, band, count * rowPitch, &read, nullptr) || read != count * rowPitch)
+            const LONGLONG readStart = CostNow();
+            const bool readOk = ReadFile(file, band, count * rowPitch, &read, nullptr) && read == count * rowPitch;
+            CostAdd(readCost, readStart);
+            if (!readOk)
                 return "mip data missing";
             image::xenos_texture::ApplyGpuEndian(band, count * rowPitch, static_cast<GPUENDIAN>(p.endian));
-            size_t extent = extents[level];
-            if (!image::xenos_texture::TileTextureRows(p.width, p.height, level, p.gpu, p.pitch, destination, room,
-                                                       band, count * rowPitch, rowPitch, row, count, &extent))
+            const unsigned fileLevel = p.fileLevel + level;
+            if (hashes && info && fileLevel < sizeof(hashes->fileHashFirst))
+            {
+                const unsigned bpb = info->bytesPerBlock;
+                if (row == 0)
+                    hashes->fileHashFirst[fileLevel] = BlockHash(band, bpb);
+                if (row + count == rows)
+                {
+                    hashes->fileHashLast[fileLevel] = BlockHash(band + (count - 1u) * rowPitch + rowPitch - bpb, bpb);
+                    hashes->fileHashKnown = static_cast<unsigned short>(hashes->fileHashKnown | (1u << fileLevel));
+                }
+            }
+            // Right before the band is written: the blocks must still be the image's, and the whole block the band
+            // goes into must lie in the game's own block of memory (GameMemoryHolds).
+            if (!StillOwned(p))
+                return OWNER_LOST;
+            if (!GameMemoryHolds(destination, limit))
+                return OUTSIDE_GAME_MEMORY;
+            if (!image::xenos_texture::TileLevelRows(p.width, p.height, level, p.gpu, place, destination, limit, band,
+                                                     count * rowPitch, rowPitch, row, count))
                 return LARGER;
-            extents[level] = static_cast<unsigned>(extent);
             row += count;
             used += count * rowPitch;
         }
@@ -1339,26 +1679,115 @@ HANDLE OpenAtLevel(const ImageOverride &o, const ImagePlan &plan)
     return file;
 }
 
-// Writes all the plan's levels in one go. Null, or the error.
-const char *WriteWhole(const ImageOverride &o, const ImagePlan &plan, unsigned char *band, unsigned bandBytes)
+// Once per image and loaded size (frame thread): where the plan puts the levels, the packed mip tail and the memory
+// around it (bytes from the smaller levels' start), and how far the write goes. Lines of their own, at most 160.
+void LogPlaces(ImageOverride &o, const ImagePlan &p)
 {
+    unsigned bit = 0;
+    while (bit < 31u && (2u << bit) <= p.width)
+        ++bit;
+    if (o.placesLogged & (1u << bit))
+        return;
+    o.placesLogged = static_cast<unsigned short>(o.placesLogged | (1u << bit));
+    const unsigned tail = p.packed ? image::xenos_texture::GetMipTailBaseLevel(p.width, p.height) : 16u;
+    image::xenos_texture::LevelPlace place = {};
+    unsigned first = 0, end = 0;
+    if (tail < p.textureLevels && PlaceOf(p, tail, place))
+        image::xenos_texture::CalculateLevelSpan(p.width, p.height, tail, p.gpu, place, first, end);
+    unsigned char *const tailBlock = place.inMips ? p.mips : p.base;
+    PlacesLog("image %s %ux%u: levels %u of %u (%s); tail level %u at %08X +%u (%s), top %08X held %u, mips %08X held "
+              "%u, hole %u-%u (record pages %u hole %u-%u top %u)",
+              o.name, p.width, p.height, p.levels, p.textureLevels, p.note, tail,
+              reinterpret_cast<unsigned>(tailBlock) + place.offset, end, place.inMips ? "mips" : "top",
+              reinterpret_cast<unsigned>(p.base), p.baseLimit, reinterpret_cast<unsigned>(p.mips), p.mipEnd,
+              p.holeStart, p.holeEnd, static_cast<unsigned>(p.recordPages), static_cast<unsigned>(p.recordHoleStart),
+              static_cast<unsigned>(p.recordHoleEnd), static_cast<unsigned>(p.recordTopPages));
+}
+
+// Writes the plan's levels in one go, from level first on (0: all). Null, or the error.
+const char *WriteWhole(ImageOverride &o, const ImagePlan &plan, unsigned char *band, unsigned bandBytes,
+                       unsigned readCost, unsigned first = 0)
+{
+    const LONGLONG openStart = CostNow();
     HANDLE file = OpenAtLevel(o, plan);
+    CostAdd(readCost, openStart);
     if (file == INVALID_HANDLE_VALUE)
         return "file not readable";
-    unsigned level = 0, row = 0, extents[16] = {};
-    const char *const error = TileFromFile(file, plan, band, bandBytes, level, row, ~0u, extents);
+    unsigned skip = 0;
+    for (unsigned level = 0; level < first && level < 16u; ++level)
+        skip += image::xenos_texture::CalculateLinearLevelSize(plan.width, plan.height, level, plan.gpu);
+    if (skip && SetFilePointer(file, static_cast<LONG>(skip), nullptr, FILE_CURRENT) == INVALID_SET_FILE_POINTER)
+    {
+        CloseHandle(file);
+        return "file not readable";
+    }
+    unsigned level = first, row = 0;
+    const char *const error = TileFromFile(file, plan, band, bandBytes, level, row, ~0u, &o, readCost);
     CloseHandle(file);
     return error;
 }
 
-// The image is marked as holding the file: the texels compared later lie in the top level and the next one.
+// The written levels compared with the file, two blocks of each (its first and its last), the packed mip tail's levels
+// too: the level that differs (frame thread), or p.levels when all hold the file. at: where it differs. Compared with
+// the hashes taken from the file's bytes when they were written (fileHashFirst, fileHashLast): no file is opened on
+// the frame thread. A level whose hashes are not known yet is not compared.
+unsigned CheckAgainstFile(const ImageOverride &o, const ImagePlan &p, unsigned &at)
+{
+    const CostScope cost(COST_CHECK);
+    at = 0;
+    const image::xenos_texture::TextureFormatInfo *const info = image::xenos_texture::GetTextureFormatInfo(p.gpu);
+    if (!info || info->bytesPerBlock > 16u)
+        return p.levels;
+    for (unsigned level = 0; level < p.levels; ++level)
+    {
+        const unsigned fileLevel = p.fileLevel + level;
+        if (fileLevel >= sizeof(o.fileHashFirst) || !(o.fileHashKnown & (1u << fileLevel)))
+            continue;
+        const unsigned rowPitch = image::xenos_texture::CalculateLinearRowPitch(p.width, level, p.gpu);
+        const unsigned linear = image::xenos_texture::CalculateLinearLevelSize(p.width, p.height, level, p.gpu);
+        image::xenos_texture::LevelPlace place;
+        if (!rowPitch || !linear || !PlaceOf(p, level, place))
+            break;
+        const unsigned columns = rowPitch / info->bytesPerBlock, rows = linear / rowPitch;
+        unsigned char *const block = place.inMips ? p.mips : p.base;
+        for (unsigned sample = 0; sample < 2u && block; ++sample)
+        {
+            const unsigned x = sample ? columns - 1u : 0u, y = sample ? rows - 1u : 0u;
+            unsigned char *const memory = block + image::xenos_texture::LevelBlockOffset(place, p.gpu, x, y);
+            const unsigned char expected = sample ? o.fileHashLast[fileLevel] : o.fileHashFirst[fileLevel];
+            if (!MmIsAddressValid(memory) || BlockHash(memory, info->bytesPerBlock) != expected)
+            {
+                at = reinterpret_cast<unsigned>(memory);
+                return level;
+            }
+        }
+    }
+    return p.levels;
+}
+
+// The image is marked as holding the file: the texels compared later lie in the top level, the next one and the
+// packed mip tail.
 void MarkWritten(ImageOverride &o, const ImageKey &key, const ImagePlan &p)
 {
     const unsigned top = image::xenos_texture::CalculateTiledLevelSize(p.width, p.height, 0, p.gpu, p.pitch);
     const unsigned next =
         p.levels > 1 ? image::xenos_texture::CalculateTiledLevelSize(p.width, p.height, 1, p.gpu, p.pitch) : 0u;
-    MarkImage(o, key, p.base, top < p.baseLimit ? top : p.baseLimit, p.levels > 1 ? p.mips : nullptr,
+    MarkImage(o, key, p.base, top < p.baseLimit ? top : p.baseLimit, p.levels > 1 && p.mips ? p.mips : nullptr,
               next < p.mipLimit ? next : p.mipLimit, p.streamed, false);
+    const unsigned tail = p.packed ? image::xenos_texture::GetMipTailBaseLevel(p.width, p.height) : 16u;
+    image::xenos_texture::LevelPlace place;
+    unsigned first = 0, end = 0;
+    if (p.streamed && tail && tail < p.levels && PlaceOf(p, tail, place) &&
+        image::xenos_texture::CalculateLevelSpan(p.width, p.height, tail, p.gpu, place, first, end) && end > first)
+    {
+        o.appliedTailAt = (place.inMips ? p.mips : p.base) + first;
+        o.appliedTailBytes = end - first;
+        o.appliedSignature = MarkSignature(o);
+    }
+    o.statLevels = static_cast<unsigned char>(p.levels);
+    o.statTextureLevels = static_cast<unsigned char>(p.textureLevels);
+    o.statWidth = static_cast<unsigned short>(p.width);
+    o.statHeight = static_cast<unsigned short>(p.height);
 }
 
 // An image that is not streamed, written on the frame thread in one go: as it registers
@@ -1369,15 +1798,28 @@ const char *ReplaceImage(const ImageAsset *image, ImageOverride &o)
     bool wait = false;
     const char *refused = PlanImage(image, o, plan, wait);
     if (!refused)
-        refused = WriteWhole(o, plan, g_band, sizeof(g_band));
+    {
+        const CostScope cost(COST_FRAME_WRITE);
+        refused = WriteWhole(o, plan, g_band, sizeof(g_band), COST_FRAME_FILE);
+    }
     if (refused)
         return refused;
     MarkWritten(o, KeyOf(image), plan);
+    ++o.statWrites;
+    LogPlaces(o, plan);
+    unsigned at = 0;
+    const unsigned differs = CheckAgainstFile(o, plan, at);
+    if (differs < plan.levels)
+    {
+        ++o.statChecksFailed;
+        PlacesLog("image %s %ux%u: level %u differs from the file right after the write (at %08X)", o.name, plan.width,
+                  plan.height, differs, at);
+    }
     unsigned earlier = 0;
     if (ImageLogDue(o, image, nullptr, earlier))
-        Log("image %s replaced: %ux%u format %u levels %u (file level %u of %ux%u; %u repeats not logged)", o.name,
-            plan.width, plan.height, static_cast<unsigned>(plan.gpu), plan.levels, plan.fileLevel,
-            static_cast<unsigned>(o.info.width), static_cast<unsigned>(o.info.height), earlier);
+        Log("image %s replaced: %ux%u format %u levels %u of %u (file level %u of %ux%u; %u repeats not logged)",
+            o.name, plan.width, plan.height, static_cast<unsigned>(plan.gpu), plan.levels, plan.textureLevels,
+            plan.fileLevel, static_cast<unsigned>(o.info.width), static_cast<unsigned>(o.info.height), earlier);
     return nullptr;
 }
 
@@ -1412,6 +1854,11 @@ void ServiceImage(ImageOverride &o, const ImageAsset *image)
     if (ImageMarked(o, key) || !RewriteAllowed(o, image, key, again))
         return;
     const char *const refused = ReplaceImage(image, o);
+    if (refused == OWNER_LOST)
+    {
+        InterlockedIncrement(&o.ownerLost); // the image changed while written: looked at again on the next pass
+        return;
+    }
     if (refused)
     {
         MarkRefused(o, image); // refused once per loaded image and size
@@ -1434,46 +1881,47 @@ bool PlanFromRecord(const ImageAsset *image, const ImageOverride &o, ImagePlan &
     plan.width = image->width;
     plan.height = image->height;
     plan.pitch = 0; // the game sets the header up with the default pitch
+    plan.fileLevel = 0;
+    plan.fileStart = 128;
     GPUTEXTUREFORMAT wanted;
     if (!GpuFormat(o.info.format, wanted) || wanted != plan.gpu ||
         !FileLevelFor(o, plan.width, plan.height, plan.gpu, plan.fileLevel, plan.fileStart))
         return false;
-    // The header gets the image's level count and a packed mip tail; the tail is left as loaded.
-    const unsigned tail = image::xenos_texture::GetMipTailBaseLevel(plan.width, plan.height);
-    unsigned levels = image->levelCount < tail ? image->levelCount : tail;
-    if (levels > o.info.mipCount - plan.fileLevel)
-        levels = o.info.mipCount - plan.fileLevel;
-    plan.levels = levels ? levels : 1u;
+    // The header gets the image's level count and a packed mip tail (0x82409B28).
+    plan.packed = image->levelCount > 1;
     plan.baseBytes = image::xenos_texture::CalculateTiledLevelSize(plan.width, plan.height, 0, plan.gpu, 0u);
     const unsigned pixelsPages = record->pixelsHoleStart && record->pixelsHoleStart < record->pixelsPages
                                      ? record->pixelsHoleStart
                                      : record->pixelsPages;
-    const unsigned pixelsBytes = pixelsPages << 12u;
+    const unsigned pixelsBytes = pixelsPages << 12u; // up to the hole
     if (record->top)
     {
         plan.base = record->top;
         plan.baseLimit = static_cast<unsigned>(record->topPages) << 12u;
         plan.mips = image->pixels;
-        plan.mipLimit = pixelsBytes;
+        SetMipBlock(plan, record, 0u);
+    }
+    else if (image->levelCount > 1 && image::xenos_texture::GetMipTailBaseLevel(plan.width, plan.height) &&
+             pixelsBytes > plan.baseBytes)
+    {
+        plan.base = image->pixels;
+        plan.mips = image->pixels + plan.baseBytes;
+        plan.baseLimit = plan.baseBytes;
+        SetMipBlock(plan, record, plan.baseBytes);
     }
     else
     {
+        // One level, or a top level in the packed tail (16 texels or less on a side): every level in the one block.
         plan.base = image->pixels;
-        if (image->levelCount > 1 && pixelsBytes > plan.baseBytes)
-        {
-            plan.mips = image->pixels + plan.baseBytes;
-            plan.baseLimit = plan.baseBytes;
-            plan.mipLimit = pixelsBytes - plan.baseBytes;
-        }
-        else
-        {
-            plan.mips = nullptr;
-            plan.baseLimit = pixelsBytes;
-            plan.mipLimit = 0;
-            plan.levels = 1;
-        }
+        plan.mips = nullptr;
+        plan.baseLimit = pixelsBytes;
+        NoMipBlock(plan, 0u);
     }
-    return plan.baseLimit && MmIsAddressValid(plan.base) && (plan.levels < 2u || MmIsAddressValid(plan.mips));
+    if (!plan.baseLimit || !MmIsAddressValid(plan.base))
+        return false;
+    SnapshotOwner(plan, image, false);
+    PlanLevels(plan, image->levelCount, o.info.mipCount - plan.fileLevel);
+    return plan.levels != 0;
 }
 
 // The game shows a changed stream level only after a flush of its stream state: 0x8240A430, called by the thread
@@ -1481,15 +1929,22 @@ bool PlanFromRecord(const ImageAsset *image, const ImageOverride &o, ImagePlan &
 // request and the render side then builds the texture headers (0x82409B28). It is the only place that posts it.
 // The hook runs first, on that same thread, with the new blocks already filled and recorded and no header built
 // yet: the file's texels are written there, so the first frame that shows a new stream level shows the file.
-// Only what the game just read from its image file is written:
-//   - a level loaded from nothing: every level above the mip tail;
-//   - a larger level loaded on top of a smaller one: the new top level(s). The game makes the smaller levels from
-//     the blocks it had (0x821F5858 queues the copies, the flush runs them), and those hold the file already;
-//   - a level dropped, or blocks moved by the pool: nothing, the texels are the ones that were loaded.
-// Which it is follows from the parts the stream worker has read since the last flush (SetStreamPart_Hook).
-// When the earlier level did not hold the file (first seen half way), the frame thread writes the whole image after
-// the flush. The thread reads the file here (16 KB at a time): it is one of the game's loading threads, and the
-// new level reaches the screen that much later, with the file's texels of the old level shown until then.
+// When a part was read (a level loaded from nothing, or a larger level), every level of the new stream level is written
+// from the file, the packed mip tail too, in the flush of the thread that read the part: that thread has recorded the
+// part's blocks by then (0x824092A0, 0x824093D0). Build09 also wrote in flushes of other threads, which could see the
+// new size with the old blocks, and wrote blocks the pool had moved: camo texels landed in another image (the MG36's
+// carry handle showed Ghostex, run 2d). Now:
+//   - a flush of another thread while a part was read: nothing (the reading thread's own flush follows);
+//   - no part read (the pool moved blocks, or a part was dropped): nothing is written; the moved texels are the
+//     file's when the level before was, and the frame thread checks them against the file;
+//   - before every band of texels written, here and on the frame thread, the image's pixels pointer, size, stream
+//     record (top block, page counts) and, on the frame thread, texture header must still be what the plan was made
+//     from (StillOwned); else the write stops ("block moved/reassigned") and the image is planned again.
+// The frame thread checks the levels against the file a few frames later (CheckAgainstFile). A level that differs is
+// written again only when the block is still the image's, once per stream level; then the image is left until its
+// next stream change.
+// The thread reads the file here (16 KB at a time): it is one of the game's loading threads, and the new level reaches
+// the screen that much later (a 128x128 DXT1 camo is 11 KB of the file), with the old level shown until then.
 typedef int (*StreamFlush_t)(int);
 Detour StreamFlush_Detour;
 bool g_streamHooked = false;
@@ -1497,15 +1952,83 @@ volatile LONG g_streamHookBusy = 0;
 const unsigned StreamFlushCode[8] = {0x7D8802A6u, 0x4814DEA9u, 0x9421FF90u, 0x3D400002u,
                                      0x3D6083CBu, 0x6149F724u, 0x396B3500u, 0x7D4B482Eu};
 
+// The stream side queues block copies for the GPU (0x8240A508: destination, source, sizes; at most 0x100, kept at
+// 0x83CE1600, 0x14 bytes each, the count at 0x83CE2C24) when an image grows (its smaller levels and old top level
+// moved into the new blocks) or the pool closes gaps. The render side issues them (0x82409B28, 0x82409888: a GPU
+// copy) after this flush, before it builds the headers, and the GPU runs them later still: a queued copy into the
+// blocks the hook has just written lands on top of the file's texels. Run 2i: four times in a match a level differed
+// from the file four frames after the hook's write with the block still the image's (CM901 showed MW3's red camo).
+// The hook writes every level of the new stream level, so a copy into those blocks adds nothing: it is made a no-op
+// here (its destination set to its source), on the thread that owns the queue, before the flush posts it.
+const unsigned COPY_QUEUE = 0x83CE1600u, COPY_QUEUE_COUNT = 0x83CE2C24u, COPY_QUEUE_MAX = 0x100u;
+const unsigned CopyQueueCode[6] = {0x386AE104u, 0x54CA103Au, 0x6089F724u, 0x3D7F0003u, 0x3CC00002u, 0x388BE100u};
+int g_copyQueueKnown = 0; // 0 not checked, 1 the code at 0x8240A56C is the code read above, 2 it is not
+
+struct QueuedCopy
+{
+    // destination (0x82409888 resolves into it), source (sampled as a texture there), size, the first part's size
+    // and the second part's offset of a two-part copy (0 for one part)
+    unsigned destination, source, size, extra, second;
+};
+static_assert(sizeof(QueuedCopy) == 0x14, "queued copy layout");
+
+bool Overlaps(unsigned start, unsigned size, const unsigned char *block, unsigned pages)
+{
+    const unsigned b = static_cast<unsigned>(reinterpret_cast<uintptr_t>(block));
+    return block && pages && size && start < b + pages * 4096u && b < start + size;
+}
+
+void StopQueuedCopies(ImageOverride &o, const ImagePlan &plan)
+{
+    if (!g_copyQueueKnown)
+    {
+        void *const code = reinterpret_cast<void *>(0x8240A56Cu);
+        g_copyQueueKnown = MmIsAddressValid(code) && !std::memcmp(code, CopyQueueCode, sizeof(CopyQueueCode)) ? 1 : 2;
+    }
+    if (g_copyQueueKnown != 1)
+        return;
+    const unsigned count = *reinterpret_cast<volatile unsigned *>(COPY_QUEUE_COUNT);
+    if (!count || count > COPY_QUEUE_MAX)
+        return;
+    QueuedCopy *const queue = reinterpret_cast<QueuedCopy *>(COPY_QUEUE);
+    for (unsigned i = 0; i < count; ++i)
+    {
+        QueuedCopy &c = queue[i];
+        // the bytes the copy writes from destination on: size (a two-part copy, 0x82409B28, writes extra bytes and
+        // then size - second bytes at second; size covers both; second + extra is taken too when larger)
+        const unsigned span = c.second && c.second + c.extra > c.size ? c.second + c.extra : c.size;
+        if (c.destination == c.source ||
+            (!Overlaps(c.destination, span, plan.ownerTop, plan.ownerTopPages) &&
+             !Overlaps(c.destination, span, plan.ownerPixels, plan.ownerPixelsPages)))
+            continue;
+        // kept for the summary line (no logging on the stream thread)
+        o.lastCopy[0] = c.destination;
+        o.lastCopy[1] = c.source;
+        o.lastCopy[2] = c.size;
+        o.lastCopy[3] = c.second;
+        c.destination = c.source;
+        InterlockedIncrement(&o.copiesStopped);
+    }
+    __sync();
+}
+
 void WriteAtStreamFlush(ImageOverride &o, const ImageAsset *image)
 {
     const ImageKey key = KeyOf(image);
     const LONG loads = o.loads;
-    const unsigned loaded = static_cast<unsigned>(loads - o.hookLoads);
+    const bool loaded = loads != o.hookLoads;
     if (!loaded && SameKey(key, o.hookKey))
         return;
-    const ImageKey before = o.hookKey;
+    // A part was read: written only in the flush of the thread that read it, which runs after that thread recorded
+    // the part's blocks (0x824092A0, 0x824093D0). A flush of another thread in between sees the new size with the old
+    // blocks (freed, or soon another image's): nothing is done there, and the reading thread's flush follows.
+    if (loaded && GetCurrentThreadId() != o.partThread)
+    {
+        InterlockedIncrement(&o.hookOtherThread);
+        return;
+    }
     const bool ours = o.hookOurs != 0;
+    const ImageKey before = o.hookKey;
     InterlockedExchange(&o.hookDone, 0);
     InterlockedExchange(&o.hookOurs, 0);
     o.hookKey = key;
@@ -1513,41 +2036,44 @@ void WriteAtStreamFlush(ImageOverride &o, const ImageAsset *image)
     if (!image->streaming || !key.pixels || !image->name || !MmIsAddressValid(const_cast<char *>(image->name)) ||
         !SameNameNoCase(image->name, o.name))
         return;
-    ImagePlan plan;
-    if (!PlanFromRecord(image, o, plan))
-        return;
-    // Levels to write: the ones the game read from its image file since the last look.
-    const bool had = before.image == image && before.pixels;
-    unsigned fresh = plan.levels;
-    bool complete = true;
     if (!loaded)
     {
-        // Nothing was read: the pool moved the blocks, or a part was dropped. The texels are the ones it had.
-        fresh = 0;
-        complete = had && ours;
-    }
-    else if (had)
-    {
-        // Each part read doubles the size: <loaded> parts on top of the level it had are <loaded> new top levels, the
-        // rest is made from the blocks it had. Anything else (the image was dropped whole and read again) is all new.
-        complete = ours; // levels carried over are only the file's if the level it had was
-        unsigned larger = 0;
-        while (larger < 16u && (static_cast<unsigned>(key.width) >> larger) > before.width)
-            ++larger;
-        if (larger && larger == loaded && larger < fresh &&
-            (static_cast<unsigned>(key.width) >> larger) == before.width &&
-            (static_cast<unsigned>(key.height) >> larger) == before.height)
-            fresh = larger;
-    }
-    if (fresh)
-    {
-        plan.levels = fresh;
-        if (WriteWhole(o, plan, g_streamBand, sizeof(g_streamBand)))
-            return;
-        InterlockedIncrement(&o.hookWrites);
-    }
-    if (!complete)
+        // Nothing read: the pool moved blocks or dropped a part. Not written here (the move's copies may still be
+        // running, and the old blocks are no longer the image's): the moved texels are the file's when the level
+        // before was, which the frame thread checks against the file a few frames later.
+        if (ours && before.image == image && before.pixels)
+        {
+            __sync();
+            InterlockedExchange(&o.hookOurs, 1);
+            InterlockedExchange(&o.hookDone, 1);
+        }
         return;
+    }
+    ImagePlan plan;
+    const char *error = PlanFromRecord(image, o, plan) ? nullptr : "no level fits the stream record's blocks";
+    if (!error)
+        error = WriteWhole(o, plan, g_streamBand, sizeof(g_streamBand), COST_HOOK_FILE);
+    if (error)
+    {
+        // Left to the frame thread, which writes the image once the header is set up, and logs why.
+        o.hookError = error;
+        InterlockedIncrement(error == OWNER_LOST ? &o.ownerLost : &o.hookFailures);
+        return;
+    }
+    StopQueuedCopies(o, plan);
+    o.hookWrite.top = plan.ownerTop;
+    o.hookWrite.pixels = plan.ownerPixels;
+    o.hookWrite.width = plan.ownerWidth;
+    o.hookWrite.height = plan.ownerHeight;
+    o.hookWrite.topPages = plan.ownerTopPages;
+    o.hookWrite.pixelsPages = plan.ownerPixelsPages;
+    o.hookWrite.holeStart = plan.ownerHoleStart;
+    o.hookWrite.holeEnd = plan.ownerHoleEnd;
+    o.hookWrite.levels = static_cast<unsigned char>(plan.levels);
+    o.hookWrite.thread = GetCurrentThreadId();
+    InterlockedIncrement(&o.hookWriteSerial);
+    InterlockedIncrement(&o.hookWrites);
+    InterlockedIncrement(&o.statHookWrites);
     __sync();
     InterlockedExchange(&o.hookOurs, 1);
     InterlockedExchange(&o.hookDone, 1);
@@ -1565,7 +2091,10 @@ int SetStreamPart_Hook(ImageAsset *image, int part)
     if (g_imagesLive)
         for (unsigned i = 0; i < g_imageCount; ++i)
             if (g_images[i].watch == image)
+            {
+                g_images[i].partThread = GetCurrentThreadId();
                 InterlockedIncrement(&g_images[i].loads);
+            }
     InterlockedDecrement(&g_imageInside);
     return SetStreamPart_Detour.GetOriginal<SetStreamPart_t>()(image, part);
 }
@@ -1575,6 +2104,7 @@ int StreamFlush_Hook(int value)
     InterlockedIncrement(&g_imageInside);
     if (g_imagesLive && InterlockedCompareExchange(&g_streamHookBusy, 1, 0) == 0)
     {
+        const CostScope cost(COST_HOOK);
         for (unsigned i = 0; i < g_imageCount; ++i)
         {
             const ImageAsset *const image = static_cast<const ImageAsset *>(g_images[i].watch);
@@ -1608,6 +2138,86 @@ void InstallStreamHook()
     g_streamHooked = true;
 }
 
+// exp_adjust (camos.json "exp_adjust": 1): the camo patterns' texture fetch constant gets exp_adjust 1 (dword 3, bits
+// 13-18, signed: the sampler returns texel * 2^exp_adjust), so MW3's camo blend col + (D - 0.5) * col.a reaches
+// col + (2D - 0.5) * col.a. The game builds a texture header in 0x82408700 (the image; the header cleared before it):
+// at the zone load and at every stream level change (0x82409B28, from the stream flush). The hook puts exp_adjust in
+// right after each build of a watched image, on the building thread, before the header is used; the frame thread puts
+// it in when it finds it missing (a header built before the image was watched) and reads it back a frame later.
+// expBits: EXP_WANTED, EXP_PUT (put in, not read back yet), EXP_SEEN (read back once), EXP_LOGGED, EXP_FRAME_FIX.
+typedef int (*HeaderBuild_t)(ImageAsset *);
+Detour HeaderBuild_Detour;
+bool g_headerHooked = false;
+unsigned g_expImages = 0;
+const unsigned HeaderBuildCode[6] = {0x7D8802A6u, 0x4814FBD5u, 0x9421FF60u, 0x7C7F1B78u, 0x480009F9u, 0x3103FFFFu};
+enum
+{
+    EXP_WANTED = 1,
+    EXP_PUT = 2,
+    EXP_SEEN = 4,
+    EXP_LOGGED = 8,
+    EXP_FRAME_FIX = 16
+};
+
+void PutExpAdjust(ImageOverride &o, ImageAsset *image)
+{
+    DWORD &d = image->texture.Format.dword[3];
+    d = (d & ~(0x3Fu << 13)) | (1u << 13);
+    o.expBits |= EXP_PUT;
+}
+
+int HeaderBuild_Hook(ImageAsset *image)
+{
+    InterlockedIncrement(&g_imageInside);
+    const int result = HeaderBuild_Detour.GetOriginal<HeaderBuild_t>()(image);
+    if (g_imagesLive && image)
+        for (unsigned i = 0; i < g_imageCount; ++i)
+            if ((g_images[i].expBits & EXP_WANTED) && g_images[i].watch == image)
+            {
+                PutExpAdjust(g_images[i], image);
+                break;
+            }
+    InterlockedDecrement(&g_imageInside);
+    return result;
+}
+
+void InstallHeaderHook()
+{
+    void *const build = reinterpret_cast<void *>(0x82408700u);
+    if (!g_expImages)
+        return;
+    if (MmIsAddressValid(build) && std::memcmp(build, HeaderBuildCode, sizeof(HeaderBuildCode)) == 0)
+    {
+        HeaderBuild_Detour = Detour(build, HeaderBuild_Hook);
+        g_headerHooked = HeaderBuild_Detour.Install();
+    }
+    Log("exp_adjust 1: %u image(s), header hook %s", g_expImages, g_headerHooked ? "on" : "off");
+}
+
+// Frame thread, each watched image every frame.
+void KeepExpAdjust(ImageOverride &o, ImageAsset *image)
+{
+    if (!(o.expBits & EXP_WANTED) || !image->texture.Format.BaseAddress)
+        return;
+    const DWORD d = image->texture.Format.dword[3];
+    if (((d >> 13) & 0x3Fu) != 1u)
+    {
+        o.expBits |= EXP_FRAME_FIX; // logged with the read-back
+        PutExpAdjust(o, image);
+        return;
+    }
+    if ((o.expBits & (EXP_PUT | EXP_LOGGED)) != EXP_PUT)
+        return;
+    if (!(o.expBits & EXP_SEEN))
+    {
+        o.expBits |= EXP_SEEN; // a frame from now
+        return;
+    }
+    o.expBits |= EXP_LOGGED;
+    Log("image %s: exp_adjust 1 held (dword 3 %08X)%s", o.name, static_cast<unsigned>(d),
+        (o.expBits & EXP_FRAME_FIX) ? "; put in by the frame thread at least once" : "");
+}
+
 // The frame thread's own write of a streamed image, for what the hook did not do (the image was loaded before it
 // was watched, or the hook is off): the header is complete, and the levels are written over several frames, 64 KB of
 // the file per frame. One image at a time.
@@ -1619,7 +2229,7 @@ struct DirectJob
     ImageKey key;
     ImagePlan plan;
     HANDLE file;
-    unsigned level, row, extents[16], frames;
+    unsigned level, row, frames;
     DWORD started;
 };
 DirectJob g_direct = {};
@@ -1640,14 +2250,15 @@ const char *StartDirect(ImageOverride &o, const ImageAsset *image, bool &wait)
     const char *const refused = PlanImage(image, o, j.plan, wait);
     if (refused)
         return refused;
+    const LONGLONG openStart = CostNow();
     j.file = OpenAtLevel(o, j.plan);
+    CostAdd(COST_FRAME_FILE, openStart);
     if (j.file == INVALID_HANDLE_VALUE)
         return "file not readable";
     j.o = &o;
     j.image = image;
     j.key = KeyOf(image);
     j.level = j.row = j.frames = 0;
-    std::memset(j.extents, 0, sizeof(j.extents));
     j.started = GetTickCount();
     j.active = true;
     return nullptr;
@@ -1670,8 +2281,17 @@ void AdvanceDirect(const ImageAsset *current)
         return;
     }
     ++j.frames;
+    const CostScope cost(COST_FRAME_WRITE);
     const char *const error =
-        TileFromFile(j.file, j.plan, g_band, sizeof(g_band), j.level, j.row, DIRECT_BYTES_PER_FRAME, j.extents);
+        TileFromFile(j.file, j.plan, g_band, sizeof(g_band), j.level, j.row, DIRECT_BYTES_PER_FRAME, &o, COST_FRAME_FILE);
+    if (error == OWNER_LOST)
+    {
+        // The game moved the block or gave it to another image while it was written: what it holds now is planned
+        // afresh (the key changes, or the next frame plans again).
+        EndDirect();
+        InterlockedIncrement(&o.ownerLost);
+        return;
+    }
     if (error)
     {
         EndDirect();
@@ -1685,13 +2305,26 @@ void AdvanceDirect(const ImageAsset *current)
     MarkWritten(o, j.key, j.plan);
     if (SameKey(o.hookKey, j.key))
         InterlockedExchange(&o.hookOurs, 1); // the stream hook can build on this level from here on
+    ++o.statWrites;
+    LogPlaces(o, j.plan);
+    unsigned at = 0;
+    const unsigned differs = StillOwned(j.plan) ? CheckAgainstFile(o, j.plan, at) : j.plan.levels;
+    if (differs < j.plan.levels)
+    {
+        ++o.statChecksFailed;
+        PlacesLog("image %s %ux%u: level %u differs from the file right after the frame thread's write (at %08X); "
+                  "left until its next stream change",
+                  o.name, j.plan.width, j.plan.height, differs, at);
+        o.checkGaveUp = o.checkRewrite;
+    }
     unsigned earlier = 0;
     if (ImageLogDue(o, image, nullptr, earlier))
-        StreamLog("image %s replaced: %ux%u format %u levels %u (file level %u of %ux%u; written on the frame thread "
-                  "over %u frames, %u ms; %u repeats not logged)",
+        StreamLog("image %s replaced: %ux%u format %u levels %u of %u (file level %u of %ux%u; written on the frame "
+                  "thread over %u frames, %u ms; %u repeats not logged)",
                   o.name, j.plan.width, j.plan.height, static_cast<unsigned>(j.plan.gpu), j.plan.levels,
-                  j.plan.fileLevel, static_cast<unsigned>(o.info.width), static_cast<unsigned>(o.info.height), j.frames,
-                  static_cast<unsigned>(GetTickCount() - j.started), earlier);
+                  j.plan.textureLevels, j.plan.fileLevel, static_cast<unsigned>(o.info.width),
+                  static_cast<unsigned>(o.info.height), j.frames, static_cast<unsigned>(GetTickCount() - j.started),
+                  earlier);
 }
 
 // A streamed image with a stream level loaded, every frame: marked when the stream hook left the file in it, else
@@ -1712,23 +2345,64 @@ void ServiceStreamed(ImageOverride &o, const ImageAsset *image, const ImageKey &
             return;
         ImagePlan plan;
         refused = PlanImage(image, o, plan, wait);
-        if (!refused)
+        unsigned at = 0;
+        const unsigned differs = refused ? 0u : CheckAgainstFile(o, plan, at);
+        if (!refused && differs < plan.levels)
+        {
+            ++o.statChecksFailed;
+            // First: are these still the image's blocks (the image, its record and its header as the plan has them)?
+            // A block the game moved or gave to another image is not written: the image is planned again.
+            if (!SameKey(KeyOf(image), key) || !StillOwned(plan))
+            {
+                if (o.diffLines < 4u && ++o.diffLines)
+                    PlacesLog("image %s %ux%u: level %u differs from the file (at %08X): block moved/reassigned; planned "
+                          "again from the current record",
+                          o.name, plan.width, plan.height, differs, at);
+                InterlockedIncrement(&o.ownerLost);
+                return;
+            }
+            if (o.checkRewrite || o.checkGaveUp)
+            {
+                if (o.diffLines < 4u && ++o.diffLines)
+                    PlacesLog("image %s %ux%u: level %u still differs from the file after one rewrite (at %08X); left "
+                          "until its next stream change",
+                          o.name, plan.width, plan.height, differs, at);
+                o.checkGaveUp = true;
+                MarkWritten(o, key, plan); // left: compared from now on as it is
+                return;
+            }
+            if (o.diffLines < 4u && ++o.diffLines)
+                PlacesLog("image %s %ux%u: level %u differs from the file %u frames after the stream hook's write (at "
+                      "%08X), the block still the image's (record and header unchanged); written again once on the "
+                      "frame thread",
+                      o.name, plan.width, plan.height, differs, o.doneFrames, at);
+            InterlockedExchange(&o.hookDone, 0);
+            if (g_direct.active)
+                return;
+            o.checkRewrite = true;
+            refused = StartDirect(o, image, wait);
+            if (!refused)
+                return;
+        }
+        else if (!refused)
         {
             MarkWritten(o, key, plan);
+            LogPlaces(o, plan);
             const unsigned writes = static_cast<unsigned>(InterlockedExchange(&o.hookWrites, 0));
             unsigned earlier = 0;
             if (ImageLogDue(o, image, nullptr, earlier))
-                StreamLog("image %s replaced: %ux%u format %u levels %u (file level %u of %ux%u; in place before the "
-                          "frame, %u stream-path writes since the last line; %u repeats not logged)",
-                          o.name, plan.width, plan.height, static_cast<unsigned>(plan.gpu), plan.levels, plan.fileLevel,
-                          static_cast<unsigned>(o.info.width), static_cast<unsigned>(o.info.height), writes, earlier);
+                StreamLog("image %s replaced: %ux%u format %u levels %u of %u (file level %u of %ux%u; in place before "
+                          "the frame, %u stream-path writes since the last line; %u repeats not logged)",
+                          o.name, plan.width, plan.height, static_cast<unsigned>(plan.gpu), plan.levels,
+                          plan.textureLevels, plan.fileLevel, static_cast<unsigned>(o.info.width),
+                          static_cast<unsigned>(o.info.height), writes, earlier);
             return;
         }
     }
     else
     {
-        if (g_direct.active)
-            return; // one image at a time: this one on a later frame
+        if (g_direct.active || o.checkGaveUp)
+            return; // one image at a time: this one on a later frame; or left until its next stream change
         bool again = false;
         if (!RewriteAllowed(o, image, key, again))
             return;
@@ -1752,12 +2426,126 @@ void ServiceStreamed(ImageOverride &o, const ImageAsset *image, const ImageKey &
 // registration found. The image's fields and its stream record are read where the game keeps them (static memory);
 // a change of the stream level is logged. An image that is not streamed is left to the periodic pass, which has the
 // database's word that the asset is loaded.
-void WatchStreamedImages()
+// Every 60 s (frame thread), one line per image whose counts changed: writes, refusals, checks that failed, and the
+// levels of the last write against the texture's.
+DWORD g_summaryTick = 0;
+void LogImageSummaries()
 {
+    const DWORD now = GetTickCount();
+    if (now - g_summaryTick < 60000u)
+        return;
+    g_summaryTick = now;
     for (unsigned i = 0; i < g_imageCount; ++i)
     {
         ImageOverride &o = g_images[i];
+        const unsigned hookWrites = static_cast<unsigned>(o.statHookWrites);
+        const unsigned hookFailures = static_cast<unsigned>(o.hookFailures);
+        const unsigned short sum = static_cast<unsigned short>(o.statWrites + hookWrites + hookFailures +
+                                                                o.statRefusals + o.statChecksFailed +
+                                                                static_cast<unsigned>(o.ownerLost));
+        if (sum == o.statSummed && !o.streamEvents)
+            continue;
+        o.statSummed = sum;
+        PlacesLog("image %s summary: %u stream changes, %u writes on the frame thread, %u in the stream hook (%u not "
+                  "done there, %u flushes of another thread left), %u turned down, %u checks not matching the file, "
+                  "%u writes stopped (block moved/reassigned), %u queued GPU copies into written blocks stopped (last to %08X from %08X size %08X/%08X); last "
+                  "write %ux%u levels %u of %u",
+                  o.name, static_cast<unsigned>(o.streamEvents), static_cast<unsigned>(o.statWrites), hookWrites,
+                  hookFailures,
+                  static_cast<unsigned>(o.hookOtherThread), static_cast<unsigned>(o.statRefusals),
+                  static_cast<unsigned>(o.statChecksFailed), static_cast<unsigned>(o.ownerLost),
+                  static_cast<unsigned>(o.copiesStopped),
+                  o.lastCopy[0], o.lastCopy[1], o.lastCopy[2], o.lastCopy[3],
+                  static_cast<unsigned>(o.statWidth), static_cast<unsigned>(o.statHeight),
+                  static_cast<unsigned>(o.statLevels), static_cast<unsigned>(o.statTextureLevels));
+        o.streamEvents = 0;
+    }
+}
+
+} // namespace
+
+// Every 10 s (frame thread): what CodXe's image work cost since the last line, when any of it ran.
+void OverridesCostReport()
+{
+    const DWORD now = GetTickCount();
+    if (now - g_costTick < 10000u)
+        return;
+    g_costTick = now;
+    // One "name us/count/worst" group per kind: hook (the stream hook), hookfile (its file reads), write (frame-thread
+    // writes), file (their file reads), check, scale (the camo scale). (Image log lines are quiet since build12 and
+    // no longer timed.)
+    static const char *const NAMES[COST_KINDS] = {"hook", "hookfile", "write", "file", "check", "scale"};
+    char line[320];
+    int at = 0;
+    LONG any = 0;
+    for (unsigned k = 0; k < COST_KINDS; ++k)
+    {
+        const LONG us = InterlockedExchange(&g_costs[k].us, 0), worst = InterlockedExchange(&g_costs[k].worst, 0),
+                   count = InterlockedExchange(&g_costs[k].count, 0);
+        any |= count;
+        const int n = _snprintf_s(line + at, sizeof(line) - at, _TRUNCATE, " %s %ld/%ld/%ld", NAMES[k], us, count, worst);
+        at += n > 0 ? n : 0;
+    }
+    if (!any || g_costLines >= 2000u)
+        return;
+    ++g_costLines;
+    codxe_log::Print("[codxe][IW5][Cost] 10 s, us/count/worst:%s\n", line);
+}
+
+void OverridesCostAdd(unsigned kind, __int64 since)
+{
+    CostAdd(kind, since);
+}
+
+__int64 OverridesCostNow()
+{
+    return CostNow();
+}
+
+namespace
+{
+
+void WatchStreamedImages()
+{
+    LogImageSummaries();
+    OverridesCostReport();
+    for (unsigned i = 0; i < g_imageCount; ++i)
+    {
+        ImageOverride &o = g_images[i];
+        const LONG failures = o.hookFailures;
+        if (static_cast<unsigned short>(failures) != o.hookFailuresSeen)
+        {
+            // Said here, on the frame thread; the frame thread writes the image instead.
+            o.hookFailuresSeen = static_cast<unsigned short>(failures);
+            const char *const error = o.hookError;
+            PlacesLog("image %s: the stream hook did not write it: %s (%u times so far)", o.name,
+                      error ? error : "?", static_cast<unsigned>(failures));
+        }
+        const unsigned char serial = static_cast<unsigned char>(o.hookWriteSerial);
+        if (serial != o.hookWriteSeen)
+        {
+            // The stream hook's last write, once per image and size: the blocks written and the record values that
+            // made them the image's.
+            o.hookWriteSeen = serial;
+            unsigned bit = 0;
+            while (bit < 15u && (2u << bit) <= o.hookWrite.width)
+                ++bit;
+            if (!(o.hookLogged & (1u << bit)))
+            {
+                o.hookLogged = static_cast<unsigned short>(o.hookLogged | (1u << bit));
+                PlacesLog("image %s %ux%u: stream hook wrote %u levels to top %08X (%u pages) and smaller levels "
+                          "%08X (%u pages, hole %u-%u) on thread %08X, the record's blocks at that flush",
+                          o.name, static_cast<unsigned>(o.hookWrite.width), static_cast<unsigned>(o.hookWrite.height),
+                          static_cast<unsigned>(o.hookWrite.levels), reinterpret_cast<unsigned>(o.hookWrite.top),
+                          static_cast<unsigned>(o.hookWrite.topPages), reinterpret_cast<unsigned>(o.hookWrite.pixels),
+                          static_cast<unsigned>(o.hookWrite.pixelsPages), static_cast<unsigned>(o.hookWrite.holeStart),
+                          static_cast<unsigned>(o.hookWrite.holeEnd), static_cast<unsigned>(o.hookWrite.thread));
+            }
+        }
+        // (writes stopped because the block moved: counted in the summary)
         const ImageAsset *image = static_cast<const ImageAsset *>(o.watch);
+        if (image)
+            KeepExpAdjust(o, const_cast<ImageAsset *>(image));
         if (g_direct.active && g_direct.o == &o)
         {
             AdvanceDirect(image);
@@ -1780,6 +2568,8 @@ void WatchStreamedImages()
             o.rewrites = 0;
             o.waitFrames = 0;
             o.doneFrames = 0;
+            o.checkRewrite = false;
+            o.checkGaveUp = false;
             unsigned part = 0, parts = 0;
             for (unsigned p = 0; p < 4u; ++p)
             {
@@ -1788,9 +2578,17 @@ void WatchStreamedImages()
                 if (image->streams[p].width == key.width && image->streams[p].height == key.height)
                     part = p + 1u;
             }
+            // Once per image and size; the other changes are counted for the summary.
+            o.streamEvents = static_cast<unsigned short>(o.streamEvents + 1u);
+            unsigned sizeBit = 0;
+            while (sizeBit < 15u && (2u << sizeBit) <= key.width)
+                ++sizeBit;
+            const bool firstOfSize = !(o.streamLogged & (1u << sizeBit));
+            if (key.pixels)
+                o.streamLogged = static_cast<unsigned short>(o.streamLogged | (1u << sizeBit));
             if (!key.pixels)
                 StreamLog("image %s stream level: none loaded (of %u)", o.name, parts);
-            else
+            else if (firstOfSize || DevToolsDiagnostics())
                 StreamLog("image %s stream level %u of %u: %ux%u, %u levels, %u bytes (top level at %08X, smaller "
                           "levels at %08X; %u changed while written)",
                           o.name, part, parts, static_cast<unsigned>(key.width), static_cast<unsigned>(key.height),
@@ -1854,8 +2652,11 @@ const char *DumpImage(const ImageAsset *image, const char *name)
     if (!linear0 || !tiled0)
         return "unsupported texture format";
     // Temporary memory, returned before the command ends.
-    unsigned char *tiled = static_cast<unsigned char *>(XPhysicalAlloc(tiled0, MAXULONG_PTR, 0, PAGE_READWRITE));
-    unsigned char *linear = static_cast<unsigned char *>(XPhysicalAlloc(linear0, MAXULONG_PTR, 0, PAGE_READWRITE));
+    const bool allowed = CodxeMemoryAllows(tiled0 + linear0 + 4096u, "image dump");
+    unsigned char *tiled =
+        allowed ? static_cast<unsigned char *>(XPhysicalAlloc(tiled0, MAXULONG_PTR, 0, PAGE_READWRITE)) : nullptr;
+    unsigned char *linear =
+        allowed ? static_cast<unsigned char *>(XPhysicalAlloc(linear0, MAXULONG_PTR, 0, PAGE_READWRITE)) : nullptr;
     const char *error = nullptr;
     char path[PATH_CAPACITY];
     sprintf_s(path, sizeof(path), "%s\\images\\%s.dds", DUMP_DIR, name);
@@ -1936,6 +2737,8 @@ void ResetForLaunch()
     g_streamLogLines = 0;
     g_streamLayout = 0;
     g_streamHooked = false;
+    g_headerHooked = false;
+    g_expImages = 0;
     InterlockedExchange(&g_streamHookBusy, 0);
     InterlockedExchange(&g_imagesLive, 0);
     InterlockedExchange(&g_imageInside, 0);
@@ -1971,8 +2774,9 @@ void ResetForLaunch()
 } // namespace
 
 // A camo set's picture (constructor only: heap). The loose files of the mods and the images folder win: an image they
-// already carry is left to them. Applied like the images folder's files, with or without a mod.
-bool OverridesAddCamoImage(const char *asset, const char *path)
+// already carry is left to them. Applied like the images folder's files, with or without a mod. It takes any record
+// left free: the CAMO_IMAGES over the loose files' 32, and the loose records the mods and folders did not use.
+bool OverridesAddCamoImage(const char *asset, const char *path, bool expAdjust)
 {
     for (unsigned i = 0; i < g_imageCount; ++i)
         if (SameNameNoCase(g_images[i].name, asset))
@@ -1985,7 +2789,18 @@ bool OverridesAddCamoImage(const char *asset, const char *path)
     if (g_imageCount == before)
         return false;
     g_images[before].base = true;
+    g_images[before].expBits = expAdjust ? EXP_WANTED : 0;
+    g_expImages += expAdjust ? 1u : 0u;
     return true;
+}
+
+// Scratch for the constructor's readers (the camo set's camos.json): the frame thread's 16 KB row buffer, which
+// nothing uses before the constructor ends. The constructor runs on a system thread with a small stack, so a
+// reader keeps no large buffer there, and a heap block would be the system pool's.
+char *OverridesConstructorScratch(size_t &capacity)
+{
+    capacity = sizeof(g_band);
+    return reinterpret_cast<char *>(g_band);
 }
 
 void OverridesResetForLaunch()
@@ -2350,6 +3165,7 @@ Overrides::Overrides()
     // runs on a system thread, so a block taken here comes out of the system pool, which the dashboard, the guide and
     // Xbox Live sign-in share; the title pool is not this thread's to take from.)
     InstallStreamHook();
+    InstallHeaderHook();
     {
         MemoryCounters counters = {};
         counters.length = sizeof(counters);
@@ -2456,6 +3272,9 @@ Overrides::~Overrides()
         StreamFlush_Detour.Remove();
         SetStreamPart_Detour.Remove();
     }
+    if (g_headerHooked)
+        HeaderBuild_Detour.Remove();
+    g_headerHooked = false;
     g_streamHooked = false;
     unsigned imageWait = 0;
     for (; g_imageInside != 0 && imageWait < 200u; ++imageWait)
@@ -2531,6 +3350,11 @@ Overrides::~Overrides()
     }
     if (restored)
         DiagPrint("[codxe][IW5][Overrides] teardown: %u repointed assets put back\n", restored);
+    // The mod's rawfiles, tables and scripts (heap blocks of the constructor's system thread) are given back now, not
+    // when the next launch builds the module: the module can be unloaded between titles, and whatever it holds then
+    // stays taken until a reboot. Nothing of the title points at them any more (put back above).
+    if (!g_imageInside)
+        ResetForLaunch();
 }
 
 namespace

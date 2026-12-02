@@ -8,23 +8,28 @@ namespace iw5
 namespace mp
 {
 // Weapon packs: _codxe\games\iw5\weapons\<pack>\ holds mod.ff (the weapons) and weapons.json (one entry per weapon:
-// name, category, display string, menu picture, description, optional stat bars). A pack is on when its folder is
-// there and codxe.json's "weapons_off" does not name it. For the weapons of the packs that are on, CodXe IW5:
-// - loads each pack's mod.ff as an extra zone at the frontend (as the mods' zones, class 1);
+// name, category, display string, menu picture, description, optional stat bars). A pack loads only when codxe.json's
+// "weapons_on" names it or one of its weapons ("weapons_off" takes weapons out again). For the named weapons CodXe IW5:
+// - loads each pack's mod.ff as an extra zone at the frontend (as the mods' zones, class 1), when the memory budget
+//   allows it (WeaponPacksZoneAllowed);
 // - adds a row per weapon to mp/statsTable.csv and an unlock row (rank 0) to mp/unlocktable.csv;
 // - adds the weapon to the player data weapon enum within its reserved entries (a slot kept for good in
 //   codxe:\state\weapon_packs.txt), so classes can be saved with it;
 // - fills free slots of the loaded Create-a-Class weapon lists of the weapon's category, copying a used slot of the
 //   same list with its weapon name swapped (in memory; an occupied slot is never changed);
 // - skips per-weapon stat writes (player data and match data) for pack weapons, so saved stats are never touched.
-// A slot whose pack is missing or off reads as its category's default weapon. Without packs and without the state
-// file nothing at all is changed.
+// While a pack weapon is added, a slot whose pack is missing or off reads as its category's default weapon.
+// Without a loaded pack weapon nothing at all is changed, hooked or allocated, slot record or not: the plugin's
+// image and its constructors' memory are the system pool's, which the dashboard, the guide and Xbox Live need, so
+// this module keeps no records in the image and takes its memory from the title pool, on the frame thread, when
+// weapons_on names something.
 
-// Reads the packs and the slot record (Overrides constructor, plugin start). Logs each pack.
+// Plugin start (Overrides constructor): notes whether weapons_on names anything. Reads and takes nothing.
 void WeaponPacksRead();
 // Puts back everything the packs changed in the title's data (Overrides teardown).
 void WeaponPacksTeardown();
 // The zones of the packs that are on, in load order, with the material planner's name for each (the pack folder).
+// The first call on the frame thread reads the slot record and the named packs into title memory.
 unsigned WeaponPacksZoneCount();
 const char *WeaponPacksZoneAt(unsigned index);
 const char *WeaponPacksLabelAt(unsigned index);
@@ -35,11 +40,25 @@ bool WeaponPacksZonePath(const char *zone, char *path, size_t capacity);
 void WeaponPacksApply(OverrideFindAsset find, void *user, bool zonesSettled);
 // The game's free zone memory (its physical memory pool), false when the pool does not read as expected.
 bool WeaponPacksZoneMemoryFree(unsigned &bytes);
-// Before a pack zone loads: false (logged; the pack's weapons are refused) when it does not fit. A zone needs what it
-// took at an earlier load (codxe:\state\zone_memory.txt), else twice its mod.ff, and 4 MB must stay free.
+// Before a pack zone loads, the budget check: false (logged; the pack's weapons are refused) unless 170 system pages
+// are free (dashboard, guide, Xbox Live), the title pages for the table copies are free, and the zone memory holds
+// what the zone needs (what it took at an earlier load, codxe:\state\zone_memory.txt, else twice its mod.ff) with
+// "weapons_keep_free_mb" (48) MB left free after it.
 bool WeaponPacksZoneAllowed(const char *zone, unsigned freeBytes, bool known);
 // After a CodXe zone loaded: the zone memory it took, recorded by its planner label (mod, pack or codxe_ui).
 void WeaponPacksNoteZoneMemory(const char *label, unsigned used);
+// One log line with the free system pages, title pages and zone memory ("[Memory] <when>: ...").
+void WeaponPacksLogMemory(const char *when);
+// Frame thread: logs each change of the free system pages (every 5 s at most; match: the title is in a game).
+void WeaponPacksWatchSystemPool(bool match);
+// The free 4 KB title and system pages (MmQueryStatistics); false when the kernel does not answer.
+bool WeaponPacksPagesFree(unsigned &title, unsigned &system);
+// CodXe's memory guard: true when bytes of physical memory may be taken on this thread (its pool: title or system)
+// and leave at least CODXE_GUARD_TITLE_PAGES title or CODXE_GUARD_SYSTEM_PAGES system pages free; else false, and
+// who is logged with the numbers. Xbox Live sign-in (d0000017 when it cannot get them) and the other modules need
+// these pages at the main menu.
+const unsigned CODXE_GUARD_TITLE_PAGES = 126, CODXE_GUARD_SYSTEM_PAGES = 181;
+bool CodxeMemoryAllows(unsigned bytes, const char *who);
 // True when the string table asset's values are the packs' copy built on values (Overrides keeps such a table).
 bool WeaponPacksTableStandsOn(const void *asset, const void *values);
 } // namespace mp

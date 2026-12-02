@@ -40,6 +40,34 @@ bool TileTextureLevel(uint32_t width, uint32_t height, uint32_t mipLevel, uint32
 bool TileTextureRows(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
                      void *destination, size_t destinationSize, const void *source, size_t sourceSize,
                      uint32_t sourceRowPitch, uint32_t firstRow, uint32_t rowCount, size_t *extent);
+// The packed mip tail of a 2D texture (rules of OpenAssetTools' XenosTexture.cpp, GetPackedMipOffset): the levels from
+// GetMipTailBaseLevel on share one tile, stored where the tail base level starts in the mip area
+// (CalculateMipLevelOffset of the tail base level), at the tail base level's pitch; each level sits at a block offset
+// in it (a texture whose top level is in the tail: from level 0 on). The level's offset in blocks inside the tail.
+void GetPackedMipOffset(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t &xBlocks,
+                        uint32_t &yBlocks);
+// Where one level of a 2D texture lies (OpenAssetTools' VisitLevels and BlockAddress, 2D): in the top level's block
+// or the mip block (inMips), from offset bytes on, at a pitch of pitchBlocks, at a block offset in the packed tail.
+// Level 0 at the texture's pitch (basePitch, 0: the default); the levels above the tail each at
+// CalculateMipLevelOffset; the levels from the tail on at the tail base level's place. A texture whose top level is in
+// the tail (16 texels or less on a side) has its levels after it in one tail laid out as a level 0, at the mip
+// address, or in the top level's block when it has none (hasMipAddress false).
+struct LevelPlace
+{
+    bool inMips;
+    uint32_t offset, pitchBlocks, xBlocks, yBlocks;
+};
+bool GetLevelPlace(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
+                   bool packedMips, bool hasMipAddress, LevelPlace &place);
+// The bytes the level's blocks take in their block: from first up to end.
+bool CalculateLevelSpan(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat,
+                        const LevelPlace &place, uint32_t &first, uint32_t &end);
+// Byte offset of block (x, y) of the level in its block.
+uint32_t LevelBlockOffset(const LevelPlace &place, uint32_t gpuFormat, uint32_t x, uint32_t y);
+// Tiles rowCount rows of blocks of a level, from row firstRow on, to its place; destination is its block's start.
+bool TileLevelRows(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, const LevelPlace &place,
+                   void *destination, size_t destinationSize, const void *source, size_t sourceSize,
+                   uint32_t sourceRowPitch, uint32_t firstRow, uint32_t rowCount);
 bool UntileTextureLevel(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
                         void *destination, uint32_t destinationRowPitch, const void *source);
 bool UntileTextureLevel(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
