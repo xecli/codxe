@@ -6,7 +6,8 @@ namespace iw5
 {
 namespace mp
 {
-// Drop-in overrides from the active mod folder (codxe:\mods\<mod>\, _codxe\games\iw5\mods\<mod>\ on the console):
+// Drop-in overrides from the mod folders (codxe:\mods\<mod>\, _codxe\games\iw5\mods\<mod>\ on the console): the base
+// mods' and the active mod's, each file taken from the mod that wins (the active mod, else the base mod listed last):
 //   <path>             a rawfile at its game path (default_systemlink.cfg, maps/mp/x.vision, ...); the whole asset is
 //   replaced,
 //                      so never a file that differs per install (DLC arenas)
@@ -46,11 +47,11 @@ void OverridesApplyBaseImages(OverrideFindAsset find, void *user);
 void OverridesNoteMapImage(const char *map, const char *name, const void *image, bool loaded);
 // The mod's .gscbin replacement for the script asset <name>, or null. The usermaps asset
 // registration hook gives it to the game in place of the zone's script of that name. Database thread: no heap.
-// Copies the active mod's .gscbin for <name> into the zone script <zoneScript> (its bytecode into the zone's
+// Copies the winning mod's .gscbin for <name> into the zone script <zoneScript> (its bytecode into the zone's
 // script memory, its buffer and lengths into the zone's ScriptFile). False when there is none or it does not fit.
 bool OverridesServeScript(const char *name, void *zoneScript);
-// A rawfile (type 0x24) or string table (0x26) as it registers: when the active mod has a file for <name>, the
-// zone's asset <zoneAsset> takes the mod's data (prepared when the mod folder was read) before the game's
+// A rawfile (type 0x24) or string table (0x26) as it registers: when a mod (base or active) has a file for
+// <name>, the zone's asset <zoneAsset> takes the mod's data (prepared when the mod folder was read) before the game's
 // registration routine runs, so a file the game reads while its zone still loads is the mod's. True when it carries
 // the mod's data. Database thread: no heap, no file access.
 bool OverridesServeAsset(int type, const char *name, void *zoneAsset);
@@ -58,8 +59,8 @@ bool OverridesServeAsset(int type, const char *name, void *zoneAsset);
 // <loaded> the one the returned entry holds. Notes them for teardown. Database thread: no heap.
 void OverridesNoteServedAsset(int type, const char *name, void *registered, void *loaded);
 // Notes the image <name> as it registers (asset registration hook, database thread) when the images folder
-// or the active mod has a file for it; OverridesApplyPendingImages writes it on the first frame its texture is set
-// up. No heap, no file access.
+// or a mod (base or active) has a file for it; OverridesApplyPendingImages writes it on the first frame its texture
+// is set up. No heap, no file access.
 void OverridesApplyRegisteredImage(const char *name, const void *registered);
 // Writes each noted image whose texture is now set up (frame thread, every frame; no database lookup, no heap).
 // The periodic pass stays the fallback.

@@ -13,7 +13,7 @@ LICENSE, LICENSES/
 
 The archive holds no mods, no maps and no menu theme: `_codxe\games\iw5\mods\` and `images\` are empty apart from
 a README in `images\`, `usermaps\` holds only a README, and the menus keep the stock look. Optional content (Global
-Thermonuclear War, the menu fonts, the CodXe IW5 menu theme and background, and a test room) comes in the separate
+Thermonuclear War, the menu fonts, the CodXe IW5 menu theme and background, and two test rooms) comes in the separate
 Starter Pack zip: copy its `_codxe` folder into the game folder (for example `Hdd:\Games\Modern Warfare 3\`) and
 merge it with the `_codxe` folder there. Its `codxe.json` replaces yours.
 
@@ -97,8 +97,35 @@ Most answers are in `_codxe\games\iw5\codxe.log`: search it for the map or mod n
   `_codxe\games\iw5\` and contain `"menu_theme": "codxe"`; if you put back your own `codxe.json`, add that line
   and `"base_mods": ["cxfonts"]` to it. The log says `menu theme: codxe`, `stock` or `unknown, stock kept`. The
   background is `_codxe\games\iw5\images\background_image.dds`. Both are read when the game starts, so restart it.
+- **"Lobby full (1/1)" when adding bots in Split Screen.** The Split Screen menu's own offline game sets the player
+  limit to the number of controllers signed in, so a bot mod has no free slot there. This is the stock game, not
+  CodXe IW5. Play with bots in System Link or a private match; split-screen players can join those.
+- **The game froze or the console turned off.** Turn the console off and on, start your dashboard, and copy
+  `codxe.log` and `codxe.prev.log` from `_codxe\games\iw5\` **before** starting MW3 again: every launch renames
+  `codxe.log` to `codxe.prev.log`, so after two more launches the log of the freeze is gone. Start MW3 again only
+  after a reboot; the first lines of the new log say whether the launch before exited cleanly.
 
 When none of this helps, open an issue on [xecli/codxe](https://github.com/xecli/codxe/issues) with both log files.
+
+## Xbox LIVE and recovery
+
+CodXe IW5 is made for offline play: private matches, split screen and System Link. What follows keeps the console
+healthy if you also use it online.
+
+- **Leave MW3 cleanly.** Quit to your dashboard before you turn the console off or reboot it. Turning the console off,
+  or rebooting it from a PC, while MW3 is running can damage the console's avatar update data. The next Xbox LIVE
+  sign-in then asks for an update or says that features are missing or corrupt.
+- **If MW3 asks for an update at sign-in,** do not accept it inside the game. Back out, quit to the dashboard, and
+  install the avatar update for your dashboard version from the dashboard itself. Let it finish without turning the
+  console off and let the console restart; then start MW3 again. The update needs more system memory than the
+  console has free while MW3 is running, so starting it from the in-game prompt can fail half-way and leave the data
+  corrupt.
+- **"system memory is low: do not sign in to Xbox LIVE, restart the console first".** CodXe IW5 shows this notice
+  once when the console has less free system memory at the main menu than an Xbox LIVE sign-in needs (the log line
+  is `[Memory] Live check FAILED`). Do not sign in; restart the console and start MW3 again
+  ([Memory](iw5.md#memory)). This check is new in this release and has not been tested on a console yet.
+- **After a freeze,** reboot before you start MW3 again, and do not sign in to Xbox LIVE until the game has run
+  normally once.
 
 ## Folder layout
 

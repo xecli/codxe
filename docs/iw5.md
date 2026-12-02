@@ -343,6 +343,55 @@ bot mod. Not yet confirmed on a console.
 - A name with a path separator or `..`, a name listed twice and names after
   the fourth are left out; so is the active mod's own name.
 
+### What a mod can replace
+
+A base mod replaces stock assets exactly as the active mod does; only the
+order differs (later wins). Two routes, which can be mixed in one mod:
+
+| Route | Replaces | Rule |
+|---|---|---|
+| `mod.ff` asset of the stock name | every asset type except technique sets and rawfiles whose name has no `/` | the game's own asset link, as on PC: a `mod.ff` is loaded at the menu with mode 1, which lets its asset take the place of a loaded asset of that name; zones the game loads later (the map zones, `ui_mp`) do not take it back, except for light defs and impact effects (below) |
+| Loose file in the mod folder | rawfiles (any name), string tables (`.csv`), image pixels (`images/<name>.dds`), stock scripts (`<name>.gscbin`) | CodXe IW5 puts the file into the asset when its zone registers it |
+
+- **Order.** Base mods in list order, then the active mod; the later one wins
+  in both routes. For `mod.ff` assets this is the game's link: an asset of a
+  zone loaded later in the same way replaces the earlier one. For loose files
+  CodXe IW5 reads the mod that wins first and leaves the other copies unread.
+- **Not replaceable.** Technique sets (the game's link refuses type 7 in
+  every mode) and, through `mod.ff`, rawfiles without a `/` in their name
+  (`default_mp.cfg` and the like): put those rawfiles in the folder as loose
+  files instead.
+- **Held only until the next zone with its own copy.** Light defs and impact
+  effects are the two types the game's link replaces even in the zones it
+  loads itself (the map zones, `ui_mp`). A map zone carries its own impact
+  effects table, so in a match the map's table is used, not the mod's. The
+  same goes for any asset of `ffotd_mp`, which the game loads at a map start
+  in the replacing mode when the console has one.
+- **Where this is in TU24.** Zone load `0x821F30A8` (the mode it is given is
+  kept while the zone links; modes 2 and 3 count as 0); asset link
+  `0x821EF3F0`; the check of type and name `0x821EF038`.
+- **Stock scripts.** A loose `.gscbin` is copied over the zone script and may
+  not be longer than it. A longer script goes into `mod.ff` under the stock
+  name (`scriptfile,maps/mp/gametypes/war`, or the number of a numbered
+  script, for example `scriptfile,317` for `maps/mp/killstreaks/_remotemortar`):
+  there it is a script asset of its own, with no length limit. A change to
+  one function can also be made with `replacefunc` from a new script.
+- **Localized strings in `mod.ff`.** OpenAssetTools reads a zone's strings
+  from `<language>/localizedstrings/<zone>.str`, so the file must be named
+  `mod.str`; with any other name the Linker takes the entry from the stock
+  zone it has loaded and the zone keeps the stock text.
+- **Images.** Through `mod.ff` the whole image is replaced (size and format
+  may differ); a loose `images/<name>.dds` replaces only the pixels (same size,
+  format and levels, at most 32 loose images per launch).
+- **Menus.** A stock menu goes into `mod.ff` as the menu list of its file
+  (`menulist,ui_mp/scriptmenus/<menu>.menu`). Menus dumped from the stock
+  zones hold expressions such as `0 - x + "SWF_POPUP_GLOBAL_Y_OFFSET"`, which
+  the Linker accepts only with `--menu-permissive`.
+- **Cost.** A replaced asset keeps both copies loaded (the stock one is held
+  behind the mod's), so each replaced material or image takes a pool slot for
+  the launch; replace images rather than materials where the material can
+  stay.
+
 ### `codxe.json` keys
 
 `_codxe/games/iw5/codxe.json` is read once when the game starts. A missing
@@ -476,7 +525,7 @@ out and why: `turned off by weapons_off`, `no player data slot`, the 8-pack
 limit, the memory budget (`its pack zone was not loaded: ...`), `no free slot
 in the ... list`, a name the game has, a full table.
 
-### What CodXe does with the active weapons
+### What CodXe IW5 does with the active weapons
 
 - Each pack's `mod.ff` is loaded at the frontend after the mods' zones.
 - Each weapon gets a statsTable row (rows up to 149, the rows the game's weapon
@@ -526,7 +575,7 @@ weapon has which slot:
 2. An active weapon without a slot takes the lowest slot never used.
 3. If there is none, it takes a slot whose weapon is not installed any more and
    is marked `clear`. A slot becomes `clear` only after a check of the local
-   profile's saved classes found none using it: CodXe reads the host's classes
+   profile's saved classes found none using it: CodXe IW5 reads the host's classes
    the first time a match's scripts read the player data, and logs `class
    check ...`. A class that still uses such a slot keeps it blocked (the class
    shows the default weapon) until the class is saved with another weapon.
@@ -621,14 +670,14 @@ behind the class's weapon):
 
 ### Memory
 
-**Guard.** A CodXe feature that takes physical memory while the title runs
+**Guard.** A CodXe IW5 feature that takes physical memory while the title runs
 (weapon pack copies, asset pool growth, the image dump) first checks that at
 least 126 title pages or 181 system pages (its thread's pool) stay free after
 it, the main-menu figures of the builds Xbox Live works with; else it refuses
 and logs `[Memory] guard: <who> refused`. The camo set's per-gun scale takes
 no memory at all.
 
-**No system pool.** CodXe takes no block from the system pool. The custom
+**No system pool.** CodXe IW5 takes no block from the system pool. The custom
 maps page arena (the published CUSTOM MAPS page and the copy it is checked
 against, 640 KB) used to be 156 system pages taken at plugin start; with it,
 the main menu had about 184 free and Xbox Live sign-in drove the pool to 1
@@ -693,6 +742,8 @@ when the frontend zones are in or 30 s after the first frame, whichever comes
 first. `Live check FAILED` also shows a notice once: do not sign in to Xbox
 LIVE, restart the console first. The memory guard gives blocks to title
 threads only, so nothing can be taken from the system pool by mistake.
+The check and the notice are new in this release and have not been tested on a
+console yet.
 
 `tools/iw5/check-live-safety.py` holds the same limits for the build:
 `source <root>` lists every call that can take pages or start a thread and
@@ -719,7 +770,7 @@ loaded: ...`; its weapons are then left out) unless all hold:
    packs together (36 MB) do not all load: the third is refused. Lower
    `weapons_keep_free_mb` only to test a larger total.
 
-Before each zone CodXe loads at the frontend (mods, packs, `codxe_ui`), the log
+Before each zone CodXe IW5 loads at the frontend (mods, packs, `codxe_ui`), the log
 gives the free zone memory and the title and system pages (`before zone ...`),
 and after it what the zone took (`zone ... took ... KB`); with packs on, that
 is recorded in `zone_memory.txt`.
@@ -766,7 +817,7 @@ the two online flags again on every call.
   and weapon proficiencies. The class script uses the same check when a match
   starts, so a class with these items is played as saved;
 - the stock Create-a-Class menus also read a dvar `unlockAllItems`, which the
-  TU24 title does not have (the menus read it as 0). CodXe registers it (not
+  TU24 title does not have (the menus read it as 0). CodXe IW5 registers it (not
   saved) and sets it to 1 in these modes, 0 otherwise; it opens the attachment,
   camo, reticle and proficiency lists;
 - the class script checks attachments, camos and proficiencies against
@@ -1398,7 +1449,11 @@ Each line is `seconds level [module] text`, with level `E` error, `W` warning,
 
 ### Title exit and relaunch without a reboot
 
-CodXe stays loaded when MW3 exits to Aurora, so a relaunch builds every module
+The state reset described here is new in this release and has not been tested on
+a console yet; until it is, reboot the console after a freeze before starting MW3
+again.
+
+CodXe IW5 stays loaded when MW3 exits to Aurora, so a relaunch builds every module
 again inside the same plugin. At the title's exit the custom maps menu takes
 its entries out of the game and puts its state back to the start-up contents.
 The game's threads are stopped wherever they are at that moment, often inside

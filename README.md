@@ -119,6 +119,7 @@ material planner.
 | Script replacements | `<script>.gscbin` replaces a stock script of the same name. [Mod folder](docs/iw5.md#mod-folder) |
 | `mod.ff` | An override fastfile built with OpenAssetTools, loaded at the menu; the scripts under `scripts/` in it run at every map start (`main()` and `init()`). [New scripts](docs/iw5.md#new-scripts) |
 | Script data | Files under a mod's `scriptdata/` are left for the mod's scripts to read and write. [Mod folder](docs/iw5.md#mod-folder) |
+| What a mod can replace | Every asset type through `mod.ff` except technique sets, and loose rawfiles, string tables, image pixels and stock scripts; base mods in list order, then the active mod, the later one wins. [What a mod can replace](docs/iw5.md#what-a-mod-can-replace) |
 | Material planner | A map and mod combination that would pass the game's 4704 material limit is refused in the lobby with a message, instead of failing during the load. [`cx_material_planner`](docs/iw5.md#cx_material_planner-bool) |
 
 </details>
@@ -208,8 +209,8 @@ background and promo panel picture, two small test rooms for mods and bots (`use
 
 | Document | Contents |
 |---|---|
-| [docs/install.md](docs/install.md) | Installation on the Xbox 360 and in Xenia Canary, first run, options, uninstall |
-| [docs/iw5.md](docs/iw5.md) | Everything CodXe IW5 does: folder layout, custom maps, menus, mods, images, Global Thermonuclear War, dvars, console commands, GSC functions, log file, developer tools |
+| [docs/install.md](docs/install.md) | Installation on the Xbox 360 and in Xenia Canary, first run, options, troubleshooting, Xbox LIVE and recovery, uninstall |
+| [docs/iw5.md](docs/iw5.md) | Everything CodXe IW5 does: folder layout, custom maps, menus, mods and what they can replace, images, weapon packs (test feature), memory and the Xbox LIVE check, Global Thermonuclear War, dvars, console commands, GSC functions, log file, title exit and relaunch, developer tools |
 | [docs/usermaps.md](docs/usermaps.md#iw5-multiplayer) | The custom map package: files, `map.arena`, game modes, preview images, assets a package must not contain |
 | [docs/title-updates.md](docs/title-updates.md) | Installing title updates |
 | [docs/features.md](docs/features.md) | Feature overview of all games |
@@ -227,6 +228,10 @@ background and promo panel picture, two small test rooms for mods and bots (`use
 - The other games CoD Xe supports are built from the same source but **were not tested on a console for this
   release**. Please report a problem in another game here, not upstream.
 - Single player and Spec Ops are not supported for Modern Warfare 3.
+- Weapon packs and camo sets (`weapons/`, `camos/`) are a test feature: documented in
+  [Weapon packs](docs/iw5.md#weapon-packs-test-build), not finished and not fully tested on a console for this release.
+- After a freeze or a crash, reboot the console before starting MW3 again. See
+  [Xbox LIVE and recovery](docs/install.md#xbox-live-and-recovery).
 
 ## Reporting problems
 
