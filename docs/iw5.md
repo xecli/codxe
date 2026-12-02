@@ -622,11 +622,27 @@ behind the class's weapon):
 ### Memory
 
 **Guard.** A CodXe feature that takes physical memory while the title runs
-(weapon pack copies, asset pool growth, the image dump, the custom maps page
-arena) first checks that at least 126 title pages or 181 system pages (its
-thread's pool) stay free after it, the main-menu figures of the builds Xbox
-Live works with; else it refuses and logs `[Memory] guard: <who> refused`.
-The camo set's per-gun scale takes no memory at all.
+(weapon pack copies, asset pool growth, the image dump) first checks that at
+least 126 title pages or 181 system pages (its thread's pool) stay free after
+it, the main-menu figures of the builds Xbox Live works with; else it refuses
+and logs `[Memory] guard: <who> refused`. The camo set's per-gun scale takes
+no memory at all.
+
+**No system pool.** CodXe takes no block from the system pool. The custom
+maps page arena (the published CUSTOM MAPS page and the copy it is checked
+against, 640 KB) used to be 156 system pages taken at plugin start; with it,
+the main menu had about 184 free and Xbox Live sign-in drove the pool to 1
+and froze the console (`XBL timeout triggered`, 8015190E). It is now title
+memory: right after the game sets up its physical memory pool (PMem_Init,
+once per title), the arena is taken from the top of that pool, the way the
+game's own high allocations are (the range leaves the game's spare-memory
+allocator first), and the pool's high end starts below it. It goes with the
+title and the next title's pool gives a new one. Log:
+`[CustomMaps] page arena: 640 KB of title memory from the top of the game's
+pool at <address> (... KB free in it); system pages a -> a, ...`; or `page
+arena not taken: <why>` (the CUSTOM MAPS page then stays off for that
+title). The system pages at the main menu are then what a launch without
+CodXe's runtime has (about 340 with the plugin image resident; see below).
 
 The console has two pools of 4 KB pages that matter here, and both are small
 at the main menu:
@@ -641,6 +657,11 @@ at the main menu:
   release's; 174 KB of that were fixed records (141 KB of them the weapon
   packs') that were there whether or not a pack was installed. This build's
   image is about 25 pages larger than the release's, nearly all of it code.
+  Builds up to r671 also took the custom maps page arena (156 pages) from
+  this pool at start: 384 free at plugin start, 228 after init, 184 at the
+  main menu (run 4h). Without that block the main menu has about 340, the
+  figure of a launch without CodXe's runtime (the plugin image itself is
+  resident from boot, like any other plugin).
 - **Title pages** (about 126 free at the frontend): the game's own pool.
 
 So the weapon packs keep no records in the image and read nothing at plugin
@@ -651,9 +672,35 @@ records: <n> bytes of title memory (title pages a -> b, system pages c -> d)`).
 The camo set and offline unlock take nothing when they are not asked for; a
 camo set keeps 24 image records and its names in the image (18 KB).
 
-Three `[Memory]` lines give the free pages at each launch: `plugin start`,
-`after init` (the difference is what the plugin's start cost the system
-pool) and `main menu` (each time the frontend zones are in).
+Four `[Memory]` lines give the free pages at each launch: `plugin start`,
+`after init`, `init: system pages <before> before, <after> after (CodXe took
+<n>), lowest <n>` (what the plugin's start cost the system pool: 0) and `main
+menu` (each time the frontend zones are in). Every `[Memory]` line carries
+`(lowest <n>)`, the low-water mark: the fewest free system pages seen this
+launch, sampled every 250 ms on the frame thread. Each new low below 300 is
+logged as `system pages low-water mark: <n> free (was <m>), at the frontend`
+(or `in a match`), so a run shows how far Xbox Live sign-in, the guide or the
+dashboard took the pool.
+
+**Xbox Live check.** Xbox Live sign-in, the guide and the profile pages take
+their memory from the system pool; a sign-in used 51 pages when it worked and
+more than 180 when it went through the update prompt. Two limits are checked
+at every launch: the plugin's start may take at most 8 system pages (it takes
+0), and the first main menu must have 280 free (338 to 340 on the console).
+The verdict is one line, `[Memory] Live check ok: <n> system pages free at the
+main menu (floor 280), CodXe took <n> at start (limit 8), lowest <n>`, written
+when the frontend zones are in or 30 s after the first frame, whichever comes
+first. `Live check FAILED` also shows a notice once: do not sign in to Xbox
+LIVE, restart the console first. The memory guard gives blocks to title
+threads only, so nothing can be taken from the system pool by mistake.
+
+`tools/iw5/check-live-safety.py` holds the same limits for the build:
+`source <root>` lists every call that can take pages or start a thread and
+fails on one that is not reviewed; `image <codxe.exe>` fails when the image
+(resident system memory) outgrows its budget; `stock <root> <title image>`
+reads every stock-code expectation of the sources from the TU24 image and
+fails on a pair taken from another image; `log <codxe.log>` gives the verdict
+for a console run.
 
 **Budget.** Before each pack zone is requested, three things are checked, and
 the pack is refused with a log line (`pack ... refused: its pack zone was not

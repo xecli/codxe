@@ -35,6 +35,8 @@ bool g_lockReady = false; // the lock is set up once and kept: a late Line may s
 volatile LONG g_stop = 0;
 volatile LONG g_busy = 0;
 volatile LONG g_flushWanted = 0;
+// FlushNow: the number of the last request, and the last request the writer has put on disk.
+volatile LONG g_flushRequest = 0, g_flushServed = 0;
 // The plugin is a system DLL: it loads and unloads on system threads, and the file handle it opens there belongs to
 // the system process. The writer is a system thread too (a title thread could not use that handle), woken by a
 // kernel event and a flag rather than by handles.
@@ -200,7 +202,9 @@ DWORD WINAPI Writer(void *)
         const bool stop = KeWaitForSingleObject(&g_stopEvent, Executive, KernelMode, FALSE, &timeout) != WAIT_TIMEOUT_STATUS;
         if (stop)
             break;
-        const bool flush = InterlockedExchange(&g_flushWanted, 0) != 0;
+        // Read before the lines are taken: every line logged before this request is in the ring by now.
+        const LONG request = g_flushRequest;
+        const bool flush = InterlockedExchange(&g_flushWanted, 0) != 0 || request != g_flushServed;
         if (g_busy && !flush)
             continue;
         if (g_used && (flush || GetTickCount() - lastWrite >= WRITE_MS))
@@ -215,6 +219,7 @@ DWORD WINAPI Writer(void *)
             lastFlush = GetTickCount();
             pending = false;
         }
+        InterlockedExchange(&g_flushServed, request);
     }
     // Stop: the rest of the lines, then the clean exit line, then close. That line is written here, past the ring and
     // the size limit, so it is the last line whenever the plugin was taken down in order (the next launch reads it).
@@ -445,6 +450,7 @@ bool Start(const char *product)
     g_capped = false;
     InterlockedExchange(&g_busy, 0);
     InterlockedExchange(&g_flushWanted, 0);
+    InterlockedExchange(&g_flushServed, g_flushRequest);
     InterlockedExchange(&g_stop, 0);
 
     char unclean[256];
@@ -526,6 +532,16 @@ void Print(const char *format, ...)
 void Flush()
 {
     InterlockedExchange(&g_flushWanted, 1);
+}
+
+void FlushNow(unsigned waitMs)
+{
+    if (!g_started || g_file == INVALID_HANDLE_VALUE)
+        return;
+    const LONG ticket = InterlockedIncrement(&g_flushRequest);
+    const DWORD start = GetTickCount();
+    while (g_flushServed - ticket < 0 && GetTickCount() - start < waitMs)
+        Sleep(10);
 }
 
 void SetBusy(bool busy)

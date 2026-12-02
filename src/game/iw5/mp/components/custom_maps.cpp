@@ -71,8 +71,7 @@ namespace iw5_normal_file
 bool InitializeStandaloneProfile();
 unsigned char *HeldPageArena();
 void RestoreTitleWrites();
-void AdoptPageArena(unsigned char *arena);
-void DropPageArena();
+bool TakePageArena();
 void StandaloneFrame(int localClient);
 void StandaloneStart(int localClient);
 unsigned StandalonePartyStartCustom();
@@ -169,6 +168,39 @@ const char *MapDisplayName_Hook(const char *map)
     EntryInside inside;
     const char *stock = MapDisplayName_Detour.GetOriginal<MapDisplayName_t>()(map);
     return iw5_normal_file::StandaloneMapDisplayName(map, stock);
+}
+// PMem_Init (0x82333150, once per title, the game's start-up thread): the game takes its physical memory pool. Right
+// after it the custom maps page arena is taken from the top of that pool (title memory), before the game allocates
+// anything from that end. Prologue: mflr r12; bl __savegprlr_28; stwu r1,-0x80(r1); li r29,-1. (r672 had the address
+// and words of another default_mp image, 0x82328EB0: the check below refused it and the page stayed off.)
+typedef void (*PMemInit_t)();
+const DWORD PMEM_INIT_ADDRESS = 0x82333150;
+const UINT32 PMEM_INIT_PROLOGUE[4] = {0x7D8802A6, 0x48225185, 0x9421FF80, 0x3BA0FFFF};
+Detour PMemInit_Detour;
+bool g_pmem_init_hooked = false;
+// Each step is on disk before the next one runs (FlushNow): a launch that stops here ends its log with the step.
+volatile LONG g_pmem_init_calls = 0;
+void PMemInit_Hook()
+{
+    const LONG call = InterlockedIncrement(&g_pmem_init_calls);
+    codxe_log::Print("[codxe][IW5][CustomMaps] arena step 1: PMem_Init hook entered (call %d, thread %08X, process "
+                     "type %u); calling the game's PMem_Init\n",
+                     static_cast<int>(call), static_cast<unsigned>(GetCurrentThreadId()),
+                     static_cast<unsigned>(KeGetCurrentProcessType()));
+    codxe_log::FlushNow(1500);
+    PMemInit_Detour.GetOriginal<PMemInit_t>()();
+    codxe_log::Print("[codxe][IW5][CustomMaps] arena step 2: the game's PMem_Init returned\n");
+    codxe_log::FlushNow(1500);
+    if (call != 1)
+    {
+        codxe_log::Print("[codxe][IW5][CustomMaps] page arena not taken: PMem_Init ran again (call %d)\n",
+                         static_cast<int>(call));
+        return;
+    }
+    EntryInside inside;
+    iw5_normal_file::TakePageArena();
+    codxe_log::Print("[codxe][IW5][CustomMaps] arena step 6: PMem_Init hook leaves; the title goes on\n");
+    codxe_log::FlushNow(1500);
 }
 extern "C" void LoaderStart(int localClient)
 {
@@ -378,25 +410,22 @@ class RewritePriority
 };
 
 // The menu code's state back to its start-up contents, so the next launch binds from scratch. The page arena is
-// kept. Only when no thread is inside the menu code.
+// dropped with it: it is the title's memory (the top of its pool), which the title keeps until it exits (its menu
+// registry may still point into the published page) and the next title's pool replaces. Only when no thread is inside
+// the menu code.
 void ResetState()
 {
     unsigned char *arena = iw5_normal_file::HeldPageArena();
     RestoreState();
-    iw5_normal_file::AdoptPageArena(arena);
     DiagPrint("[codxe][IW5][CustomMaps] state-reset bytes=%08X arena=%08X\n", static_cast<DWORD>(StateBytes()),
               reinterpret_cast<DWORD>(arena));
 }
 } // namespace
 
-// The module is being unloaded (no title runs): what CustomMaps keeps between titles goes back, the page arena (its
-// system pages) and the state copy. While the module stays loaded both are kept and used again by the next title.
+// The module is being unloaded (no title runs): what CustomMaps keeps between titles goes back, the state copy. The
+// page arena is title memory and went with the title.
 void CustomMapsReleaseResident()
 {
-    unsigned char *arena = iw5_normal_file::HeldPageArena();
-    iw5_normal_file::DropPageArena();
-    if (arena)
-        XPhysicalFree(arena);
     free(g_state_copy);
     g_state_copy = nullptr;
     g_state_copy_bytes = 0;
@@ -470,6 +499,37 @@ CustomMaps::CustomMaps()
     // launch starts from scratch instead of finding the module bound and refusing until a reboot.
     if (sites && !g_installed && g_state_copy)
         ResetState();
+    // The page arena comes from the game's pool once the game has set it up (the plugin is built before that).
+    InterlockedExchange(&g_pmem_init_calls, 0);
+#if defined(IW5_NO_PAGE_ARENA)
+    // The fallback build: no hook on PMem_Init, no page arena, no CUSTOM MAPS page. Everything else is the same.
+    codxe_log::Print("[codxe][IW5][CustomMaps] page arena compiled out (IW5_NO_PAGE_ARENA): PMem_Init is not hooked, "
+                     "the Custom Maps page stays off\n");
+#else
+    if (g_installed && std::memcmp(reinterpret_cast<const void *>(PMEM_INIT_ADDRESS), PMEM_INIT_PROLOGUE,
+                                   sizeof(PMEM_INIT_PROLOGUE)) == 0)
+    {
+        PMemInit_Detour = Detour(reinterpret_cast<void *>(PMEM_INIT_ADDRESS), PMemInit_Hook);
+        g_pmem_init_hooked = PMemInit_Detour.Install();
+    }
+    if (g_installed && !g_pmem_init_hooked)
+    {
+        // The words found are logged: a wrong address or a wrong expected word shows in one console log.
+        UINT32 found[4] = {0, 0, 0, 0};
+        if (MmIsAddressValid(reinterpret_cast<void *>(PMEM_INIT_ADDRESS)))
+            std::memcpy(found, reinterpret_cast<const void *>(PMEM_INIT_ADDRESS), sizeof(found));
+        codxe_log::Print("[codxe][IW5][CustomMaps] PMem_Init at %08X not hooked (%s; found %08X %08X %08X %08X): no "
+                         "page arena, the Custom Maps page stays off\n",
+                         PMEM_INIT_ADDRESS,
+                         std::memcmp(found, PMEM_INIT_PROLOGUE, sizeof(found)) == 0 ? "the hook was not installed"
+                                                                                    : "not the stock code",
+                         found[0], found[1], found[2], found[3]);
+    }
+    else if (g_installed)
+        codxe_log::Print("[codxe][IW5][CustomMaps] PMem_Init at %08X hooked: the page arena is taken when the game "
+                         "sets up its pool\n",
+                         PMEM_INIT_ADDRESS);
+#endif
     if (g_installed && std::memcmp(reinterpret_cast<const void *>(MAP_DISPLAY_NAME_ADDRESS), MAP_DISPLAY_NAME_PROLOGUE,
                                    sizeof(MAP_DISPLAY_NAME_PROLOGUE)) == 0)
     {
@@ -504,6 +564,11 @@ void CustomMaps::Teardown()
         MapDisplayName_Detour.Remove();
         g_map_display_name_hooked = false;
     }
+    if (g_pmem_init_hooked)
+    {
+        PMemInit_Detour.Remove();
+        g_pmem_init_hooked = false;
+    }
     unsigned restored = 0;
     {
         RewritePriority priority;
@@ -533,7 +598,8 @@ void CustomMaps::Teardown()
              static_cast<unsigned>(GetTickCount() - start));
     // 3. Title data written by the menu (commands, localize and rawfile pointers, colours, motd) is put back.
     iw5_normal_file::RestoreTitleWrites();
-    // 4. State back to start-up contents, so the next launch binds from scratch. The page arena is kept.
+    // 4. State back to start-up contents, so the next launch binds from scratch. The page arena (title memory) is
+    // dropped.
     if (inside != 0 || !g_state_copy)
     {
         g_state_stuck = true;

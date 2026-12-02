@@ -43,15 +43,50 @@ static_assert(PickerSlotCount == BridgeSlots && PickerSlotCount == native_picker
 __declspec(align(16)) unsigned char PickerObjectStorage[PickerSlotCount][PICKER_PAD(native_picker::Picker)];
 __declspec(align(
     16)) unsigned char PickerPublisherStorage[PickerSlotCount][PICKER_PAD(patchruntime::CategoryPublisher)];
-// One block of physical memory from the kernel, taken once at plugin construction and never returned:
-// the image stays resident across title launches and the pointer with it. Three slots, each a patched
-// page and the expected copy it is compared with.
+// The page arena: the published page and the expected copy it is compared with. Title memory, taken from the top of
+// the game's physical memory pool (PMem) right after the game sets that pool up, once per title, before anything is
+// allocated from that end (CustomMaps hooks PMem_Init and calls TakePickerPageArena). The pool's free middle is lent
+// to the game's spare-memory allocator, so the arena's range is taken out of it with the same call PMem_Alloc makes
+// for a high allocation; the pool's high end then starts below the arena, and every later high allocation and free
+// stays below it. The arena goes with the title (the pool is the title's memory): never freed, and the next title's
+// pool gets a new one. The system pool (which the dashboard, the guide and Xbox Live sign-in need) is not touched.
 enum
 {
     PickerPageStorageBytes = PICKER_PAD(BridgePage),
-    PickerPageArenaReservePages = 128
+    // Whole 64 KB large pages: the pool's protection is set per 64 KB, so no game allocation shares a page with it.
+    PickerPageArenaBytes = (PickerPageStorageBytes + 0xFFFFu) & ~0xFFFFu
 };
 unsigned char *PickerPageStorage = 0;
+// TU24 PMem (PMem_Init 0x82333150): PhysicalMemory g_mem at 0x8388D1B0 = {buf; prim[2]}, prim = {allocName,
+// allocListCount, pos, allocList[32] of {name, pos}}; pos is an offset into buf, the high prim starts at the pool
+// size 0x1B7E0000 and grows down. PMem_Alloc (0x823335F0) refuses ("Out of memory 7") when the ends would cross.
+// PMem_BeginAlloc (0x823332C0) records pos with the name and PMem_Free (0x823334B8) puts that recorded pos back, so
+// no free ever raises the high end above where the first named allocation found it (below the arena). The script
+// memory pool (2 MB, g_mem's twin at 0x8388CEB8) starts at buf + 0x1B7E0000; the arena ends where it begins.
+struct PickerPoolPrim
+{
+    std::uint32_t allocName, allocListCount, pos, allocList[64];
+};
+struct PickerPool
+{
+    std::uint32_t buf;
+    PickerPoolPrim prim[2];
+};
+static_assert(sizeof(PickerPool) == 0x21Cu, "PMem layout");
+const std::uint32_t PickerPoolAddress = 0x8388D1B0u, PickerPoolSize = 0x1B7E0000u;
+const std::uint32_t PickerScriptPoolAddress = 0x8388CEB8u;
+// The game's take: [start, end) of the pool out of the spare-memory allocator (what PMem_Alloc calls at
+// 0x823337CC). Only its words are read, as proof that this is the stock allocator; it is never called from here.
+const std::uint32_t PickerPoolTakeAddress = 0x8240B100u;
+const std::uint32_t PickerPoolTakeWords[4] = {0x7D8802A6u, 0x4814D1D9u, 0x9421FF90u, 0x7C7F1B78u};
+// The spare-memory allocator's records (TU24 0x82408C50, 0x82409648): PMem_Init lends it the whole block, the pool
+// and the 2 MB script pool after it (0x1B9E0000 bytes), as one free range. Free ranges are {start, end} pairs at
+// 0x83CD9000, sorted; the counters are words of the table at 0x83CE2A00: [134] allocated blocks, [135] free ranges,
+// [136], [137] and [140] work in progress, [138] free bytes, [139] lent bytes.
+const std::uint32_t PickerPoolLentBytes = 0x1B9E0000u, PickerSpareRanges = 0x83CD9000u,
+                    PickerSpareBlockCount = 0x83CE2C18u, PickerSpareRangeCount = 0x83CE2C1Cu,
+                    PickerSpareFreeBytes = 0x83CE2C28u, PickerSpareLentBytes = 0x83CE2C2Cu;
+const std::uint32_t PickerSparePending[4] = {0x83CE2C20u, 0x83CE2C24u, 0x83CE2C30u, 0x83CB3484u};
 struct PickerMemoryCounters
 {
     DWORD length, totalPhysicalPages, kernelPages, titleAvailablePages, titleTotalVirtualBytes,
@@ -63,58 +98,82 @@ struct PickerMemoryCounters
 };
 extern "C" NTSYSAPI NTSTATUS NTAPI MmQueryStatistics(PickerMemoryCounters *);
 extern "C" NTSYSAPI DWORD NTAPI KeGetCurrentProcessType(VOID);
-bool AcquirePickerPageArena()
+// One arena step: logged, and on disk before the step runs.
+void PickerArenaStep(const char *text)
 {
-    if (PickerPageStorage)
+    codxe_log::Print("[codxe][IW5][CustomMaps] arena step %s\n", text);
+    codxe_log::FlushNow(1500);
+}
+bool TakePickerPageArena()
+{
+    // Once per title, right after the title set up its pool: a pointer still held here is the last title's memory.
+    PickerPageStorage = 0;
+    unsigned titleBefore = 0, systemBefore = 0, titleAfter = 0, systemAfter = 0;
+    ::iw5::mp::WeaponPacksPagesFree(titleBefore, systemBefore);
+    std::uint32_t buf = 0, count = 0, low = 0, high = 0, script = 0, blocks = 0, ranges = 0, first = 0, last = 0,
+                  busy[4] = {1u, 1u, 1u, 1u};
+    const bool read = Word(PickerPoolAddress, buf) && Word(PickerPoolAddress + 0x114u, count) &&
+                      Word(PickerPoolAddress + 0x0Cu, low) && Word(PickerPoolAddress + 0x118u, high) &&
+                      Word(PickerScriptPoolAddress, script) && Word(PickerSpareBlockCount, blocks) &&
+                      Word(PickerSpareRangeCount, ranges) && Word(PickerSpareRanges, first) &&
+                      Word(PickerSpareRanges + 4u, last) && Word(PickerSparePending[0], busy[0]) &&
+                      Word(PickerSparePending[1], busy[1]) && Word(PickerSparePending[2], busy[2]) &&
+                      Word(PickerSparePending[3], busy[3]);
+    const char *refused = !read                                                 ? "the pool does not read"
+                          : !buf                                                ? "the pool is not set up"
+                          : script != buf + PickerPoolSize                      ? "not the stock pool size"
+                          : count || high != PickerPoolSize                     ? "the pool's high end is in use"
+                          : low > high - PickerPageArenaBytes                   ? "the pool is full"
+                          : !Exact(PickerPoolTakeAddress, PickerPoolTakeWords, 16u) ? "not the stock pool code"
+                          : blocks || ranges != 1u || first != buf || last != buf + PickerPoolLentBytes
+                                ? "the spare-memory list is not as PMem_Init leaves it"
+                          : busy[0] || busy[1] || busy[2] || busy[3] ? "the spare-memory allocator is busy"
+                                                                     : 0;
+    codxe_log::Print("[codxe][IW5][CustomMaps] arena step 3: pool %08X low %08X high %08X allocations %u script %08X; "
+                     "spare list: %u block(s), %u range(s), first %08X-%08X, pending %u %u %u %u; %s\n",
+                     static_cast<unsigned>(buf), static_cast<unsigned>(low), static_cast<unsigned>(high),
+                     static_cast<unsigned>(count), static_cast<unsigned>(script), static_cast<unsigned>(blocks),
+                     static_cast<unsigned>(ranges), static_cast<unsigned>(first), static_cast<unsigned>(last),
+                     static_cast<unsigned>(busy[0]), static_cast<unsigned>(busy[1]), static_cast<unsigned>(busy[2]),
+                     static_cast<unsigned>(busy[3]), refused ? refused : "ok");
+    codxe_log::FlushNow(1500);
+    if (refused)
     {
-        // A held arena (kept through a teardown, when the old title could still read it) starts this binding empty.
-        std::memset(PickerPageStorage, 0, PickerPageStorageBytes);
-        DiagPrint("[codxe][IW5][CustomMaps] gate=page-arena passed held=%08X bytes=%08X\n",
-                 reinterpret_cast<unsigned>(PickerPageStorage), static_cast<unsigned>(PickerPageStorageBytes));
-        return true;
-    }
-    PickerMemoryCounters before = {}, after = {};
-    before.length = after.length = sizeof(before);
-    const NTSTATUS queried = MmQueryStatistics(&before);
-    const DWORD process = KeGetCurrentProcessType();
-    const DWORD pages = (static_cast<DWORD>(PickerPageStorageBytes) + 4095u) / 4096u;
-    DiagPrint("[codxe][IW5][CustomMaps] step=page-arena-before process=%u thread=%08X query=%08X "
-             "title-available-pages=%u system-available-pages=%u system-image-pages=%u need-pages=%u\n",
-             static_cast<unsigned>(process), static_cast<unsigned>(GetCurrentThreadId()),
-             static_cast<unsigned>(queried), static_cast<unsigned>(before.titleAvailablePages),
-             static_cast<unsigned>(before.systemAvailablePages), static_cast<unsigned>(before.systemImagePages),
-             static_cast<unsigned>(pages));
-    // The calling thread's process pays: the system pool, since the plugin is constructed on a system thread
-    // (the title pool is taken whole by the game at start). Leave a margin rather than take the last pages.
-    const DWORD available = process == 2u ? before.systemAvailablePages : before.titleAvailablePages;
-    if (queried < 0 || available < pages + PickerPageArenaReservePages ||
-        !::iw5::mp::CodxeMemoryAllows(static_cast<unsigned>(PickerPageStorageBytes), "custom maps page arena"))
-    {
-        DbgPrint("[codxe][IW5][CustomMaps] gate=page-arena refused reason=pool-too-small available-pages=%u "
-                 "need-pages=%u margin-pages=%u\n",
-                 static_cast<unsigned>(available), static_cast<unsigned>(pages),
-                 static_cast<unsigned>(PickerPageArenaReservePages));
+        codxe_log::Print("[codxe][IW5][CustomMaps] page arena not taken: %s (high %08X, %u allocation(s)); the Custom "
+                         "Maps page stays off for this title\n",
+                         refused, static_cast<unsigned>(high), static_cast<unsigned>(count));
         return false;
     }
-    SetLastError(0);
-    void *const block = XPhysicalAlloc(PickerPageStorageBytes, MAXULONG_PTR, 0, PAGE_READWRITE);
-    const DWORD error = block ? 0u : GetLastError();
-    MmQueryStatistics(&after);
-    DiagPrint("[codxe][IW5][CustomMaps] step=page-arena-call XPhysicalAlloc bytes=%08X range=FFFFFFFF alignment=0 "
-             "protect=00000004 result=%08X error=%u title-available-pages=%u system-available-pages=%u\n",
-             static_cast<unsigned>(PickerPageStorageBytes), reinterpret_cast<unsigned>(block),
-             static_cast<unsigned>(error), static_cast<unsigned>(after.titleAvailablePages),
-             static_cast<unsigned>(after.systemAvailablePages));
-    if (!block)
-    {
-        DbgPrint("[codxe][IW5][CustomMaps] gate=page-arena refused reason=allocation error=%u\n",
-                 static_cast<unsigned>(error));
-        return false;
-    }
-    std::memset(block, 0, PickerPageStorageBytes);
-    PickerPageStorage = static_cast<unsigned char *>(block);
-    DiagPrint("[codxe][IW5][CustomMaps] gate=page-arena passed base=%08X bytes=%08X\n",
-             reinterpret_cast<unsigned>(block), static_cast<unsigned>(PickerPageStorageBytes));
+    PickerPool &pool = *reinterpret_cast<PickerPool *>(PickerPoolAddress);
+    const std::uint32_t pos = high - PickerPageArenaBytes, begin = buf + pos, end = buf + high;
+    // The range leaves the spare-memory list the way the game's take (0x8240B100) leaves it when nothing is
+    // allocated: its one free range [buf, buf + lent) becomes [buf, begin) and [end, buf + lent), and the free and
+    // lent byte counts go down by the arena. The take itself is never called here: it enters the game's critical
+    // section 27, and PMem_Init runs before the game sets its critical sections up (0x8233B258, the next but one
+    // call of the start-up routine); r673 called it and the console stopped at the title's start.
+    PickerArenaStep("4: splitting the spare-memory range and lowering the pool's high end (data writes only)");
+    volatile std::uint32_t *const range = reinterpret_cast<volatile std::uint32_t *>(PickerSpareRanges);
+    range[2] = end;
+    range[3] = last;
+    range[1] = begin;
+    *reinterpret_cast<volatile std::uint32_t *>(PickerSpareRangeCount) = 2u;
+    *reinterpret_cast<volatile std::uint32_t *>(PickerSpareFreeBytes) -= PickerPageArenaBytes;
+    *reinterpret_cast<volatile std::uint32_t *>(PickerSpareLentBytes) -= PickerPageArenaBytes;
+    pool.prim[1].pos = pos;
+    __sync();
+    // The pool is write-combined until an allocation sets its own protection; the page is read by the CPU.
+    PickerArenaStep("5: setting the arena's protection and clearing it");
+    XPhysicalProtect(reinterpret_cast<void *>(begin), PickerPageArenaBytes, PAGE_READWRITE);
+    std::memset(reinterpret_cast<void *>(begin), 0, PickerPageArenaBytes);
+    PickerPageStorage = reinterpret_cast<unsigned char *>(begin);
+    ::iw5::mp::WeaponPacksPagesFree(titleAfter, systemAfter);
+    codxe_log::Print("[codxe][IW5][CustomMaps] page arena: %u KB of title memory from the top of the game's pool at "
+                     "%08X (pool high end %08X -> %08X, %u KB free in it); system pages %u -> %u, title pages %u -> "
+                     "%u (process type %u)\n",
+                     static_cast<unsigned>(PickerPageArenaBytes / 1024u), static_cast<unsigned>(begin),
+                     static_cast<unsigned>(high), static_cast<unsigned>(pos),
+                     static_cast<unsigned>((pos - low) / 1024u), systemBefore, systemAfter, titleBefore, titleAfter,
+                     static_cast<unsigned>(KeGetCurrentProcessType()));
     return true;
 }
 BridgePage *PickerPageBridge = 0;

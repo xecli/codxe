@@ -286,6 +286,9 @@ extern "C" NTSYSAPI NTSTATUS NTAPI MmQueryStatistics(PageCounts *);
 extern "C" NTSYSAPI DWORD NTAPI KeGetCurrentProcessType(VOID);
 const DWORD PROCESS_TITLE = 1; // KeGetCurrentProcessType: 1 on a title thread, 2 on a system thread
 
+// The fewest free system pages any PagesFree call saw this launch (0: none read yet).
+unsigned g_poolLow = 0, g_poolLowLines = 0;
+
 bool PagesFree(unsigned &title, unsigned &system)
 {
     PageCounts m = {};
@@ -293,6 +296,8 @@ bool PagesFree(unsigned &title, unsigned &system)
     const bool ok = NT_SUCCESS(MmQueryStatistics(&m));
     title = ok ? static_cast<unsigned>(m.titleAvailablePages) : 0u;
     system = ok ? static_cast<unsigned>(m.systemAvailablePages) : 0u;
+    if (ok && (!g_poolLow || system < g_poolLow))
+        g_poolLow = system;
     return ok;
 }
 
@@ -310,14 +315,17 @@ bool CodxeMemoryAllows(unsigned bytes, const char *who)
     const bool titleThread = KeGetCurrentProcessType() == PROCESS_TITLE;
     const unsigned free = titleThread ? title : system;
     const unsigned floor = titleThread ? CODXE_GUARD_TITLE_PAGES : CODXE_GUARD_SYSTEM_PAGES;
-    if (known && free >= pages + floor)
+    // Title threads only: a block taken on a system thread (the constructors) comes out of the system pool, which
+    // Xbox Live sign-in needs whole (see the Live check in weapon_packs.h). Nothing of CodXe takes one.
+    if (known && titleThread && free >= pages + floor)
         return true;
     if (g_guardLines < 48u)
     {
         ++g_guardLines;
-        codxe_log::Print("[codxe][IW5][Memory] guard: %s refused: %u %s pages free, %u wanted, %u kept free (title %u, "
-                         "system %u)\n",
-                         who ? who : "?", free, titleThread ? "title" : "system", pages, floor, title, system);
+        codxe_log::Print("[codxe][IW5][Memory] guard: %s refused%s: %u %s pages free, %u wanted, %u kept free (title "
+                         "%u, system %u)\n",
+                         who ? who : "?", titleThread ? "" : " (the system pool is never used)", free,
+                         titleThread ? "title" : "system", pages, floor, title, system);
     }
     return false;
 }
@@ -2732,15 +2740,86 @@ bool WeaponPacksPagesFree(unsigned &title, unsigned &system)
     return PagesFree(title, system);
 }
 
+unsigned WeaponPacksSystemPagesLow()
+{
+    return g_poolLow;
+}
+
+int g_liveStartTook = 0;
+bool g_liveMenuChecked = false;
+DWORD g_liveFirstFrame = 0;
+
+void WeaponPacksResetSystemPagesLow()
+{
+    g_poolLow = 0;
+    g_poolLowLines = 0;
+    g_liveStartTook = 0;
+    g_liveMenuChecked = false;
+    g_liveFirstFrame = 0;
+}
+
+void WeaponPacksLiveCheckStart(unsigned before, unsigned after)
+{
+    g_liveStartTook = static_cast<int>(before) - static_cast<int>(after);
+    if (g_liveStartTook > static_cast<int>(CODXE_LIVE_INIT_MAX_PAGES))
+        codxe_log::Print("[codxe][IW5][Memory] Live check FAILED at start: CodXe took %d system pages (limit %u). This "
+                         "build is not safe for Xbox Live sign-in\n",
+                         g_liveStartTook, CODXE_LIVE_INIT_MAX_PAGES);
+}
+
+void WeaponPacksLiveCheckMenu()
+{
+    // Later main menus (after a match, after a sign-in) have what Xbox Live and the guide left: only the first counts.
+    if (g_liveMenuChecked)
+        return;
+    unsigned title = 0, system = 0;
+    if (!PagesFree(title, system))
+        return;
+    g_liveMenuChecked = true;
+    const bool ok = system >= CODXE_LIVE_FLOOR_PAGES && g_liveStartTook <= static_cast<int>(CODXE_LIVE_INIT_MAX_PAGES);
+    codxe_log::Print("[codxe][IW5][Memory] Live check %s: %u system pages free at the main menu (floor %u), CodXe took "
+                     "%d at start (limit %u), lowest %u\n",
+                     ok ? "ok" : "FAILED", system, CODXE_LIVE_FLOOR_PAGES, g_liveStartTook, CODXE_LIVE_INIT_MAX_PAGES,
+                     g_poolLow);
+    if (!ok)
+        xbox::Notify("system memory is low: do not sign in to Xbox LIVE, restart the console first");
+}
+
 // System pool watch (frame thread, every 5 s): a change of the free system pages is logged, with where the title
-// is. CodXe's own system-pool block is the page arena taken at start (logged then); a drop later, above all in a
-// match, is taken by someone else (XAM, the guide, Live) or by CodXe's heap, and is logged as found.
+// is. CodXe takes no system-pool block (the custom maps page arena is title memory, from the game's pool), so a drop
+// is taken by someone else (XAM, the guide, Xbox Live sign-in) or by CodXe's heap, and is logged as found. The
+// low-water mark (the fewest free system pages seen this launch, by any page count CodXe reads) is sampled every
+// 250 ms here, logged at each new low below POOL_LOW_LOG_PAGES, and carried in every [Memory] line.
+const unsigned POOL_LOW_LOG_PAGES = 300;
 unsigned g_poolLast = 0, g_poolLines = 0;
-DWORD g_poolTick = 0;
+DWORD g_poolTick = 0, g_poolLowTick = 0;
+// The Live check does not wait for the custom maps page (its "main menu" line): LIVE_CHECK_LATEST_MS after the first
+// frame of a launch it is made anyway, at the frontend.
+const DWORD LIVE_CHECK_LATEST_MS = 30000;
 
 void WeaponPacksWatchSystemPool(bool match)
 {
     const DWORD now = GetTickCount();
+    if (!g_liveMenuChecked)
+    {
+        if (!g_liveFirstFrame)
+            g_liveFirstFrame = now ? now : 1u;
+        else if (!match && now - g_liveFirstFrame >= LIVE_CHECK_LATEST_MS)
+            WeaponPacksLiveCheckMenu();
+    }
+    if (now - g_poolLowTick >= 250u)
+    {
+        g_poolLowTick = now;
+        unsigned title = 0, system = 0;
+        const unsigned before = g_poolLow;
+        if (PagesFree(title, system) && g_poolLow < before && g_poolLow < POOL_LOW_LOG_PAGES && g_poolLowLines < 64u)
+        {
+            ++g_poolLowLines;
+            codxe_log::Print("[codxe][IW5][Memory] system pages low-water mark: %u free (was %u), %s; title pages %u "
+                             "free\n",
+                             g_poolLow, before, match ? "in a match" : "at the frontend", title);
+        }
+    }
     if (now - g_poolTick < 5000u)
         return;
     g_poolTick = now;
@@ -2760,9 +2839,9 @@ void WeaponPacksLogMemory(const char *when)
     unsigned title = 0, system = 0, zone = 0;
     PagesFree(title, system);
     const bool known = WeaponPacksZoneMemoryFree(zone);
-    codxe_log::Print("[codxe][IW5][Memory] %s: system pages %u free, title pages %u free, zone memory %s%u KB free "
-                     "(process type %u)\n",
-                     when ? when : "?", system, title, known ? "" : "(not read) ", zone / 1024u,
+    codxe_log::Print("[codxe][IW5][Memory] %s: system pages %u free (lowest %u), title pages %u free, zone memory %s%u "
+                     "KB free (process type %u)\n",
+                     when ? when : "?", system, g_poolLow, title, known ? "" : "(not read) ", zone / 1024u,
                      static_cast<unsigned>(KeGetCurrentProcessType()));
 }
 

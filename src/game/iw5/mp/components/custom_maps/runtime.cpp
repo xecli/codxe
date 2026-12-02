@@ -37,6 +37,7 @@ extern "C" const char *LoaderMapImageByName(const char *);
 #include "../overrides.h"
 #include "../asset_pools.h"
 #include "../weapon_packs.h"
+#include "common/log.h"
 #include "../camo_set.h"
 #include "../overrides_format.h"
 #include "server/command_args.h"
@@ -2365,8 +2366,8 @@ void StartupDiagnostic(const AdmissionResult &result)
                  StartupDb.actual, StartupDb.expected);
 }
 } // namespace
-// The page arena is the one thing that outlives a teardown: the caller takes it before the state is put
-// back and gives it to the next binding.
+// The page arena outlives a teardown: it is title memory (the top of the game's pool), which the title keeps until it
+// exits; the next title's pool gives the next binding a new one.
 // Teardown, before the state section is reset: every write into title data that points at or depends on this module
 // is undone while the title is still mapped, so nothing the title keeps points into plugin memory. Each restore
 // checks that the title still holds what this module wrote. The newsfeed object's text is title memory written in
@@ -2438,7 +2439,7 @@ void RestoreTitleWrites()
     // module's state), put back in the reverse of the order they were written. Each word is restored only while it
     // still holds what this module wrote, so a swapped pointer is put back before the state (and the copy it points
     // to) is reset, and freed or reused menu memory is never written. The list callback (listBox +436) is not put
-    // back: the wrapper it points to lives in the page arena, which outlives a teardown.
+    // back: the wrapper it points to lives in the page arena, which the title keeps until it exits.
     for (unsigned slot = PickerSlotCount; slot-- > 0u;)
         for (unsigned k = 2u; k-- > 0u;)
         {
@@ -2469,22 +2470,13 @@ unsigned char *HeldPageArena()
     return 0;
 #endif
 }
-void DropPageArena()
+// Called by the PMem_Init hook (title thread, once per title, right after the game set up its pool).
+bool TakePageArena()
 {
 #if defined(IW5_NATIVE_PICKER)
-    PickerPageStorage = 0;
-#endif
-}
-void AdoptPageArena(unsigned char *arena)
-{
-#if defined(IW5_NATIVE_PICKER)
-    // Kept as it is: the title still holds the published page in its menu registry (and looks menus up by name
-    // through it) until it exits, so the page must stay intact. The next binding clears it before building
-    // (AcquirePickerPageArena).
-    if (arena)
-        PickerPageStorage = arena;
+    return TakePickerPageArena();
 #else
-    (void)arena;
+    return false;
 #endif
 }
 bool InitializeStandaloneProfile()
@@ -2493,11 +2485,6 @@ bool InitializeStandaloneProfile()
         return false;
     // The loader entry of the image this code runs in, whatever the file is called. Looked up once,
     // here; the activation path reuses the value.
-#if defined(IW5_NATIVE_PICKER)
-    // Taken here, on the thread that constructs the plugin, before anything else of the menu runs. A refusal
-    // leaves the map redirect working; the picker then reports that it is not constructed.
-    AcquirePickerPageArena();
-#endif
     const std::uint32_t module = ResidentModuleNode(reinterpret_cast<const void *>(&InitializeStandaloneProfile));
     ResidentNode = module;
     if (!module || module > 0xffffffafu || !Word(module + 0x1cu, Hooks.moduleBegin) ||
@@ -2824,6 +2811,7 @@ void PickerPreviewZonesSettled(unsigned k)
               k > PickerPreviewFirst ? k - PickerPreviewFirst : 0u, PickerPreviewClass);
     // The frontend zones (mods, packs, codxe_ui, previews) are in: what is free at the main menu.
     ::iw5::mp::WeaponPacksLogMemory("main menu");
+    ::iw5::mp::WeaponPacksLiveCheckMenu();
 }
 // A request whose material cost the planner has still to learn: its name (fixed for the launch), the pool use before
 // it, and whether it adds to that name's cost (preview zone batches).

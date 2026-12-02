@@ -280,6 +280,8 @@ bool ModuleOn(const char *name)
 // Launches of this module instance (1: the module was loaded for this title: a reboot, or CodXe loaded again), and
 // the free pages the last title's teardown ended with (after its modules were taken down).
 unsigned g_moduleLaunches = 0, g_teardownSystem = 0, g_teardownTitle = 0;
+// The free system pages at plugin start, against which the init line states what CodXe's start took.
+unsigned g_startSystem = 0;
 
 void RecordTeardownMemory()
 {
@@ -294,11 +296,13 @@ IW5_MP_Plugin::IW5_MP_Plugin()
     // The log file a user can send (codxe:\codxe.log); everything after this point is in it.
     codxe_log::Start("IW5 MP (Modern Warfare 3 TU24)");
     // The free system pages are what the dashboard, the guide and Xbox Live have left beside the plugin.
+    WeaponPacksResetSystemPagesLow();
     WeaponPacksLogMemory("plugin start");
     {
         // A leak between titles shows here: the pages the last title's teardown left against this start.
         unsigned title = 0, system = 0;
         WeaponPacksPagesFree(title, system);
+        g_startSystem = system;
         // launch 1: the module was loaded for this title (a reboot, or CodXe loaded again).
         codxe_log::Print("[codxe][IW5][Memory] module launch %u; last teardown ended at system %u, title %u (now %u)\n",
                          ++g_moduleLaunches, g_teardownSystem, g_teardownTitle, system);
@@ -372,6 +376,18 @@ IW5_MP_Plugin::IW5_MP_Plugin()
 #endif
     // What the plugin's start cost the system pool is the difference to the "plugin start" line.
     WeaponPacksLogMemory("after init");
+    {
+        // CodXe takes no system-pool block at start (the custom maps page arena comes from the game's pool once the
+        // game sets it up): 0 here, the frontend then has what a launch without CodXe has. "lowest" is the low-water
+        // mark of the free system pages; every later [Memory] line carries it.
+        unsigned title = 0, system = 0;
+        WeaponPacksPagesFree(title, system);
+        codxe_log::Print("[codxe][IW5][Memory] init: system pages %u before, %u after (CodXe took %d), lowest %u; "
+                         "title pages %u\n",
+                         g_startSystem, system, static_cast<int>(g_startSystem) - static_cast<int>(system),
+                         WeaponPacksSystemPagesLow(), title);
+        WeaponPacksLiveCheckStart(g_startSystem, system);
+    }
 }
 
 IW5_MP_Plugin::~IW5_MP_Plugin()

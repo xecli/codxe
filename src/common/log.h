@@ -24,6 +24,11 @@ void Print(const char *format, ...);
 // Asks the writer to write and flush what is buffered now (before a risky step such as a map load).
 void Flush();
 
+// Flush, and wait (at most waitMs) until the writer has put every line logged so far on disk. For the line before a
+// step that can stop the console: the log then ends with that line. Costs up to one writer tick (0.5 s); not for a
+// frame.
+void FlushNow(unsigned waitMs);
+
 // While busy (a map load), the writer skips its timed writes; flushes still happen.
 void SetBusy(bool busy);
 

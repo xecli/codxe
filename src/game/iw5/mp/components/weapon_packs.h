@@ -53,6 +53,22 @@ void WeaponPacksLogMemory(const char *when);
 void WeaponPacksWatchSystemPool(bool match);
 // The free 4 KB title and system pages (MmQueryStatistics); false when the kernel does not answer.
 bool WeaponPacksPagesFree(unsigned &title, unsigned &system);
+// The low-water mark: the fewest free system pages any page count of this launch saw (0 before the first).
+unsigned WeaponPacksSystemPagesLow();
+// At plugin start: the mark counts from this launch (the module stays loaded between titles).
+void WeaponPacksResetSystemPagesLow();
+// The Xbox Live check. Xbox Live sign-in, the guide and the profile pages take their memory from the system pool
+// (4 KB pages); when it runs dry the sign-in fails (d0000017, 8015190E with "XBL timeout triggered") or the console
+// freezes. Console figures: 338 to 340 pages free at the main menu when CodXe takes none (r672), 184 when it took 156
+// at start (up to r671); a sign-in used 51 pages when it worked and more than 180 when it went through the update
+// prompt. So: CodXe's start may take at most CODXE_LIVE_INIT_MAX_PAGES, and the first main menu of a launch must have
+// CODXE_LIVE_FLOOR_PAGES free. A launch that fails either is logged as "Live check FAILED" and the player is told once
+// not to sign in; tools/iw5/check-live-safety.py reads the same lines from a console log.
+const unsigned CODXE_LIVE_INIT_MAX_PAGES = 8, CODXE_LIVE_FLOOR_PAGES = 280;
+// At the end of the plugin's start (its constructor's thread): what the start took from the system pool.
+void WeaponPacksLiveCheckStart(unsigned before, unsigned after);
+// At the main menu, once the frontend zones are in (frame thread). The first call of a launch gives the verdict.
+void WeaponPacksLiveCheckMenu();
 // CodXe's memory guard: true when bytes of physical memory may be taken on this thread (its pool: title or system)
 // and leave at least CODXE_GUARD_TITLE_PAGES title or CODXE_GUARD_SYSTEM_PAGES system pages free; else false, and
 // who is logged with the numbers. Xbox Live sign-in (d0000017 when it cannot get them) and the other modules need
