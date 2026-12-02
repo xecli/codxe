@@ -5,6 +5,7 @@
 #include "pm.h"
 #include "devtools.h"
 #include "gsc.h"
+#include "offline_unlock.h"
 
 namespace iw5
 {
@@ -18,6 +19,7 @@ typedef void (*VMShutdownHandler)(bool freeScripts);
 const EventHandler dvarInitHandlers[] = {
     PlayerMovement::OnDvarInit,
     DevTools::OnDvarInit,
+    OfflineUnlock::OnDvarInit,
 };
 
 const VMShutdownHandler vmShutdownHandlers[] = {

@@ -12,6 +12,7 @@
 #include "components/usermaps.h"
 #include "components/overrides.h"
 #include "components/mod_scripts.h"
+#include "components/offline_unlock.h"
 #if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
 #include "components/custom_maps.h"
 namespace iw5_normal_file
@@ -323,6 +324,9 @@ IW5_MP_Plugin::IW5_MP_Plugin()
         RegisterModule(new ModScripts());
     else
         ModScriptsResetForLaunch();
+    // codxe.json "offline_unlock": unlocks open in split screen and System Link (does nothing when the option is off).
+    if (ModuleOn("offlineunlock"))
+        RegisterModule(new OfflineUnlock());
 
 #if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
     // The custom-map menu verifies the asset lookup code byte for byte (DB_FindXAssetHeader and its

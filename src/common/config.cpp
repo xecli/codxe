@@ -10,8 +10,16 @@ char Config::active_mod[MAX_PATH] = {};
 char Config::base_mods[Config::MAX_BASE_MODS][64] = {};
 unsigned Config::base_mod_count = 0;
 char Config::menu_theme[32] = {};
+char Config::weapons_on[Config::MAX_LIST][Config::LIST_TEXT] = {};
+unsigned Config::weapons_on_count = 0;
+char Config::weapons_off[Config::MAX_LIST][Config::LIST_TEXT] = {};
+unsigned Config::weapons_off_count = 0;
+char Config::camo_set[64] = {};
+char Config::camos[16][64] = {};
+unsigned Config::camo_count = 0;
 bool Config::dump_rawfile = false;
 bool Config::dump_map_ents = false;
+bool Config::offline_unlock = false;
 
 namespace
 {
@@ -152,9 +160,14 @@ Config::~Config()
     // Reset to defaults on cleanup
     active_mod[0] = '\0';
     base_mod_count = 0;
+    weapons_on_count = 0;
+    weapons_off_count = 0;
+    camo_set[0] = '\0';
+    camo_count = 0;
     menu_theme[0] = '\0';
     dump_rawfile = false;
     dump_map_ents = false;
+    offline_unlock = false;
     DbgPrint("[codxe][Config] Configuration unloaded\n");
 }
 
@@ -179,6 +192,56 @@ void Config::AddBaseMod(const WCHAR *name)
         return;
     }
     strcpy_s(base_mods[base_mod_count++], mod);
+}
+
+// One entry of a list key (weapons_on, weapons_off, camos): a name of at most LIST_TEXT - 1 characters.
+void Config::AddListEntry(const char *key, const WCHAR *name, char (*list)[LIST_TEXT], unsigned &count,
+                          unsigned capacity)
+{
+    char text[LIST_TEXT] = {};
+    size_t converted = 0;
+    if (wcslen(name) >= LIST_TEXT || wcstombs_s(&converted, text, LIST_TEXT, name, _TRUNCATE) != 0 || !text[0] ||
+        count >= capacity)
+    {
+        DbgPrint("[codxe][Config] WARNING: %s entry \"%ls\" left out\n", key, name);
+        return;
+    }
+    strcpy_s(list[count++], text);
+}
+
+unsigned Config::GetWeaponsOnCount()
+{
+    return weapons_on_count;
+}
+
+const char *Config::GetWeaponsOn(unsigned index)
+{
+    return index < weapons_on_count ? weapons_on[index] : "";
+}
+
+unsigned Config::GetWeaponsOffCount()
+{
+    return weapons_off_count;
+}
+
+const char *Config::GetWeaponsOff(unsigned index)
+{
+    return index < weapons_off_count ? weapons_off[index] : "";
+}
+
+const char *Config::GetCamoSet()
+{
+    return camo_set;
+}
+
+unsigned Config::GetCamoCount()
+{
+    return camo_count;
+}
+
+const char *Config::GetCamo(unsigned index)
+{
+    return index < camo_count ? camos[index] : "";
 }
 
 // codxe.json's tokens as the walk in config_json.h reads them (separators are TOKEN_OTHER).
@@ -248,6 +311,11 @@ struct XJsonTokens
 bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
 {
     base_mod_count = 0;
+    weapons_on_count = 0;
+    weapons_off_count = 0;
+    camo_set[0] = '\0';
+    camo_count = 0;
+    offline_unlock = false;
     HJSONREADER hJsonReader = XJSONCreateReader();
     if (!hJsonReader)
         return false;
@@ -270,12 +338,31 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
                 if (token == config_json::TOKEN_STRING)
                     AddBaseMod(text);
             }
+            else if (wcscmp(key, L"weapons_on") == 0)
+            {
+                // A list (Item); one name as a plain string is taken too.
+                if (token == config_json::TOKEN_STRING)
+                    AddListEntry("weapons_on", text, weapons_on, weapons_on_count, MAX_LIST);
+            }
+            else if (wcscmp(key, L"weapons_off") == 0)
+            {
+                if (token == config_json::TOKEN_STRING)
+                    AddListEntry("weapons_off", text, weapons_off, weapons_off_count, MAX_LIST);
+            }
+            else if (wcscmp(key, L"camo_set") == 0 && token == config_json::TOKEN_STRING)
+                wcstombs_s(nullptr, camo_set, ARRAYSIZE(camo_set), text, _TRUNCATE);
+            else if (wcscmp(key, L"camos") == 0)
+            {
+                // a list (Item)
+            }
             else if (wcscmp(key, L"menu_theme") == 0 && token == config_json::TOKEN_STRING)
                 wcstombs_s(nullptr, menu_theme, ARRAYSIZE(menu_theme), text, _TRUNCATE);
             else if (wcscmp(key, L"dump_rawfile") == 0)
                 dump_rawfile = (token == config_json::TOKEN_TRUE);
             else if (wcscmp(key, L"dump_map_ents") == 0)
                 dump_map_ents = (token == config_json::TOKEN_TRUE);
+            else if (wcscmp(key, L"offline_unlock") == 0)
+                offline_unlock = (token == config_json::TOKEN_TRUE);
             else if (!config_json::IsReservedKey(key))
                 DbgPrint("[codxe][Config] WARNING: Ignoring unknown property: %ls\n", key);
         }
@@ -284,6 +371,12 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
         {
             if (wcscmp(key, L"base_mods") == 0 && token == config_json::TOKEN_STRING)
                 AddBaseMod(text);
+            else if (wcscmp(key, L"weapons_on") == 0 && token == config_json::TOKEN_STRING)
+                AddListEntry("weapons_on", text, weapons_on, weapons_on_count, MAX_LIST);
+            else if (wcscmp(key, L"weapons_off") == 0 && token == config_json::TOKEN_STRING)
+                AddListEntry("weapons_off", text, weapons_off, weapons_off_count, MAX_LIST);
+            else if (wcscmp(key, L"camos") == 0 && token == config_json::TOKEN_STRING && camo_count < 16)
+                wcstombs_s(nullptr, camos[camo_count++], ARRAYSIZE(camos[0]), text, _TRUNCATE);
         }
     };
     XJsonTokens tokens = {hJsonReader};

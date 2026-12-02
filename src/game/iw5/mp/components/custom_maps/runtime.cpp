@@ -36,6 +36,8 @@ extern "C" const char *LoaderMapImageByName(const char *);
 #include "loader/db_ready.h"
 #include "../overrides.h"
 #include "../asset_pools.h"
+#include "../weapon_packs.h"
+#include "../camo_set.h"
 #include "../overrides_format.h"
 #include "server/command_args.h"
 #include "menu/menu_colours.h"
@@ -1960,6 +1962,8 @@ void PickerRegisterImageDump()
     reinterpret_cast<tu24::Cmd_AddCommandInternal_TU24_t>(0x82288AC0u)(PickerImageDumpName, &PickerImageDumpCommand,
                                                                        &PickerImageDumpNode);
 }
+// The frontend zone requests are done (defined with the preview zone state below).
+extern bool PickerPreviewIssued;
 void ServerFrameHook(int localClient)
 {
     ServerProgressDiagnostic(0u, static_cast<std::uint32_t>(localClient));
@@ -2095,6 +2099,8 @@ void ServerFrameHook(int localClient)
         QueryPerformanceCounter(&mark[marks++]); // 4 script check
         ::iw5::mp::OverridesApplyModeRows(PickerOverrideFind, 0);
         ::iw5::mp::OverridesApplyMatchRulesGametypes(PickerOverrideFind, 0);
+        ::iw5::mp::WeaponPacksApply(PickerOverrideFind, 0, PickerPreviewIssued);
+        ::iw5::mp::CamoSetApply(PickerOverrideFind, 0);
         ::iw5::mp::OverridesApplyGametypeList(PickerOverrideFind, 0);
         ::iw5::mp::OverridesApplyModeDescription(PickerOverrideFind, 0, passConnection == 0u);
         ::iw5::mp::OverridesSaveMapSites();
@@ -2715,7 +2721,7 @@ unsigned PickerStockTableCount = 0u;
 bool PickerPreviewIssued = false;
 // The zones requested with the previews: the mods' zones (up to four base mods and the active mod), the menu zone
 // and one preview zone for each listed map.
-const unsigned PickerPreviewZoneCap = ScanCatalogCap + 6u;
+const unsigned PickerPreviewZoneCap = ScanCatalogCap + 16u;
 // The load call copies its zones into the game's request queue without a count check (sub_821EF8A0: eight records
 // of 0x48 bytes at 0x82892D80, a 64-byte name first). The word after the eighth record, 0x82892FC0, is the free-list
 // head of the menu asset pool and the pool's slots follow it, so a ninth zone in one call writes its name over the
@@ -2810,6 +2816,8 @@ void PickerPreviewZonesSettled(unsigned k)
 // it, and whether it adds to that name's cost (preview zone batches).
 const char *PickerPlannerLabel = 0;
 unsigned PickerPlannerBefore = 0u;
+// The zone memory free before that request (0: not read), for the zone memory record.
+unsigned PickerZoneMemoryBefore = 0u;
 bool PickerPlannerAdd = false;
 // True while the catalog must wait: the preview zones were requested this frame, or the frontend is not idle.
 bool PickerPreviewZonesPending(const ::iw5::mp::UsermapScanItem *items, unsigned n)
@@ -2836,7 +2844,7 @@ bool PickerPreviewZonesPending(const ::iw5::mp::UsermapScanItem *items, unsigned
     };
     Zone12 zones[PickerPreviewZoneCap];
     // The material planner's name of each zone before the preview zones (the mod's folder, or the zone's name).
-    const char *labels[6] = {};
+    const char *labels[16] = {};
     unsigned k = 0u;
     // Each mod's mod.ff, the base mods first and the active mod's ("mod") last: an asset of a later zone replaces
     // the loaded one of that name, so the active mod wins. The names are fixed for the launch.
@@ -2847,6 +2855,13 @@ bool PickerPreviewZonesPending(const ::iw5::mp::UsermapScanItem *items, unsigned
             labels[k] = ::iw5::mp::OverridesModNameAt(i)[0] ? ::iw5::mp::OverridesModNameAt(i) : z.name;
             zones[k++] = z;
         }
+    // The weapon packs that are on (weapons/<pack>/mod.ff), after the mods: their own weapons only.
+    for (unsigned i = 0; i < ::iw5::mp::WeaponPacksZoneCount() && k < 15u; ++i)
+    {
+        const Zone12 z = {::iw5::mp::WeaponPacksZoneAt(i), 1u, 0u};
+        labels[k] = ::iw5::mp::WeaponPacksLabelAt(i);
+        zones[k++] = z;
+    }
     // CodXe's menu zone (the 7-slot alternate game modes menu), when it ships with the plugin.
     static const char codxeUiZone[] = "codxe_ui";
     if (::iw5::mp::UsermapsCodxeUiPresent())
@@ -2881,6 +2896,15 @@ bool PickerPreviewZonesPending(const ::iw5::mp::UsermapScanItem *items, unsigned
         unsigned now = 0u, limit = 0u;
         if (::iw5::mp::AssetPoolUsage(5u, now, limit))
             ::iw5::mp::MaterialPlannerNoteZone(PickerPlannerLabel, PickerPlannerBefore, now, PickerPlannerAdd);
+        unsigned memoryAfter = 0u;
+        if (PickerZoneMemoryBefore && !PickerPlannerAdd && ::iw5::mp::WeaponPacksZoneMemoryFree(memoryAfter))
+        {
+            const unsigned used = PickerZoneMemoryBefore > memoryAfter ? PickerZoneMemoryBefore - memoryAfter : 0u;
+            DbgPrint("[codxe][IW5][CustomMaps] zone %s: took %u KB of zone memory (%u KB free now)\n", PickerPlannerLabel,
+                     used / 1024u, memoryAfter / 1024u);
+            ::iw5::mp::WeaponPacksNoteZoneMemory(PickerPlannerLabel, used);
+        }
+        PickerZoneMemoryBefore = 0u;
         PickerPlannerLabel = 0;
     }
     if (PickerPreviewNext >= k)
@@ -2917,6 +2941,24 @@ bool PickerPreviewZonesPending(const ::iw5::mp::UsermapScanItem *items, unsigned
         PickerPreviewZonesSettled(k);
         return false;
     }
+    // The memory before each zone CodXe loads for the launch (a mod, a weapon pack, codxe_ui): logged, and a pack
+    // zone that does not fit is left out (its weapons are refused) instead of being loaded.
+    unsigned zoneMemory = 0u;
+    const bool zoneMemoryKnown = ::iw5::mp::WeaponPacksZoneMemoryFree(zoneMemory);
+    if (PickerPreviewNext < PickerPreviewFirst)
+    {
+        PickerMemoryCounters pages = {};
+        pages.length = sizeof(pages);
+        MmQueryStatistics(&pages);
+        DbgPrint("[codxe][IW5][CustomMaps] before zone %s: zone memory %s%u KB free, title pages %u, system pages %u\n",
+                 zones[PickerPreviewNext].name, zoneMemoryKnown ? "" : "(unknown) ", zoneMemory / 1024u,
+                 static_cast<unsigned>(pages.titleAvailablePages), static_cast<unsigned>(pages.systemAvailablePages));
+        if (!::iw5::mp::WeaponPacksZoneAllowed(zones[PickerPreviewNext].name, zoneMemory, zoneMemoryKnown))
+        {
+            ++PickerPreviewNext;
+            return true;
+        }
+    }
     // Larger asset pools before CodXe loads any zone of its own (once per launch; the database is idle here).
     ::iw5::mp::AssetPoolsExtend();
     const unsigned first = PickerPreviewNext;
@@ -2936,8 +2978,11 @@ bool PickerPreviewZonesPending(const ::iw5::mp::UsermapScanItem *items, unsigned
     ::iw5::mp::AssetPoolUsage(5u, materialsAfter, materialLimit);
     // CodXe's resident material cost for the planner, measured at the next quiet frame (above): a zone before the
     // preview zones, or a batch of preview zones when they stay loaded for the launch (class 1), whose batches add up.
-    if (countedBefore && first < PickerPreviewFirst && first < 6u && labels[first])
+    if (countedBefore && first < PickerPreviewFirst && first < 16u && labels[first])
+    {
         PickerPlannerLabel = labels[first], PickerPlannerBefore = materialsBefore, PickerPlannerAdd = false;
+        PickerZoneMemoryBefore = zoneMemoryKnown ? zoneMemory : 0u;
+    }
     else if (countedBefore && first >= PickerPreviewFirst && PickerPreviewClass != PickerFrontendZoneClass)
         PickerPlannerLabel = "preview zones", PickerPlannerBefore = materialsBefore, PickerPlannerAdd = true;
     DiagPrint("[codxe][IW5][CustomMaps] preview-zones requested=%u (%u..%u of %u) first=%s loaded-zones=%u/%u "

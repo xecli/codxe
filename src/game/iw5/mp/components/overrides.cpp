@@ -11,6 +11,8 @@
 #include "devtools.h"
 #include "overrides_format.h"
 #include "usermaps.h"
+#include "weapon_packs.h"
+#include "camo_set.h"
 
 namespace iw5
 {
@@ -30,7 +32,8 @@ const int TYPE_LOCALIZE = 0x19;
 
 const unsigned MAX_RAWFILES = 64;
 const unsigned MAX_STRING_TABLES = 32;
-const unsigned MAX_IMAGES = 32;
+const unsigned MAX_IMAGES = 32;  // loose files of the mods, the images folder and the maps
+const unsigned CAMO_IMAGES = 26; // a camo set's pattern and menu pictures (13 camos less gold)
 const unsigned MAX_SCRIPTS = 64;
 const unsigned SCRIPT_ZONES = 2; // loaded zones that can carry one replaced script at a time
 const unsigned NAME_CAPACITY = 96;
@@ -365,7 +368,7 @@ const char *g_gametypeListState = "not run";
 
 RawOverride g_rawfiles[MAX_RAWFILES];
 TableOverride g_tables[MAX_STRING_TABLES];
-ImageOverride g_images[MAX_IMAGES];
+ImageOverride g_images[MAX_IMAGES + CAMO_IMAGES];
 unsigned g_rawfileCount = 0, g_tableCount = 0, g_imageCount = 0, g_fileCount = 0, g_logLines = 0, g_scriptCount = 0;
 unsigned g_leftAlone = 0; // notes and script data in the mod folder: not overrides
 char g_modFastfile[PATH_CAPACITY] = {};
@@ -577,14 +580,15 @@ void AddStringTable(const char *asset, const char *path)
     o.columns = static_cast<int>(columns);
 }
 
-void AddImage(const char *asset, const char *path, const char *map)
+void AddImage(const char *asset, const char *path, const char *map, unsigned limit = MAX_IMAGES)
 {
-    if (g_imageCount >= MAX_IMAGES)
+    if (g_imageCount >= limit)
     {
         // One line per file left out, naming the folder it was read from (the file is not opened).
         const char *slash = std::strrchr(path, '\\');
         const int folder = slash ? static_cast<int>(slash - path) : static_cast<int>(std::strlen(path));
-        Log("image %s from %.*s not used: over the %u-image limit", asset, folder, path, MAX_IMAGES);
+        Log("image %s from %.*s not used: over the %u-image limit", asset, folder, path,
+            limit == MAX_IMAGES ? MAX_IMAGES : CAMO_IMAGES);
         return;
     }
     HANDLE file =
@@ -1966,6 +1970,24 @@ void ResetForLaunch()
 }
 } // namespace
 
+// A camo set's picture (constructor only: heap). The loose files of the mods and the images folder win: an image they
+// already carry is left to them. Applied like the images folder's files, with or without a mod.
+bool OverridesAddCamoImage(const char *asset, const char *path)
+{
+    for (unsigned i = 0; i < g_imageCount; ++i)
+        if (SameNameNoCase(g_images[i].name, asset))
+        {
+            Log("image %s: the mod's or the images folder's file is used, not the camo set's", asset);
+            return false;
+        }
+    const unsigned before = g_imageCount;
+    AddImage(asset, path, "", MAX_IMAGES + CAMO_IMAGES);
+    if (g_imageCount == before)
+        return false;
+    g_images[before].base = true;
+    return true;
+}
+
 void OverridesResetForLaunch()
 {
     ResetForLaunch();
@@ -2322,6 +2344,8 @@ Overrides::Overrides()
 #endif
     ReadMapSites();
     InstallGtnwSiteCheck();
+    CamoSetRead();
+    WeaponPacksRead();
     // Images take no memory: a file is tiled from a 16 KB row buffer straight into the texture. (This constructor
     // runs on a system thread, so a block taken here comes out of the system pool, which the dashboard, the guide and
     // Xbox Live sign-in share; the title pool is not this thread's to take from.)
@@ -2453,6 +2477,9 @@ Overrides::~Overrides()
     // title that keeps running after the plugin is taken down never reads plugin memory. The data itself is left
     // allocated (a title that exits needs nothing back) and freed when the module is built for the next launch.
     // The mode table first: its copy with the gtnw row may stand on a mod's table, which the loop below puts back.
+    // The weapon packs' copies first: they may stand on a mod's statsTable, which the loop below puts back.
+    WeaponPacksTeardown();
+    CamoSetTeardown();
     unsigned restored = OverridesRestoreGametypeAssets();
     for (unsigned i = 0; i < g_rawfileCount; ++i)
     {
@@ -3221,6 +3248,9 @@ void OverridesApply(OverrideFindAsset find, void *user)
             continue;
         // The mode table copy with the gtnw row, made from this mod's table, stays (OverridesApplyModeRows).
         if (asset->values == g_modeCells && g_modeStock == o.cells)
+            continue;
+        // The weapon packs' copy with their rows, made from this mod's table, stays too (WeaponPacksApply).
+        if (WeaponPacksTableStandsOn(asset, o.cells))
             continue;
         const unsigned place = FreeTablePlace(o);
         if (place == ASSET_COPIES)

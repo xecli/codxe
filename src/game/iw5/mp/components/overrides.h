@@ -84,6 +84,9 @@ void OverridesApplyGametypeList(OverrideFindAsset find, void *user);
 // OverridesApplyGametypeList leaves gtnw out of the server's list, so the server runs dm for it instead of the
 // game's own gtnw script (which hangs the load); the mode row, match rules entry and menu zone are as always.
 bool OverridesGtnwScriptServed();
+// A camo set picture (camo_set.cpp; constructor only). False when a mod or the images folder carries that image, or
+// when the camo set's 26 images are used up.
+bool OverridesAddCamoImage(const char *asset, const char *path);
 // The mode's description in the Alternate game modes menu (localize entry OBJECTIVES_GTNW, which the menu shows for
 // the gtnw row): in the frontend, while this module's gtnw row is in the mode table, the game's text followed by a
 // note that the mode needs a map with a nuke site (or that its script is not loaded); the game's own text in a match. Teardown puts it back. Frame

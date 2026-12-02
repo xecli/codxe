@@ -13,6 +13,8 @@ class Config : public Module
 
     static bool dump_rawfile;
     static bool dump_map_ents;
+    // "offline_unlock" in codxe.json (IW5): Create-a-Class and every unlock usable in split screen and System Link.
+    static bool offline_unlock;
 
     static bool Initialize(HANDLE module);
     static bool MountGameDirectory(const char *game);
@@ -38,14 +40,36 @@ class Config : public Module
     // "menu_theme" in codxe.json: the name of a menu look, or empty for the stock look. IW5 knows "codxe".
     static const char *GetMenuTheme();
     static bool MenuThemeIs(const char *name);
+    // Weapon packs (weapons/<pack>/): "weapons_on" lists what loads ("<pack>" or "<pack>/<weapon>"; without it every
+    // installed pack loads), "weapons_off" what does not (same forms; it wins over weapons_on).
+    // Camos: "camo_set" names a camo set folder (camos/<set>/) for every camo slot, "camos" picks per slot ("mw3" or
+    // a set name, in camoTable order from row 1; "camos" wins over "camo_set").
+    static const unsigned MAX_LIST = 64;
+    static const unsigned LIST_TEXT = 96;
+    static unsigned GetWeaponsOnCount();
+    static const char *GetWeaponsOn(unsigned index);
+    static unsigned GetWeaponsOffCount();
+    static const char *GetWeaponsOff(unsigned index);
+    static const char *GetCamoSet();
+    static unsigned GetCamoCount();
+    static const char *GetCamo(unsigned index);
 
   private:
     static char active_mod[MAX_PATH];
     static char base_mods[MAX_BASE_MODS][64];
     static unsigned base_mod_count;
     static char menu_theme[32];
+    static char weapons_on[MAX_LIST][LIST_TEXT];
+    static unsigned weapons_on_count;
+    static char weapons_off[MAX_LIST][LIST_TEXT];
+    static unsigned weapons_off_count;
+    static char camo_set[64];
+    static char camos[16][64];
+    static unsigned camo_count;
 
     static void AddBaseMod(const WCHAR *name);
+    static void AddListEntry(const char *key, const WCHAR *name, char (*list)[LIST_TEXT], unsigned &count,
+                             unsigned capacity);
 
     bool LoadFromJson(const char *jsonBuffer, DWORD bufferSize);
 };

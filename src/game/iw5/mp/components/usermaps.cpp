@@ -2,6 +2,7 @@
 #include "common/log.h"
 #include "usermaps.h"
 #include "overrides.h"
+#include "weapon_packs.h"
 #include "mod_scripts.h"
 
 #include "common/sha256.h"
@@ -135,6 +136,10 @@ bool RefreshManifestFile(const char *zone, char (&path)[PATH_CAPACITY])
     }
     else if (_stricmp(zone, CODXE_UI_ZONE) == 0)
         CopyText(path, PATH_CAPACITY, CODXE_UI_PATH);
+    else if (WeaponPacksZonePath(zone, path, sizeof(path)))
+    {
+        // a weapon pack's mod.ff (weapons\<pack>\mod.ff)
+    }
     else if (!usermaps_paths::FastfilePath(zone, path, sizeof(path)))
         return false;
 

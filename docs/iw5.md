@@ -28,6 +28,8 @@ _codxe/games/iw5/
     usermaps/           custom maps, one folder per map
     images/             DDS image replacements (empty in the CodXe IW5 release; the Starter Pack adds a
                         menu background)
+    weapons/            weapon packs (test build only): one folder per pack, mod.ff and weapons.json
+    camos/              camo sets (test build only): one folder per set, camos.json and the camo pictures
     modules_off.txt     optional, modules to leave out
     diagnostics.txt     optional, enables diagnostic traces
     state/              reserved for CodXe IW5's own state; not a content folder
@@ -326,7 +328,12 @@ file or key keeps the default.
 |---|---|---|
 | `active_mod` | `""` | the mod folder under `mods/` to load ([Mod folder](#mod-folder)) |
 | `base_mods` | `[]` | up to four mod folders loaded under the active mod ([Base mods](#base-mods)) |
+| `weapons_on` | none | weapon packs or pack weapons that load (`"<pack>"`, `"<pack>/<weapon>"`); without it all installed packs load ([Weapon packs](#weapon-packs-test-build)) |
+| `weapons_off` | `[]` | weapon packs or pack weapons that do not load; wins over `weapons_on` |
+| `camo_set` | `""` | a camo set folder under `camos/` for every camo ([Camos](#camos)) |
+| `camos` | none | the camo set per camo row (`"mw3"` or a set name), in camoTable order; wins over `camo_set` |
 | `menu_theme` | `""` | `"codxe"` turns on the menu theme ([Menu texts and look](#menu-texts-and-look)) |
+| `offline_unlock` | `false` | `true` makes Create-a-Class and every unlock usable in split screen and System Link, without writing stats ([Offline unlock](#offline-unlock)) |
 | `dump_rawfile` | `false` | shared with the other games: `true` writes each script the game loads to `_codxe/dump/`. Only some of the other games read it; Modern Warfare 3 does not, so it has no effect here |
 | `dump_map_ents` | `false` | shared with the other games: `true` writes each map's entity string to `_codxe/dump/`. Only some of the other games read it; Modern Warfare 3 does not, so it has no effect here |
 
@@ -358,6 +365,263 @@ Files after the 32nd are not used, and each one gets a log line naming the file,
 its folder and "over the 32-image limit". Images built into a mod's `mod.ff`
 have no count limit (40 of 40 loaded on the console); put large image sets
 there instead.
+
+## Weapon packs (test build)
+
+A weapon pack adds new weapons to the game's own Create-a-Class lists. It is a
+folder under `_codxe/games/iw5/weapons/`:
+
+```text
+_codxe/games/iw5/weapons/<pack>/
+    mod.ff          the weapons (weapon files, models, materials, images, localized names), built with OAT
+    weapons.json    one entry per weapon
+```
+
+```json
+{
+  "weapons": [
+    {
+      "name": "iw5_t6chicom_mp",
+      "category": "weapon_smg",
+      "display": "WEAPON_T6CHICOM",
+      "image": "weapon_type95",
+      "description": "PERKS_AR_THREEROUND",
+      "stats": [65, 60, 45, 85, 90]
+    }
+  ]
+}
+```
+
+- `name`: the weapon in `mod.ff`, ending in `_mp`. With `iw5_` it may have no
+  other `_` (`iw5_<name>_mp`), because the game's weapon list precaches each
+  statsTable weapon under that form. A name the game already has is refused.
+- `category`: the statsTable class (`weapon_assault`, `weapon_smg`,
+  `weapon_lmg`, `weapon_sniper`, `weapon_shotgun`, `weapon_pistol`,
+  `weapon_machine_pistol`, `weapon_projectile`): the list it appears in.
+- `display`: the localized string of its name (in `mod.ff` or the game's).
+- `image`: the material of its Create-a-Class picture.
+- `description` (optional): a localized string; without it, that of the
+  category's first weapon.
+- `stats` (optional): the five stat bars (accuracy, damage, range, fire rate,
+  mobility), 0 to 100; without them, those of the category's first weapon.
+- `attachments` (optional): at most 11 attachment names of
+  `mp/attachmentTable.csv` (column 4: `reflex`, `silencer`, `acog`, ...), in the
+  order the Create-a-Class attachment menu lists them (statsTable columns 11 to
+  21). A name the table does not have refuses the weapon. Without the key the
+  weapon has no attachments in the menu. The weapon file must take the matching
+  attachment assets; a pack zone may carry copies of the stock attachment
+  assets (the OAT linker needs them), which load like any asset of a later
+  zone.
+- The kill feed and HUD icons are those of the weapon file.
+
+### Installing and choosing weapons
+
+Copy each pack folder into `_codxe/games/iw5/weapons/`. Two `codxe.json` keys
+choose what loads:
+
+```json
+{
+  "weapons_on": ["t6_smg", "t6_ar/iw5_t6m8a1_mp", "t6_lmg/iw5_t6hamr_mp"],
+  "weapons_off": ["t6_smg/iw5_t6pdw57_mp"]
+}
+```
+
+- Without `weapons_on`, every installed pack's weapons are active (pack
+  folders in name order, weapons in `weapons.json` order), up to the limits.
+- With `weapons_on`, only what it lists is active, in its order: `"<pack>"`
+  gives all of that pack's weapons, `"<pack>/<weapon>"` one weapon (by its
+  name, with or without `_mp`).
+- `weapons_off` takes the same forms and wins over `weapons_on`.
+- A pack whose weapons are all inactive is not loaded at all. A pack with at
+  least one active weapon loads its whole `mod.ff`: the weapons of that pack
+  that are not active take its memory and materials too, but do not show in
+  the menus, get no statsTable row and no player data entry. So choosing single
+  weapons works at the menu and class level; for memory, choose whole packs
+  (or build smaller packs).
+
+At start the log lists the active set (`active set: ...`, one `on:` line per
+weapon with its player data slot) and every weapon left out and why: `not
+listed in weapons_on`, `turned off by weapons_off`, `no player data slot`,
+the 8-pack limit, or, at the frontend, `not enough zone memory`, `no free slot
+in the ... list`, a name the game has, a full table.
+
+### What CodXe does with the active weapons
+
+- Each pack's `mod.ff` is loaded at the frontend after the mods' zones.
+- Each weapon gets a statsTable row (rows up to 149, the rows the game's weapon
+  list reads) and an unlock row at rank 0.
+- Each weapon gets an entry in the player data weapon list (a slot), so a class
+  can be saved with it (see the slot policy below).
+- Free slots of the Create-a-Class lists of its category are filled in memory:
+  a used slot of the same list is copied with its weapon name swapped. A used
+  slot is never changed. Only lists whose slots write the class weapon are
+  filled (not the challenge or proficiency lists). A list is built in full
+  first (every copy allocated) and written only when nothing failed, so a list
+  is either filled or left exactly as the game loaded it. A copy of one slot
+  takes about 27 KB (the log gives the bytes of each); a primary weapon is in 4
+  lists (primary, second primary and their Private Match `_gamesettings`
+  forms). The copies come from the title heap and stop while fewer than 64
+  title pages (256 KB) would be left (`list ... left as it is: ... title memory
+  is low`), so with little title memory a weapon may be missing from some
+  lists.
+- Per-weapon stats are off for pack weapons: `getplayerdata`,
+  `setplayerdata`, `getmatchdata` and `setmatchdata` skip a pack weapon name
+  that their data has no entry for (`weaponStats`), so saved stats are never
+  touched. Weapon XP and weapon level (which unlock camos) do work: they are
+  kept in the weapon's slot.
+
+Without packs and without the slot record nothing in the game changes: no
+table, no list and no player data is touched.
+
+### Slot policy (more than 12 weapons installed)
+
+The player data has room for 12 pack weapons (the game reserves 104 weapon
+entries and uses 92). `_codxe/games/iw5/state/weapon_packs.txt` keeps which
+weapon has which slot:
+
+1. A slot stays with its weapon while that weapon is installed (in any pack
+   folder under `weapons/`, on or off). While the weapon is not active, a class
+   saved with it shows its category's default weapon (the first weapon of that
+   class that is unlocked from the start: MP5, M16, L86 LSW, ...); when the
+   weapon is active again, the class has it again.
+2. An active weapon without a slot takes the lowest slot never used.
+3. If there is none, it takes a slot whose weapon is not installed any more and
+   is marked `clear`. A slot becomes `clear` only after a check of the local
+   profile's saved classes found none using it: CodXe reads the host's classes
+   the first time a match's scripts read the player data, and logs `class
+   check ...`. A class that still uses such a slot keeps it blocked (the class
+   shows the default weapon) until the class is saved with another weapon.
+4. Otherwise the weapon is left out (`no player data slot`).
+
+So swapping the active weapons among installed packs is safe (slots are kept),
+and a removed weapon's slot is given to another weapon only when no saved
+class of the checked profile could turn into the new gun. Other profiles on the
+same console are not checked; to be safe with several profiles, keep removed
+packs installed (with `weapons_off`) instead of deleting them.
+
+### Camos
+
+Pack weapons use the class camo menu like stock weapons: the class saves the
+camo by name and the game gives `<weapon>_camoNN` (for example
+`iw5_t6chicom_mp_camo05`), so a pack weapon must carry its camo variants
+(camo slots 01 to 13 of its weapon file). A camo is selectable when the
+weapon's level reaches the camo's level in `mp/weaponRankTable.csv` for its
+class, as for stock weapons (in Private Match every camo is open). The camo
+names and pictures in the menu are those of the camo rows, the same for every
+weapon; a camo set changes them for all weapons.
+
+**Camo sets.** `_codxe/games/iw5/camos/<set>/` holds `camos.json` and, per
+camo, the pattern image `weapon_camo_<camo>.dds` (128x128 DXT1, 8 mips, the
+stock form) and the menu picture `weapon_camo_menu_<camo>.dds` (408x152
+DXT5):
+
+```json
+{ "camos": [ { "row": 1, "camo": "classic", "name": "DEVGRU", "description": "DEVGRU, a Black Ops II camo." } ] }
+```
+
+- `"camo_set": "bo2"` in `codxe.json` uses the set for every camo it has.
+- `"camos": ["bo2", "mw3", ...]` picks per camo row, in camoTable order from
+  row 1 (classic, snow, multi, d_urban, hex, choco, snake, blue, red, autumn,
+  gold, marine, winter); `"mw3"` keeps MW3's. `camos` wins over `camo_set`.
+- Gold (row 11) always stays MW3's.
+- The pattern images are shared by every weapon's camo materials, so a set
+  changes the camo on every weapon, stock and pack, at once. The names and
+  descriptions replace the camo rows' localized strings at the frontend.
+  Weapons, classes and saved data are not touched: the class still saves one
+  of the same 13 camos.
+- The set's pictures go through the image replacement and have 26 images of
+  their own (they do not count toward the 32 loose images). A mod or the images
+  folder carrying the same image wins.
+- Log lines (`[CamoSet]`): each camo row with its set and name, or MW3's own.
+
+### Memory
+
+Before each zone CodXe loads at the frontend (mods, packs, `codxe_ui`), the log
+gives the free zone memory and the title and system pages (`before zone ...`),
+and after it what the zone took (`zone ... took ... KB`). That is recorded in
+`_codxe/games/iw5/state/zone_memory.txt`. A pack zone needs what it took at an
+earlier load, or twice its `mod.ff` at the first load; when that and 4 MB more
+are not free, the pack is not loaded and its weapons are refused (`pack ...
+refused: its pack zone was not loaded: it needs ...`), instead of the load
+running out of memory.
+
+### Limits
+
+| Limit | Value |
+|---|---|
+| Active pack weapons | 12 (player data slots), all packs together |
+| Pack zones loaded | 8 |
+| Pack folders read | 32; weapons per pack 32; installed weapons read 96 |
+| statsTable rows | up to row 149 (25 pack rows over the 124 stock ones) |
+| Unlock table | 2560 rows (12 free over the stock 2548) |
+| Free list slots | assault rifles 1, SMGs 5, LMGs 6, sniper rifles 5, shotguns 5, handguns 5, machine pistols 7, launchers 5 |
+| Menu copies | 16 blocks of 16 KB (about 27 KB per filled slot, 4 lists per primary weapon), while 64 title pages stay free |
+| Camo rows | 13 (gold stays); a camo set's own images: 26 |
+| Materials | each pack's materials count in the material planner's budget (4704 per match) like a mod's |
+| Zone memory | 4 MB kept free after a pack zone |
+
+## Offline unlock
+
+Private Match needs Xbox LIVE, so without it Modern Warfare 3 is played in split
+screen and System Link, where the offline profile is level 1: Create-a-Class is
+locked and so are most weapons, attachments, camos, perks and killstreaks (and
+with them the weapon packs and camo sets). `"offline_unlock": true` in
+`codxe.json` opens them. It is off by default.
+
+**When.** Only while the game's own mode dvars say split screen or System Link,
+as the main menu sets them: `splitscreen 1` or `systemlink 1`, with
+`onlinegame 0` and `xblive_privatematch 0`. With `onlinegame` or
+`xblive_privatematch` set (Xbox LIVE, public or Private Match) nothing changes:
+Private Match already opens everything itself and public matches keep the
+profile's locks. The mode is read every frame; the script and menu answers check
+the two online flags again on every call.
+
+**What is unlocked.** At run time the game is told the items are unlocked:
+
+- the script method `isItemUnlocked()` and the menus' `isitemunlocked()` answer
+  1 for every item: the `cac` feature (the Create a Class button), weapons,
+  perks and pro perks, equipment and special grenades, killstreaks, deathstreaks
+  and weapon proficiencies. The class script uses the same check when a match
+  starts, so a class with these items is played as saved;
+- the stock Create-a-Class menus also read a dvar `unlockAllItems`, which the
+  TU24 title does not have (the menus read it as 0). CodXe registers it (not
+  saved) and sets it to 1 in these modes, 0 otherwise; it opens the attachment,
+  camo, reticle and proficiency lists;
+- the class script checks attachments, camos and proficiencies against
+  `getplayerdata("weaponRank", <weapon>)`. That read answers the highest rank
+  `mp/weaponRankTable.csv` asks for (30 in TU24), so the class keeps them.
+
+The pack weapons are unlocked from the start anyway (their unlock rows are rank
+0).
+
+**What is written.** Nothing by CodXe: no rank, XP, unlock or profile setting
+is stored, and no backup is needed. Only the answers above change. What the game
+writes itself is as in the stock game: a class you save is saved (that is the
+point), looking at an item clears its "new" marker, and when a match starts the
+class script writes each weapon's real level (from its XP) to `weaponRank`
+because the faked read differs from it; the value written is the one already
+stored. The
+game's unlock bookkeeping (new-item markers after a match, the gamer profile's
+unlock bits) is not hooked and keeps reading the real stats.
+
+**Turning it off.** Without the option the level-1 locks are back. A class saved
+with locked items keeps them in the profile; the stock class script replaces
+each locked item with the default class's when the match starts (as it does for
+any locked item).
+
+**Log.** `codxe.log` lines start with `[codxe][IW5][OfflineUnlock]`: the option
+on or off, the `unlockAllItems` dvar registration, the weapon level weaponRank
+reads answer, and each change of mode (`on: split screen`, `on: System Link`,
+`off: ...` with how many script checks, menu checks and weaponRank reads were
+answered). Another title (code check failed) is logged and left alone.
+
+**Code.** `offline_unlock.cpp` hooks three TU24 routines, each checked word by
+word first: the script method isItemUnlocked (`0x8225A9D8`), the menu expression
+isitemunlocked (`0x822DDFC8`) and the script method getplayerdata
+(`0x8225FB28`, only the two-parameter `weaponRank` read). The addresses were
+found by matching the debug build 452 (with its linker map) to TU24.
+`offline_unlock_format.h` holds the mode rule and the weaponRankTable reading,
+free of console types.
 
 ## Global Thermonuclear War
 
@@ -963,7 +1227,7 @@ and one-line status messages are always printed.
 
 `_codxe/games/iw5/modules_off.txt` lists modules to leave out of the next
 launch, one per line or separated by spaces: `events`, `branding`, `patches`,
-`pm`, `gsc`, `bots`, `usermaps`, `overrides`, `newscripts`, `custommaps`. It is for bisecting
+`pm`, `gsc`, `bots`, `usermaps`, `overrides`, `newscripts`, `offlineunlock`, `custommaps`. It is for bisecting
 a problem; a missing file leaves everything on.
 
 ##### Command mailbox
