@@ -2,10 +2,12 @@
 #include <cstdint>
 namespace iw5_custom_map_menu
 {
-// Page slots: one. The engine rebuilds the map-list menus after a match (observed on hardware); the slot is
-// then published again, but only when the rebuilt menus are stock and no old page reference is left
-// (oldOwnedReferencesAbsent, checked against the old page's address range) and the player has been in a
-// game and returned. Any other rebuild still refuses.
+// Page slots: one. The engine rebuilds the map-list menus after a match (observed on hardware), and a frontend
+// menu reload (entering split screen or System Link) can bring them back too; the slot is then published again,
+// but only when the rebuilt menus are stock and no old page reference is left (oldOwnedReferencesAbsent, checked
+// against the old page's address range). A return from a game is no longer required (CX-141: a frontend reload
+// with fresh menus left the page refused until MW3 was relaunched). Any other rebuild still refuses. A reload that
+// keeps the patched menus and only drops the page from the registry is repaired by the publisher (Reregister).
 enum
 {
     UiLifetimeSlots = 1u
@@ -122,18 +124,13 @@ class NativeUiLifecycle
             poisoned_ = true;
             return LifetimeRefused;
         }
-        if (active_ != NoSlot && !returned_)
-        {
-            poisoned_ = true;
-            return LifetimeRefused;
-        }
         recycled_ = false;
         if (used_ < Capacity)
             reserved_ = used_++;
         else
         {
             // All slots used: reuse the active one. Reached only with both routes stock, every old reference
-            // absent and a return from a game (checked above).
+            // absent (checked above).
             if (active_ == NoSlot)
             {
                 poisoned_ = true;

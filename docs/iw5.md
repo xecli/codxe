@@ -66,6 +66,20 @@ active mod folder.
 Map folder names are at most 31 characters; a longer one is not listed and a
 notice names it.
 
+The map lists keep working after a frontend menu reload (entering Split Screen
+or System Link, a profile change), which rebuilds the game's menu registry
+without the CUSTOM MAPS page:
+
+- When the reload kept the same map-list menus, the page is put back in the
+  registry at its index; the log says
+  `paint-registry renewed=1 state=0 count=<n> index=<n> page=<address>`.
+  `renewed=0` means something else had changed and nothing was written.
+- When the reload brought fresh stock menus, the page is published on them
+  again, as after a match.
+- A map press that the CUSTOM MAPS check refuses still runs the stock map's
+  own action, logged as `press stock-fallback route=<0|1> row=<n> custom-row=<0|1> run=1`.
+  The CUSTOM MAPS row itself is never run this way (`run=0`).
+
 ## Menu texts and look
 
 With CodXe IW5 running, the Xbox Live menu shows CodXe IW5 texts in place of the online promotion:

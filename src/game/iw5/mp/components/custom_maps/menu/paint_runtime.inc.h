@@ -590,17 +590,24 @@ class CategoryPublisher
     }
     UiReadState State(unsigned stage, bool active)
     {
+        return State(stage, active, stage);
+    }
+    // registryStage is the stage of the two registry writes alone (0 none, 1 the page at its index, 2 the count
+    // too); the event sets and layout writes are checked at stage. Re-registration (Reregister) checks the routes
+    // fully published while the registry is back at its stock state.
+    UiReadState State(unsigned stage, bool active, unsigned registryStage)
+    {
         UiDualSnapshot now = {};
         UiReadState r = Snapshot(now);
         if (r != UiReady)
             return r;
         if (now.context != before_.context || now.boldFont != before_.boldFont ||
-            now.registryCount != before_.registryCount + (stage >= 2u ? 1u : 0u))
+            now.registryCount != before_.registryCount + (registryStage >= 2u ? 1u : 0u))
             return UiRefused;
         for (unsigned i = 0; i < before_.registryCount; ++i)
             if (now.registry[i] != before_.registry[i])
                 return UiRefused;
-        if (stage >= 2u && now.registry[before_.registryCount] != page_.menu)
+        if (registryStage >= 2u && now.registry[before_.registryCount] != page_.menu)
             return UiRefused;
         for (unsigned k = 0; k < 2u; ++k)
             if (!RouteSame(before_.routes[k], now.routes[k], active))
@@ -614,7 +621,7 @@ class CategoryPublisher
         if ((r = b.Begin()) != UiReady)
             return r;
         std::uint32_t word = 0;
-        if (stage == 1u &&
+        if (registryStage == 1u &&
             ((r = b.Word(before_.context + 0x34u + before_.registryCount * 4u, word)) != UiReady || word != page_.menu))
             return r == UiReady ? UiRefused : r;
         for (unsigned k = 0; k < 2u; ++k)
@@ -826,6 +833,46 @@ class CategoryPublisher
         if (!installed_ || poisoned_ || !attempted_)
             return UiRefused;
         return State(FinalStage(), true);
+    }
+    // A frontend menu reload (entering split screen or System Link, a profile change) empties the UI context's menu
+    // registry and adds the stock menus again from the same menu list: the same menuDef_t objects, so both map lists
+    // still carry the page's event-set wrapper and moved layout, but the page is no longer registered (seen on the
+    // console: count 441 where the page made it 442, nothing at index 441). Pressing A on a map then ran the wrapper
+    // and the paint check refused every row, stock maps included (CX-141). Only that exact state is repaired: the
+    // registry equal to the one the page was published on, and every route write, the page bytes and the stock
+    // closures exactly as published. The page goes back at its index, then the count, as Publish wrote them, each
+    // write checked before and after; any mismatch on the way poisons the publisher as in Publish.
+    UiReadState Reregister()
+    {
+        if (!installed_ || poisoned_ || !attempted_ || !o_.write || !o_.fence || !o_.ui.guard ||
+            before_.registryCount >= 639u)
+            return UiRefused;
+        const unsigned last = FinalStage();
+        UiReadState r = State(last, true, 0u);
+        if (r != UiReady)
+            return r;
+        if ((r = Collision(before_)) != UiReady)
+            return r;
+        const std::uint32_t addresses[2] = {before_.context + 0x34u + before_.registryCount * 4u,
+                                            before_.context + 0xa34u};
+        const std::uint32_t values[2] = {page_.menu, before_.registryCount + 1u};
+        for (unsigned i = 0; i < 2u; ++i)
+        {
+            if ((r = State(last, true, i)) != UiReady || (r = o_.ui.guard(o_.ui.user, 0)) != UiReady)
+                return i ? Fail(r) : r;
+            unsigned char bytes[4];
+            Put(bytes, values[i]);
+            if (!o_.write(o_.ui.user, addresses[i], bytes, 4))
+            {
+                poisoned_ = true;
+                installed_ = false;
+                return UiRefused;
+            }
+            o_.fence(o_.ui.user);
+        }
+        if ((r = State(last, true, 2u)) != UiReady)
+            return Fail(r);
+        return UiReady;
     }
 };
 } // namespace patchruntime

@@ -2185,6 +2185,56 @@ bool PickerOpenCategory(void *, const native_picker::CategoryView &)
     const native_picker::Result result = PickerObject->Open(PickerSession(), native_picker::GamepadAccept);
     return result == native_picker::Ready;
 }
+// A refused press must never take the stock maps with it (CX-141). The map lists' event set is the page's wrapper;
+// when the check behind Activate refuses a press for a reason outside the custom row (the page dropped from the menu
+// registry by a frontend menu reload, a stock closure check not passing), the press still runs the list's own retail
+// action, exactly as step 10 does. It is taken only from a list that is on the menu stack and whose event set is
+// this slot's wrapper, so the press came through that list and the original event set was captured from the same
+// menu. The custom row and the custom sentinel never fall through to it. Bounded log: 16 lines.
+unsigned PickerStockFallbackLines = 0u;
+bool PickerStockFallback()
+{
+    if (!PickerConstructed || PickerCurrentSlot >= PickerSlotCount || !ServerOwner(0))
+        return false;
+    const unsigned slot = PickerCurrentSlot;
+    const native_picker::UiDualSnapshot &b = PickerBaselines[slot];
+    const native_picker::CategoryPageView &p = PickerViews[slot];
+    const std::uint32_t context = 0x836E5AF8u;
+    std::uint32_t depth = 0u, stack[16] = {};
+    if (b.context != context || !Word(context + 0xA78u, depth) || !depth || depth > 16u)
+        return false;
+    for (unsigned i = 0; i < depth; ++i)
+        if (!Word(context + 0xA38u + i * 4u, stack[i]))
+            return false;
+    unsigned route = 2u;
+    for (unsigned i = 0; i < depth; ++i)
+        for (unsigned k = 0; k < 2u; ++k)
+            if (stack[i] && stack[i] == b.routes[k].menu)
+                route = k;
+    if (route >= 2u)
+        return false;
+    const native_picker::CategoryStockRoute &s = PickerStocks[slot].routes[route];
+    std::uint32_t owner = 0u, list = 0u, events = 0u, cursor = ~0u;
+    if (!s.item || !s.listBox || !s.originalEventSet || !p.wrapperSet[route] || !Word(s.item + 308u, owner) ||
+        owner != b.routes[route].menu || !Word(s.item + 396u, list) || list != s.listBox ||
+        !Word(s.listBox + 436u, events) || events != p.wrapperSet[route] || !Word(s.item + 380u, cursor))
+        return false;
+    native_picker::StartString selected = {};
+    const bool customRow = static_cast<int>(cursor) == CustomRowIndex && PickerCustomRowActive();
+    const bool sentinel = !PickerCategoryString("ui_selectedFeederMap", 0x836EE58Cu, 63u, selected) ||
+                          !std::strcmp(selected.text, native_picker::NativeCategory::Sentinel());
+    if (PickerStockFallbackLines < 16u)
+    {
+        ++PickerStockFallbackLines;
+        DbgPrint("[codxe][IW5][CustomMaps] press stock-fallback route=%u row=%d custom-row=%u run=%u\n", route,
+                 static_cast<int>(cursor), customRow ? 1u : 0u, customRow || sentinel ? 0u : 1u);
+    }
+    if (customRow || sentinel)
+        return false;
+    typedef void (*RunEvents)(std::uint32_t, std::uint32_t, std::uint32_t);
+    reinterpret_cast<RunEvents>(0x82304A10u)(context, s.item, s.originalEventSet);
+    return true;
+}
 unsigned PickerPressLines = 0u;
 void PickerRouteCommand()
 {
@@ -2200,6 +2250,11 @@ void PickerRouteCommand()
         return;
     }
     LoaderClickDiag[1] = static_cast<unsigned>(PickerCategory->Activate());
+    // Steps 1, 3 and 9 are the view and stock checks; 4 to 7 belong to the custom row and stay refused.
+    const unsigned step = PickerCategory->lastStep();
+    if (LoaderClickDiag[1] == static_cast<unsigned>(native_picker::CategoryRefused) &&
+        (step == 1u || step == 3u || step == 9u) && PickerStockFallback())
+        LoaderClickDiag[1] = static_cast<unsigned>(native_picker::CategoryStockDispatched);
     // result: 0 refused, 1 busy, 2 custom page opened, 3 retail action run. step: NativeCategory::lastStep.
     if (PickerPressLines < 64u)
     {
@@ -2440,6 +2495,43 @@ void PickerChooseSlot(unsigned slot)
     PickerInstalled = false;
     PickerGraph = native_picker::CategoryPageView();
 }
+// The published page is no longer in the UI context's menu registry: a frontend menu reload rebuilt the registry
+// (CX-141). Two words a maintenance turn.
+bool PickerPageUnregistered()
+{
+    if (!PickerInstalled || PickerCurrentSlot >= PickerSlotCount || !PickerLifetime || PickerLifetime->poisoned() ||
+        PickerLifetime->activeSlot() != PickerCurrentSlot || !PickerPublisher || !PickerPublisher->Installed() ||
+        PickerPublisher->Poisoned())
+        return false;
+    const native_picker::UiDualSnapshot &b = PickerBaselines[PickerCurrentSlot];
+    const std::uint32_t page = PickerViews[PickerCurrentSlot].menu;
+    std::uint32_t count = 0u, at = 0u;
+    if (b.context != 0x836E5AF8u || !b.registryCount || b.registryCount >= 639u || !page ||
+        !Word(b.context + 0xA34u, count))
+        return false;
+    return count < b.registryCount + 1u || !Word(b.context + 0x34u + b.registryCount * 4u, at) || at != page;
+}
+// The registry lost the page but the map lists still carry it: put the page back at its index (the publisher checks
+// that everything else is exactly as published). Bounded log: 16 lines.
+unsigned PickerReregisterLines = 0u;
+bool PickerReregister(unsigned slot)
+{
+    if (slot >= PickerSlotCount || slot != PickerCurrentSlot || !PickerPageUnregistered())
+        return false;
+    std::uint32_t count = 0u;
+    Word(PickerBaselines[slot].context + 0xA34u, count);
+    PickerReopenRepair();
+    const native_picker::UiReadState r = PickerPublishers[slot]->Reregister();
+    const bool ok = r == native_picker::UiReady && PickerPublishers[slot]->Matches() == native_picker::UiReady;
+    if (PickerReregisterLines < 16u)
+    {
+        ++PickerReregisterLines;
+        DbgPrint("[codxe][IW5][CustomMaps] paint-registry renewed=%u state=%u count=%u index=%u page=%08X\n",
+                 ok ? 1u : 0u, static_cast<unsigned>(r), count, PickerBaselines[slot].registryCount,
+                 PickerViews[slot].menu);
+    }
+    return ok;
+}
 void PickerFrameBody();
 void PickerFrame()
 {
@@ -2487,6 +2579,8 @@ void PickerFrameBody()
         PickerTrace(0u, "picker-frame", 4u, connection, 0u);
         return;
     }
+    if (!PickerWorkRequired && PickerPageUnregistered())
+        PickerWorkRequired = true;
     if (!PickerWorkRequired)
     {
         PickerWorkAfterGame = false;
@@ -2535,6 +2629,8 @@ void PickerFrameBody()
             LoaderDiagLeave(9, 10, 11);
             if (m == native_picker::UiReady)
                 matches = true;
+            else if (m == native_picker::UiRefused && PickerReregister(active))
+                matches = true; // frontend menu reload: same menus, page put back in the registry
             else if (m == native_picker::UiRefused && PickerOldOwnedAbsent(now))
                 managed = false; // engine rebuilt the menus
             else
