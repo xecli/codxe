@@ -1396,6 +1396,25 @@ another plugin that hooks debug output cannot stall the game.
 Each line is `seconds level [module] text`, with level `E` error, `W` warning,
 `I` info or `D` detail.
 
+### Title exit and relaunch without a reboot
+
+CodXe stays loaded when MW3 exits to Aurora, so a relaunch builds every module
+again inside the same plugin. At the title's exit the custom maps menu takes
+its entries out of the game and puts its state back to the start-up contents.
+The game's threads are stopped wherever they are at that moment, often inside
+a routine the menu wraps (the whole per-frame routine, a fastfile open); such a
+thread never leaves, so the teardown stops waiting once the threads inside have
+not moved for 1 s and resets the state then. Lines: `teardown step=state-reset
+reason=quiet|threads-stopped inside=<n> waited-ms=<ms>`, and at the next start
+`launch state: fresh` (CodXe loaded for this title), `reset by the last
+teardown (...)` or `reset now (...)`. `teardown step=state-kept
+reason=thread-running` means a thread inside still ran after 3 s (the state is
+then reset at the next start). Earlier builds kept the state after every
+exit from the middle of a frame (`state-kept reason=thread-inside`).
+`[Memory] module launch <n>; last teardown ended at system <x>, title <y> (now
+<z>)` gives the free pages per launch, so a relaunch that starts with fewer
+system pages than the last teardown left shows in one line.
+
 ## Development
 
 ##### Diagnostics switch

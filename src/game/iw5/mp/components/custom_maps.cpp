@@ -16,6 +16,7 @@
 __declspec(allocate(".cmst$a")) unsigned char g_menu_state_begin[16] = {0};
 __declspec(allocate(".cmst$z")) unsigned char g_menu_state_end[16] = {0};
 extern "C" volatile LONG LoaderInside = 0;
+extern "C" volatile LONG LoaderEntryMoves = 0;
 
 // Bounded writer for every menu line (custom_maps/resident_state.h maps DbgPrint to it in the menu code).
 extern "C" volatile LONG CustomMapsLogLines = 0;
@@ -241,6 +242,20 @@ bool g_installed = false;
 unsigned char *g_state_copy = nullptr;
 size_t g_state_copy_bytes = 0;
 bool g_state_stuck = false;
+// How the last teardown left the menu state, for the start line of the next launch (CX-133).
+enum LastTeardown
+{
+    TEARDOWN_NONE = 0, // no teardown since the module was loaded
+    TEARDOWN_QUIET,    // reset, no thread was inside
+    TEARDOWN_STOPPED,  // reset, the threads inside had been stopped by the title's exit
+    TEARDOWN_KEPT      // kept (a thread inside still ran, or no copy): reset at the next start
+};
+LastTeardown g_last_teardown = TEARDOWN_NONE;
+LONG g_last_teardown_inside = 0;
+// A thread inside an entry that has not entered or left anything for this long has been stopped by the title's exit:
+// the longest single frame measured on the console is about 390 ms (image writes in the first 30 s).
+const DWORD TEARDOWN_STILL_MS = 1000;
+const DWORD TEARDOWN_WAIT_MS = 3000;
 
 unsigned char *StateBegin()
 {
@@ -464,17 +479,28 @@ bool CustomMaps::InstallEntryStubs()
 
 CustomMaps::CustomMaps()
 {
+    // The plugin is built before the title's first instruction, so no thread of this title is inside an entry yet,
+    // and the threads of the previous title ended with it: the counters start from zero whatever the last teardown
+    // saw. A state the last teardown kept is reset here, so every launch binds from scratch (CX-133).
+    const LONG inherited = LoaderInside;
+    InterlockedExchange(&LoaderInside, 0);
+    InterlockedExchange(&LoaderEntryMoves, 0);
     if (g_state_stuck)
     {
-        // A thread was still inside the menu code when the last title left. The plugin is built again only for a
-        // new title, and the old title's threads ended with it, so nothing is inside any more: reset and go on.
-        codxe_log::Print("[codxe][IW5][CustomMaps] state reset: %d thread(s) of the previous title were inside at its exit\n",
-                         static_cast<int>(LoaderInside));
-        InterlockedExchange(&LoaderInside, 0);
         g_state_stuck = false;
         if (g_state_copy)
             ResetState();
+        codxe_log::Print("[codxe][IW5][CustomMaps] launch state: reset now (the last teardown kept it with %d thread(s) "
+                         "inside; %d at this start)\n",
+                         static_cast<int>(g_last_teardown_inside), static_cast<int>(inherited));
     }
+    else if (g_last_teardown == TEARDOWN_NONE)
+        codxe_log::Print("[codxe][IW5][CustomMaps] launch state: fresh (first launch of this module)\n");
+    else
+        codxe_log::Print("[codxe][IW5][CustomMaps] launch state: reset by the last teardown (%s, %d thread(s) "
+                         "inside)\n",
+                         g_last_teardown == TEARDOWN_STOPPED ? "threads stopped by the title's exit" : "no thread inside",
+                         static_cast<int>(g_last_teardown_inside));
     InterlockedExchange(&CustomMapsLogLines, 0);
     AssetPoolsReset(); // extra pool entries of an earlier title went with it
     CaptureState();
@@ -582,32 +608,63 @@ void CustomMaps::Teardown()
     g_installed = false;
     DiagPrint("[codxe][IW5][CustomMaps] teardown step=prologues-restored sites=%u of %u\n", restored,
              static_cast<unsigned>(ARRAYSIZE(ENTRY_SITES)));
-    // 2. Threads that were already inside leave on their own. Bounded: a thread the menu code has parked
-    // after a failed check never leaves, and the unload must not wait for it.
+    // 2. Threads that were already inside leave on their own. The count includes the game routines the entries
+    // wrap (the whole per-frame routine, the fastfile open and read start), and the teardown runs from the title's
+    // exit, after the kernel has stopped the title's threads wherever they were: a thread stopped inside never
+    // leaves (11-28: inside=2 for the whole 3 s in a title that was only loading). So the wait ends either when
+    // nothing is inside, or when the threads inside have not entered or left anything for TEARDOWN_STILL_MS (no
+    // stock frame takes that long): they no longer run. Bounded either way.
     const DWORD start = GetTickCount();
     unsigned quiet = 0;
-    while (GetTickCount() - start < 3000)
+    LONG moves = LoaderEntryMoves;
+    DWORD still_since = start;
+    bool stopped = false;
+    while (GetTickCount() - start < TEARDOWN_WAIT_MS)
     {
         quiet = LoaderInside == 0 ? quiet + 1 : 0;
         if (quiet >= 5)
             break;
+        const LONG now = LoaderEntryMoves;
+        if (now != moves)
+        {
+            moves = now;
+            still_since = GetTickCount();
+        }
+        else if (LoaderInside != 0 && GetTickCount() - still_since >= TEARDOWN_STILL_MS)
+        {
+            stopped = true;
+            break;
+        }
         Sleep(10);
     }
     const LONG inside = LoaderInside;
-    DiagPrint("[codxe][IW5][CustomMaps] teardown step=entries-quiet inside=%d waited-ms=%u\n", static_cast<int>(inside),
-             static_cast<unsigned>(GetTickCount() - start));
+    if (inside == 0)
+        stopped = false;
+    DiagPrint("[codxe][IW5][CustomMaps] teardown step=entries-quiet inside=%d waited-ms=%u stopped=%d\n",
+             static_cast<int>(inside), static_cast<unsigned>(GetTickCount() - start), stopped ? 1 : 0);
     // 3. Title data written by the menu (commands, localize and rawfile pointers, colours, motd) is put back.
     iw5_normal_file::RestoreTitleWrites();
     // 4. State back to start-up contents, so the next launch binds from scratch. The page arena (title memory) is
-    // dropped.
-    if (inside != 0 || !g_state_copy)
+    // dropped. Threads stopped by the title's exit never run the menu code again, so the reset is safe with them
+    // inside; only a thread inside that still runs (an unload while a title runs) keeps the state until the next
+    // start.
+    g_last_teardown_inside = inside;
+    if (g_state_copy && (inside == 0 || stopped))
     {
-        g_state_stuck = true;
-        codxe_log::Print("[codxe][IW5][CustomMaps] teardown step=state-kept reason=%s (reset when the next title starts)\n",
-                         inside != 0 ? "thread-inside" : "no-copy");
+        ResetState();
+        g_last_teardown = inside == 0 ? TEARDOWN_QUIET : TEARDOWN_STOPPED;
+        codxe_log::Print("[codxe][IW5][CustomMaps] teardown step=state-reset reason=%s inside=%d waited-ms=%u\n",
+                         inside == 0 ? "quiet" : "threads-stopped", static_cast<int>(inside),
+                         static_cast<unsigned>(GetTickCount() - start));
     }
     else
-        ResetState();
+    {
+        g_state_stuck = true;
+        g_last_teardown = TEARDOWN_KEPT;
+        codxe_log::Print("[codxe][IW5][CustomMaps] teardown step=state-kept reason=%s inside=%d (reset when the next "
+                         "title starts)\n",
+                         !g_state_copy ? "no-copy" : "thread-running", static_cast<int>(inside));
+    }
     DiagPrint("[codxe][IW5][CustomMaps] teardown step=done\n");
 }
 } // namespace mp
