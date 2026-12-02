@@ -391,6 +391,9 @@ order differs (later wins). Two routes, which can be mixed in one mod:
   behind the mod's), so each replaced material or image takes a pool slot for
   the launch; replace images rather than materials where the material can
   stay.
+- **Killstreak table (under investigation).** With a replaced killstreak
+  table the scripts award the streaks by the new costs, but the HUD streak
+  icons may still show the stock order.
 
 ### `codxe.json` keys
 
@@ -544,8 +547,10 @@ in the ... list`, a name the game has, a full table.
   fewer than 64 title pages (256 KB) would be left (`list ... left as it is:
   ... title memory is low`). The frontend has about 145 to 161 free title
   pages on the console; the packs' records take 8 and the two table copies 47,
-  which leaves about 40 pages (10 blocks, 160 KB) over the floor: about five
-  or six lists, filled in the order the game loaded its menus (the primary
+  which is expected to leave about 40 pages (10 blocks, 160 KB) over the
+  floor: about five lists is the expected figure, not yet confirmed in a
+  console test, and the real number depends on the free title memory. Lists
+  are filled in the order the game loaded its menus (the primary
   lists of each category first, then the second primary lists, then the
   Private Match `_gamesettings` lists). A list that does not fit is left as it
   is, and a pack weapon is then reachable there only through a class that
@@ -1109,6 +1114,10 @@ joins another host) or the switch goes off, a dvar that still holds CodXe IW5's
 value gets its default back. The log says `host smoothness (cx_host_smooth):
 <n> dvar(s) set, <n> changed by the user left alone`.
 
+**Known limit (performance).** Measured on the console hosting a Private
+Match with 17 bots: 60 fps on average, with single frames of 20 to 30 ms.
+Split screen was not measured.
+
 ##### `cx_hook_clientframe` _(bool)_
 
 On by default. Puts in the two hooks behind the third overlay line's `work`,
@@ -1477,9 +1486,10 @@ Each line is `seconds level [module] text`, with level `E` error, `W` warning,
 
 ### Title exit and relaunch without a reboot
 
-The state reset described here is new in this release and has not been tested on
-a console yet; until it is, reboot the console after a freeze before starting MW3
-again.
+The state reset described here is new in this release. It was tested on the
+console with the release build: three relaunches without a reboot and one exit
+from the middle of a match; the state was reset every time and never kept.
+After a freeze, still reboot the console before starting MW3 again.
 
 CodXe IW5 stays loaded when MW3 exits to Aurora, so a relaunch builds every module
 again inside the same plugin. At the title's exit the custom maps menu takes
@@ -1498,9 +1508,9 @@ exit from the middle of a frame (`state-kept reason=thread-inside`).
 <z>)` gives the free pages per launch, so a relaunch that starts with fewer
 system pages than the last teardown left shows in one line.
 
-**Known limit.** Starting MW3 again without a reboot leaves less system memory
-(about 240 pages at the main menu instead of about 330, the `low` verdict of
-the [Xbox Live check](#memory)). Xbox LIVE sign-in normally still works; if it
+**Known limit.** Starting MW3 again without a reboot leaves less system memory:
+about 80 fewer system pages (about 240 at the main menu instead of about 330,
+the `low` verdict of the [Xbox Live check](#memory)). Xbox LIVE sign-in normally still works; if it
 fails, reboot the console and start MW3 again.
 
 ## Development

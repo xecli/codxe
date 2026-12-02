@@ -230,7 +230,14 @@ background and promo panel picture, two small test rooms for mods and bots (`use
 - Single player and Spec Ops are not supported for Modern Warfare 3.
 - Weapon packs and camo sets (`weapons/`, `camos/`) are a test feature: documented in
   [Weapon packs](docs/iw5.md#weapon-packs-test-build), not finished and not fully tested on a console for this release.
-- Starting MW3 again without a reboot leaves less system memory; if Xbox LIVE sign-in fails, reboot the console.
+  Weapon packs fill only the Create-a-Class lists that free title memory allows (about five lists is expected; not
+  yet confirmed in a console test).
+- Starting MW3 again without a reboot leaves about 80 fewer system pages; if Xbox LIVE sign-in fails, reboot the
+  console.
+- Performance: hosting a Private Match with 17 bots runs at 60 fps on average, with single frames of 20 to 30 ms.
+  Split screen was not measured.
+- With a replaced killstreak table the HUD streak icons may still show the stock order (under investigation).
+- Gold and other shiny camos look flat in the two Starter Pack test rooms (stock maps are fine).
 - After a freeze or a crash, reboot the console before starting MW3 again. See
   [Xbox LIVE and recovery](docs/install.md#xbox-live-and-recovery).
 

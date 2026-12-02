@@ -1,6 +1,6 @@
 #pragma once
 #include <xtl.h>
-// Minimal ABI subset of the actually selected CoDXe xkelib.h; no plugin/game includes.
+// Minimal ABI subset of the actually selected CoD Xe xkelib.h; no plugin/game includes.
 struct LoaderModule
 {
     BYTE beforeImageBase[0x1c];
