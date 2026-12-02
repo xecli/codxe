@@ -2743,7 +2743,7 @@ void ResetForLaunch()
     InterlockedExchange(&g_imagesLive, 0);
     InterlockedExchange(&g_imageInside, 0);
     // The nuke site record's writer lock: a database thread the last title's exit stopped inside SetMapSite would
-    // otherwise leave it taken, and this launch's ReadMapSites (the constructor) would wait on it forever (CX-133).
+    // otherwise leave it taken, and this launch's ReadMapSites (the constructor) would wait on it forever.
     InterlockedExchange(&g_mapSitesLock, 0);
     g_loadedBytes = 0;
     // A frame-thread write of the earlier launch is only forgotten (its file handle went with that title).

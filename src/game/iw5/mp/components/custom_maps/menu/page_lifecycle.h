@@ -5,7 +5,7 @@ namespace iw5_custom_map_menu
 // Page slots: one. The engine rebuilds the map-list menus after a match (observed on hardware), and a frontend
 // menu reload (entering split screen or System Link) can bring them back too; the slot is then published again,
 // but only when the rebuilt menus are stock and no old page reference is left (oldOwnedReferencesAbsent, checked
-// against the old page's address range). A return from a game is no longer required (CX-141: a frontend reload
+// against the old page's address range). A return from a game is no longer required (a frontend reload
 // with fresh menus left the page refused until MW3 was relaunched). Any other rebuild still refuses. A reload that
 // keeps the patched menus and only drops the page from the registry is repaired by the publisher (Reregister).
 enum

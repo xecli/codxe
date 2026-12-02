@@ -242,7 +242,7 @@ bool g_installed = false;
 unsigned char *g_state_copy = nullptr;
 size_t g_state_copy_bytes = 0;
 bool g_state_stuck = false;
-// How the last teardown left the menu state, for the start line of the next launch (CX-133).
+// How the last teardown left the menu state, for the start line of the next launch.
 enum LastTeardown
 {
     TEARDOWN_NONE = 0, // no teardown since the module was loaded
@@ -481,7 +481,7 @@ CustomMaps::CustomMaps()
 {
     // The plugin is built before the title's first instruction, so no thread of this title is inside an entry yet,
     // and the threads of the previous title ended with it: the counters start from zero whatever the last teardown
-    // saw. A state the last teardown kept is reset here, so every launch binds from scratch (CX-133).
+    // saw. A state the last teardown kept is reset here, so every launch binds from scratch.
     const LONG inherited = LoaderInside;
     InterlockedExchange(&LoaderInside, 0);
     InterlockedExchange(&LoaderEntryMoves, 0);

@@ -2244,7 +2244,7 @@ bool PickerOpenCategory(void *, const native_picker::CategoryView &)
     const native_picker::Result result = PickerObject->Open(PickerSession(), native_picker::GamepadAccept);
     return result == native_picker::Ready;
 }
-// A refused press must never take the stock maps with it (CX-141). The map lists' event set is the page's wrapper;
+// A refused press must never take the stock maps with it. The map lists' event set is the page's wrapper;
 // when the check behind Activate refuses a press for a reason outside the custom row (the page dropped from the menu
 // registry by a frontend menu reload, a stock closure check not passing), the press still runs the list's own retail
 // action, exactly as step 10 does. It is taken only from a list that is on the menu stack and whose event set is
@@ -2555,7 +2555,7 @@ void PickerChooseSlot(unsigned slot)
     PickerGraph = native_picker::CategoryPageView();
 }
 // The published page is no longer in the UI context's menu registry: a frontend menu reload rebuilt the registry
-// (CX-141). Two words a maintenance turn.
+// without it. Two words a maintenance turn.
 bool PickerPageUnregistered()
 {
     if (!PickerInstalled || PickerCurrentSlot >= PickerSlotCount || !PickerLifetime || PickerLifetime->poisoned() ||

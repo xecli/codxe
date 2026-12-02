@@ -838,7 +838,7 @@ class CategoryPublisher
     // registry and adds the stock menus again from the same menu list: the same menuDef_t objects, so both map lists
     // still carry the page's event-set wrapper and moved layout, but the page is no longer registered (seen on the
     // console: count 441 where the page made it 442, nothing at index 441). Pressing A on a map then ran the wrapper
-    // and the paint check refused every row, stock maps included (CX-141). Only that exact state is repaired: the
+    // and the paint check refused every row, stock maps included. Only that exact state is repaired: the
     // registry equal to the one the page was published on, and every route write, the page bytes and the stock
     // closures exactly as published. The page goes back at its index, then the count, as Publish wrote them, each
     // write checked before and after; any mismatch on the way poisons the publisher as in Publish.
