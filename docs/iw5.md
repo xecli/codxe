@@ -540,14 +540,22 @@ in the ... list`, a name the game has, a full table.
   is either filled or left exactly as the game loaded it. A copy of one slot
   takes about 27 KB (the log gives the bytes of each); a primary weapon is in 4
   lists (primary, second primary and their Private Match `_gamesettings`
-  forms). The copies come from title memory and stop while fewer than 64
-  title pages (256 KB) would be left (`list ... left as it is: ... title memory
-  is low`). The frontend has about 126 free title pages; the packs' records
-  take 8 and the two table copies 47, so about 7 pages are left over the
-  floor: with the floor at 64 the lists are mostly left as they are, and a
-  pack weapon is then reachable only through a class that already has it.
-  (An earlier test build took the table copies from the plugin's heap, which cost 64 pages,
-  and filled no list at all.)
+  forms). The copies come from title memory in 16 KB blocks and stop while
+  fewer than 64 title pages (256 KB) would be left (`list ... left as it is:
+  ... title memory is low`). The frontend has about 145 to 161 free title
+  pages on the console; the packs' records take 8 and the two table copies 47,
+  which leaves about 40 pages (10 blocks, 160 KB) over the floor: about five
+  or six lists, filled in the order the game loaded its menus (the primary
+  lists of each category first, then the second primary lists, then the
+  Private Match `_gamesettings` lists). A list that does not fit is left as it
+  is, and a pack weapon is then reachable there only through a class that
+  already has it. After a match the same blocks are used again, so the lists
+  fill again without taking more memory. (An earlier test build took these
+  copies from the plugin's heap with no look at the title pages, left 12, and
+  the Private Match class editor froze; the 64-page floor is five times that.
+  Another took the table copies against the general 126-page guard, which
+  refused the unlock table copy at the frontend, and filled no list at
+  all.)
 - Per-weapon stats are off for pack weapons: `getplayerdata`,
   `setplayerdata`, `getmatchdata` and `setmatchdata` skip a pack weapon name
   that their data has no entry for (`weaponStats`), so saved stats are never
@@ -671,10 +679,14 @@ behind the class's weapon):
 ### Memory
 
 **Guard.** A CodXe IW5 feature that takes physical memory while the title runs
-(weapon pack copies, asset pool growth, the image dump) first checks that at
-least 126 title pages or 181 system pages (its thread's pool) stay free after
-it, the main-menu figures of the builds Xbox Live works with; else it refuses
-and logs `[Memory] guard: <who> refused`. The camo set's per-gun scale takes
+(asset pool growth, the image dump) first checks that at least 126 title pages
+or 181 system pages (its thread's pool) stay free after it, the main-menu
+figures of the builds Xbox Live works with; else it refuses and logs `[Memory]
+guard: <who> refused`. The weapon packs keep 64 title pages instead: their
+whole budget is checked before each pack zone (below), and with 126 kept the
+unlock table copy (40 pages) could not be taken at the frontend, so no pack
+weapon reached a list. Title pages are the game's own pool; Xbox Live sign-in
+takes system pages, which nothing of CodXe takes. The camo set's per-gun scale takes
 no memory at all.
 
 **No system pool.** CodXe IW5 takes no block from the system pool. The custom
@@ -711,7 +723,8 @@ at the main menu:
   main menu. Without that block the main menu has about 340, the
   figure of a launch without CodXe's runtime (the plugin image itself is
   resident from boot, like any other plugin).
-- **Title pages** (about 126 free at the frontend): the game's own pool.
+- **Title pages** (about 126 free at the frontend in earlier builds, 145 to
+  161 in the latest console runs): the game's own pool.
 
 So the weapon packs keep no records in the image and read nothing at plugin
 start. When `weapons_on` names something, the records (8 pages), the table

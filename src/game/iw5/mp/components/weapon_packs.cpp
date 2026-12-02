@@ -43,8 +43,11 @@ const unsigned MAX_ZONE_MEMORY = 16;     // zones whose zone memory is remembere
 // So packs are refused below SYSTEM_FLOOR_PAGES. They take no system memory themselves (everything below comes
 // from title memory, on the frame thread), so the floor only says that this launch is already short.
 const unsigned SYSTEM_FLOOR_PAGES = 170;
-// Title pages: the frontend has about 126 free. The packs' records take 8, the table copies 47 (statsTable 7, unlock
-// table 40), and the Create-a-Class copies stop while fewer than TITLE_FLOOR_PAGES would be left.
+// Title pages: the frontend has 126 to 161 free (161 in the latest console runs). The packs' records take 8, the table
+// copies 47 (statsTable 7, unlock table 40), and the Create-a-Class copies stop while fewer than TITLE_FLOOR_PAGES
+// would be left. Every title block of the packs (TitleAlloc) is checked against this floor, not against the general
+// guard's CODXE_GUARD_TITLE_PAGES: with that one (126) the unlock table copy (40 pages) could never be had at the
+// frontend (146 free, 126 kept), so no list was ever filled.
 const unsigned TITLE_FLOOR_PAGES = 64;
 const unsigned PACK_TITLE_PAGES = 48;
 // Zone memory (the game's physical pool, about 70 MB free at the frontend): Config::GetWeaponsKeepFreeMb() MB must
@@ -305,16 +308,18 @@ bool PagesFree(unsigned &title, unsigned &system)
 
 // The guard's figures: the free pages at the main menu of the builds Live works with (title 126,
 // system 181 with everything off; the release build does not log them). A feature that would take pages
-// below them refuses.
+// below them refuses. The weapon packs pass their own title floor (TITLE_FLOOR_PAGES): their budget is checked
+// before each pack zone, and their copies are what makes the pack weapons selectable at all. Xbox Live takes
+// system pages only, so a title floor does not touch it.
 unsigned g_guardLines = 0;
-bool CodxeMemoryAllows(unsigned bytes, const char *who)
+bool CodxeMemoryAllows(unsigned bytes, const char *who, unsigned titleFloor)
 {
     unsigned title = 0, system = 0;
     const bool known = PagesFree(title, system);
     const unsigned pages = (bytes + 4095u) / 4096u;
     const bool titleThread = KeGetCurrentProcessType() == PROCESS_TITLE;
     const unsigned free = titleThread ? title : system;
-    const unsigned floor = titleThread ? CODXE_GUARD_TITLE_PAGES : CODXE_GUARD_SYSTEM_PAGES;
+    const unsigned floor = titleThread ? titleFloor : CODXE_GUARD_SYSTEM_PAGES;
     // Title threads only: a block taken on a system thread (the constructors) comes out of the system pool, which
     // Xbox Live sign-in needs whole (see the Live check in weapon_packs.h). Nothing of CodXe takes one.
     if (known && titleThread && free >= pages + floor)
@@ -339,13 +344,15 @@ unsigned TitlePagesFree()
     return title;
 }
 
-// Title memory, in whole pages and zeroed, as the asset pools take theirs. Only on a title thread: the same call on a
-// system thread (the constructors) would take system pages. Never the plugin's heap: a heap block taken on a title
-// thread can grow that heap into title memory, which the kernel frees when the title exits (see usermaps.cpp).
+// Title memory, in whole pages and zeroed, as the asset pools take theirs, while TITLE_FLOOR_PAGES stay free after it.
+// Only on a title thread: the same call on a system thread (the constructors) would take system pages. Never the
+// plugin's heap: a heap block taken on a title thread can grow that heap into title memory, which the kernel frees
+// when the title exits (see usermaps.cpp).
 void *TitleAlloc(size_t bytes)
 {
     if (!bytes || KeGetCurrentProcessType() != PROCESS_TITLE || !CodxeMemoryAllows(static_cast<unsigned>(bytes),
-                                                                                    "weapon packs title memory"))
+                                                                                    "weapon packs title memory",
+                                                                                    TITLE_FLOOR_PAGES))
         return nullptr;
     void *p = XPhysicalAlloc(bytes, MAXULONG_PTR, 0, PAGE_READWRITE);
     if (p)
@@ -1675,11 +1682,12 @@ struct FloatExpression
 
 // The memory for filled slots: blocks of title memory (whole pages, TitleAlloc) taken only when a pack weapon is
 // listed, kept until the menus they were written into are gone (the frontend menus are loaded again after a match).
-// A test build took 64 KB heap blocks up to 1 MB with no look at the title memory. The frontend has about 126 free 4 KB
-// title pages (no packs: 125 and 108 at the match transitions). That build left 30 and then 12 (its table
-// copies, about 190 KB, and four 64 KB slot blocks; the fifth block was refused by the heap, logged as the 1 MB cap),
-// and the Private Match class editor then froze. So a block is taken only while TITLE_FLOOR_PAGES (256 KB, five
-// times the 12 pages that build ran matches on) stay free after it, and the copies are capped at ARENA_BLOCKS blocks.
+// A test build took 64 KB heap blocks up to 1 MB with no look at the title memory. The frontend had about 126 free
+// 4 KB title pages then (no packs: 125 and 108 at the match transitions; 161 in the latest runs). That build left 30
+// and then 12 (its table copies, about 190 KB, and four 64 KB slot blocks; the fifth block was refused by the heap,
+// logged as the 1 MB cap), and the Private Match class editor then froze. So a block is taken only while
+// TITLE_FLOOR_PAGES (256 KB, five times the 12 pages that build ran matches on) stay free after it, and the copies are
+// capped at ARENA_BLOCKS blocks.
 // Earlier builds took the table copies and these blocks from the plugin's heap, which grows 64 KB at a time (the
 // 160 KB unlock table copy cost 64 pages, 125 -> 61, and no list could be filled under the floor); in
 // whole pages the copies cost 47.

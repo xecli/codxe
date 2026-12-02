@@ -75,11 +75,12 @@ void WeaponPacksLiveCheckStart(unsigned before, unsigned after);
 // At the main menu, once the frontend zones are in (frame thread). The first call of a launch gives the verdict.
 void WeaponPacksLiveCheckMenu();
 // CodXe's memory guard: true when bytes of physical memory may be taken on this thread (its pool: title or system)
-// and leave at least CODXE_GUARD_TITLE_PAGES title or CODXE_GUARD_SYSTEM_PAGES system pages free; else false, and
-// who is logged with the numbers. Xbox Live sign-in (d0000017 when it cannot get them) and the other modules need
-// these pages at the main menu.
+// and leave at least titleFloor title or CODXE_GUARD_SYSTEM_PAGES system pages free; else false, and who is logged
+// with the numbers. Xbox Live sign-in (d0000017 when it cannot get them) and the other modules need these pages at the
+// main menu. titleFloor is CODXE_GUARD_TITLE_PAGES for every feature but the weapon packs, which keep 64 (their
+// TITLE_FLOOR_PAGES, weapon_packs.cpp) and check their whole budget before each pack zone.
 const unsigned CODXE_GUARD_TITLE_PAGES = 126, CODXE_GUARD_SYSTEM_PAGES = 181;
-bool CodxeMemoryAllows(unsigned bytes, const char *who);
+bool CodxeMemoryAllows(unsigned bytes, const char *who, unsigned titleFloor = CODXE_GUARD_TITLE_PAGES);
 // True when the string table asset's values are the packs' copy built on values (Overrides keeps such a table).
 bool WeaponPacksTableStandsOn(const void *asset, const void *values);
 } // namespace mp
