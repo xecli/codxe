@@ -343,9 +343,21 @@ fog layers, `menu_cloud_overlay` and `bg_blur_fogscroll`, can be replaced the
 same way). The files follow the rules of the mod
 folder's `images/` files (same width, height and format as the loaded image)
 and are read when the game starts. They are written from the first frontend
-frame, before custom maps are ready. An image the active mod's `images/` folder
-also carries is taken from the mod. The images folder, the mod folder and the
-maps together hold at most 32 replacement images.
+frame, before custom maps are ready. An image the active mod or a base mod
+also carries is taken from the mod.
+
+Loose `.dds` files are limited to 32 per launch, counted across all folders in
+the order they are read:
+
+1. the active mod's folder;
+2. the base mods' folders, from the last one listed in `base_mods` to the first;
+3. the images folder (`_codxe/games/iw5/images/`);
+4. the per-map folders (`usermaps/<map>/images/`).
+
+Files after the 32nd are not used, and each one gets a log line naming the file,
+its folder and "over the 32-image limit". Images built into a mod's `mod.ff`
+have no count limit (40 of 40 loaded on the console); put large image sets
+there instead.
 
 ## Global Thermonuclear War
 

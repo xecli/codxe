@@ -580,7 +580,13 @@ void AddStringTable(const char *asset, const char *path)
 void AddImage(const char *asset, const char *path, const char *map)
 {
     if (g_imageCount >= MAX_IMAGES)
+    {
+        // One line per file left out, naming the folder it was read from (the file is not opened).
+        const char *slash = std::strrchr(path, '\\');
+        const int folder = slash ? static_cast<int>(slash - path) : static_cast<int>(std::strlen(path));
+        Log("image %s from %.*s not used: over the %u-image limit", asset, folder, path, MAX_IMAGES);
         return;
+    }
     HANDLE file =
         CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)

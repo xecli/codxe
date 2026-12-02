@@ -116,7 +116,8 @@ is not touched. If an image of the same name was already loaded from another
 zone (another map's, or a stock zone), the game keeps that one and the file is
 not written; give each map's images names of their own (`preview_<map>`).
 The folder is read when the game starts. These files count toward the 32-image
-limit of the [images folder](iw5.md#images-folder).
+limit of the [images folder](iw5.md#images-folder) and are read last, so they
+are the first to be left out when the mods and the images folder already hold 32.
 
 `map.arena` uses the arena format above. IW5 reads these keys:
 
