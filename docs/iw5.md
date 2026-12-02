@@ -248,7 +248,7 @@ _codxe/games/iw5/mods/my_mod/
 ### New scripts
 
 A script that replaces no stock script goes into `mod.ff` as a script file
-named `scripts/<name>`. Not yet confirmed on a console.
+named `scripts/<name>`.
 
 - **Build.** Compile the `.gsc` with gsc-tool for the Xbox 360
   (`gsc-tool -m comp -g iw5 -s xb2`), put the `.gscbin` at
@@ -286,7 +286,7 @@ before that hook was placed, are written into the loaded assets in place.
 
 A base mod is a mod folder that is loaded in addition to the active mod,
 whatever the active mod is. Use it for a mod other mods build on, such as a
-bot mod. Not yet confirmed on a console.
+bot mod.
 
 ```json
 {
@@ -799,7 +799,8 @@ Private Match needs Xbox LIVE, so without it Modern Warfare 3 is played in split
 screen and System Link, where the offline profile is level 1: Create-a-Class is
 locked and so are most weapons, attachments, camos, perks and killstreaks (and
 with them the weapon packs and camo sets). `"offline_unlock": true` in
-`codxe.json` opens them. It is off by default.
+`codxe.json` opens Create a Class; camos and attachments stay locked (see
+**Known limit** below). It is off by default.
 
 **When.** Only while the game's own mode dvars say split screen or System Link,
 as the main menu sets them: `splitscreen 1` or `systemlink 1`, with
@@ -826,6 +827,11 @@ the two online flags again on every call.
 
 The pack weapons are unlocked from the start anyway (their unlock rows are rank
 0).
+
+**Known limit.** On the console the option opens Create a Class in split
+screen and System Link, but camos and attachments stay locked there: the
+attachment and camo lists still follow the offline profile's level. The other
+items listed above have not been checked one by one on the console.
 
 **What is written.** Nothing by CodXe: no rank, XP, unlock or profile setting
 is stored, and no backup is needed. Only the answers above change. What the game
