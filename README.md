@@ -230,6 +230,7 @@ background and promo panel picture, two small test rooms for mods and bots (`use
 - Single player and Spec Ops are not supported for Modern Warfare 3.
 - Weapon packs and camo sets (`weapons/`, `camos/`) are a test feature: documented in
   [Weapon packs](docs/iw5.md#weapon-packs-test-build), not finished and not fully tested on a console for this release.
+- Starting MW3 again without a reboot leaves less system memory; if Xbox LIVE sign-in fails, reboot the console.
 - After a freeze or a crash, reboot the console before starting MW3 again. See
   [Xbox LIVE and recovery](docs/install.md#xbox-live-and-recovery).
 

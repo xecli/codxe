@@ -59,12 +59,17 @@ unsigned WeaponPacksSystemPagesLow();
 void WeaponPacksResetSystemPagesLow();
 // The Xbox Live check. Xbox Live sign-in, the guide and the profile pages take their memory from the system pool
 // (4 KB pages); when it runs dry the sign-in fails (d0000017, 8015190E with "XBL timeout triggered") or the console
-// freezes. Console figures: 338 to 340 pages free at the main menu when CodXe takes none, 184 when it took 156
-// at start (earlier builds); a sign-in used 51 pages when it worked and more than 180 when it went through the update
-// prompt. So: CodXe's start may take at most CODXE_LIVE_INIT_MAX_PAGES, and the first main menu of a launch must have
-// CODXE_LIVE_FLOOR_PAGES free. A launch that fails either is logged as "Live check FAILED" and the player is told once
-// not to sign in; tools/iw5/check-live-safety.py reads the same lines from a console log.
-const unsigned CODXE_LIVE_INIT_MAX_PAGES = 8, CODXE_LIVE_FLOOR_PAGES = 280;
+// freezes. Console figures: 324 to 340 pages free at the main menu after a reboot when CodXe takes none; about 240
+// (236 to 242) at every later MW3 start without a reboot, because the system keeps about 80 pages after the first
+// title exit (a fixed drop: relaunches start flat, CodXe takes 0); a sign-in at 236 worked and a match went down to
+// 125. A sign-in used 51 pages when it worked and more than 180 when it went through the update prompt. Failures
+// seen: a main menu at 184 when CodXe took 156 at start (sign-in failed), and 121 to 166 on earlier builds that hung.
+// So: CodXe's start may take at most CODXE_LIVE_INIT_MAX_PAGES. At the first main menu of a launch the verdict is
+// "ok" with CODXE_LIVE_FLOOR_PAGES free (the comfortable level), "low" from CODXE_LIVE_RISK_PAGES up (logged only:
+// the usual figure after a relaunch without a reboot), and "FAILED" below it or when the start took too much: then
+// the player is also told once to restart the console if sign-in fails. tools/iw5/check-live-safety.py reads the
+// same lines from a console log.
+const unsigned CODXE_LIVE_INIT_MAX_PAGES = 8, CODXE_LIVE_FLOOR_PAGES = 280, CODXE_LIVE_RISK_PAGES = 200;
 // At the end of the plugin's start (its constructor's thread): what the start took from the system pool.
 void WeaponPacksLiveCheckStart(unsigned before, unsigned after);
 // At the main menu, once the frontend zones are in (frame thread). The first call of a launch gives the verdict.

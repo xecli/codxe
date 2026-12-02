@@ -15,7 +15,8 @@ and every thread it creates on a system thread come out of that pool. Builds tha
       memory from boot; fixed tables in .data or .bss grow it without any allocation call.
 
   log <codxe.log from the console> [more logs ...]
-      The lines CodXe writes at each launch: its start took no system pages, the first main menu had the floor free,
+      The lines CodXe writes at each launch: its start took no system pages, the first main menu was not below the
+      risk level (below the floor but above it is the build's "low" verdict: a pass with a note),
       the page arena came from title memory, the pool never ran nearly dry, and the frame thread never stopped for
       long while the title was at the frontend.
 
@@ -52,8 +53,10 @@ OTHER_GAMES = re.compile(r'^src/game/(?!iw5/)')
 # free at plugin start and 338 to 340 at the MW3 main menu. Room for 16 more pages; raise it only together with the
 # main-menu figure of a console run of the larger build.
 IMAGE_BUDGET_BYTES = 0x34E000
-# The same figures as weapon_packs.h (CODXE_LIVE_INIT_MAX_PAGES, CODXE_LIVE_FLOOR_PAGES).
-INIT_MAX_PAGES, FLOOR_PAGES = 8, 280
+# The same figures as weapon_packs.h (CODXE_LIVE_INIT_MAX_PAGES, CODXE_LIVE_FLOOR_PAGES, CODXE_LIVE_RISK_PAGES).
+# FLOOR is the comfortable level; a launch without a reboot has about 240 and Xbox Live sign-in works there. Below
+# RISK sign-in has failed on the console.
+INIT_MAX_PAGES, FLOOR_PAGES, RISK_PAGES = 8, 280, 200
 # A pool this low at the frontend is one sign-in away from empty; the frame thread must not stop this long there.
 DANGER_PAGES, STALL_SECONDS = 48, 3.0
 
@@ -193,7 +196,7 @@ def check_log(path):
         m = re.search(r'\[Memory\] [^:]*: system pages (\d+) free.*\(process type 1\)', line)
         if m and proxy is None:
             proxy = int(m.group(1))
-        m = re.search(r'Live check (ok|FAILED)[^:]*: (.*)', line)
+        m = re.search(r'Live check (ok|low|FAILED)[^:]*: (.*)', line)
         if m and live is None:
             live = (m.group(1), m.group(2))
             m2 = re.search(r'(\d+) system pages free at the main menu', line)
@@ -234,9 +237,12 @@ def check_log(path):
         notes.append('no main-menu line: the first frame-thread figure (%d) stands for it' % proxy)
     if menu is None:
         problems.append('no main-menu figure ("[Memory] main menu" or "Live check"): the run did not reach the menu')
+    elif menu < RISK_PAGES:
+        problems.append('%d system pages free at the first main menu (risk below %d)' % (menu, RISK_PAGES))
     elif menu < FLOOR_PAGES:
-        problems.append('%d system pages free at the first main menu (floor %d)' % (menu, FLOOR_PAGES))
-    if live and live[0] != 'ok':
+        notes.append('%d system pages free at the first main menu: low (below the floor %d, not below the risk level '
+                     '%d; usual after a relaunch without a reboot)' % (menu, FLOOR_PAGES, RISK_PAGES))
+    if live and live[0] == 'FAILED':
         problems.append('the build reported: Live check FAILED: ' + live[1][:120])
     if arena is None:
         notes.append('no page-arena line (custom maps module off, or an older build)')

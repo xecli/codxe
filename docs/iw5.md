@@ -733,17 +733,26 @@ dashboard took the pool.
 
 **Xbox Live check.** Xbox Live sign-in, the guide and the profile pages take
 their memory from the system pool; a sign-in used 51 pages when it worked and
-more than 180 when it went through the update prompt. Two limits are checked
-at every launch: the plugin's start may take at most 8 system pages (it takes
-0), and the first main menu must have 280 free (338 to 340 on the console).
+more than 180 when it went through the update prompt. The plugin's start may
+take at most 8 system pages (it takes 0). The first main menu of a launch gets
+one of three verdicts:
+
+- `ok`: 280 or more free, the comfortable level (324 to 340 on the console
+  after a reboot).
+- `low`: 200 to 279 free. Logged only, no notice. This is the usual figure when
+  MW3 is started again without a reboot (about 240): the console keeps about
+  80 system pages after the first title exit, a fixed drop that does not grow
+  with more relaunches. Xbox LIVE sign-in and a match worked at 236.
+- `FAILED`: fewer than 200 free, or the start took more than 8. Sign-in failed
+  on the console at 184, and builds that hung had 121 to 166. A notice is shown
+  once: `system memory is low (<n> pages free). If Xbox LIVE sign-in fails,
+  restart the console.`
+
 The verdict is one line, `[Memory] Live check ok: <n> system pages free at the
-main menu (floor 280), CodXe took <n> at start (limit 8), lowest <n>`, written
-when the frontend zones are in or 30 s after the first frame, whichever comes
-first. `Live check FAILED` also shows a notice once: do not sign in to Xbox
-LIVE, restart the console first. The memory guard gives blocks to title
-threads only, so nothing can be taken from the system pool by mistake.
-The check and the notice are new in this release and have not been tested on a
-console yet.
+main menu (floor 280, risk below 200), CodXe took <n> at start (limit 8),
+lowest <n>`, written when the frontend zones are in or 30 s after the first
+frame, whichever comes first. The memory guard gives blocks to title threads
+only, so nothing can be taken from the system pool by mistake.
 
 `tools/iw5/check-live-safety.py` holds the same limits for the build:
 `source <root>` lists every call that can take pages or start a thread and
@@ -751,7 +760,7 @@ fails on one that is not reviewed; `image <codxe.exe>` fails when the image
 (resident system memory) outgrows its budget; `stock <root> <title image>`
 reads every stock-code expectation of the sources from the TU24 image and
 fails on a pair taken from another image; `log <codxe.log>` gives the verdict
-for a console run.
+for a console run (`low` passes with a note, `FAILED` fails).
 
 **Budget.** Before each pack zone is requested, three things are checked, and
 the pack is refused with a log line (`pack ... refused: its pack zone was not
@@ -1475,6 +1484,11 @@ exit from the middle of a frame (`state-kept reason=thread-inside`).
 `[Memory] module launch <n>; last teardown ended at system <x>, title <y> (now
 <z>)` gives the free pages per launch, so a relaunch that starts with fewer
 system pages than the last teardown left shows in one line.
+
+**Known limit.** Starting MW3 again without a reboot leaves less system memory
+(about 240 pages at the main menu instead of about 330, the `low` verdict of
+the [Xbox Live check](#memory)). Xbox LIVE sign-in normally still works; if it
+fails, reboot the console and start MW3 again.
 
 ## Development
 

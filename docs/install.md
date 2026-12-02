@@ -120,10 +120,12 @@ healthy if you also use it online.
   console off and let the console restart; then start MW3 again. The update needs more system memory than the
   console has free while MW3 is running, so starting it from the in-game prompt can fail half-way and leave the data
   corrupt.
-- **"system memory is low: do not sign in to Xbox LIVE, restart the console first".** CodXe IW5 shows this notice
-  once when the console has less free system memory at the main menu than an Xbox LIVE sign-in needs (the log line
-  is `[Memory] Live check FAILED`). Do not sign in; restart the console and start MW3 again
-  ([Memory](iw5.md#memory)). This check is new in this release and has not been tested on a console yet.
+- **"system memory is low (n pages free). If Xbox LIVE sign-in fails, restart the console."** CodXe IW5 shows this
+  notice once when the console has so little free system memory at the main menu that an Xbox LIVE sign-in may fail
+  (fewer than 200 pages; the log line is `[Memory] Live check FAILED`). If sign-in fails, restart the console and
+  start MW3 again ([Memory](iw5.md#memory)).
+- **Starting MW3 again without a reboot** leaves less system memory (the log says `Live check low`, no notice).
+  Sign-in normally still works; if it fails, reboot the console.
 - **After a freeze,** reboot before you start MW3 again, and do not sign in to Xbox LIVE until the game has run
   normally once.
 

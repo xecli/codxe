@@ -2776,13 +2776,21 @@ void WeaponPacksLiveCheckMenu()
     if (!PagesFree(title, system))
         return;
     g_liveMenuChecked = true;
-    const bool ok = system >= CODXE_LIVE_FLOOR_PAGES && g_liveStartTook <= static_cast<int>(CODXE_LIVE_INIT_MAX_PAGES);
-    codxe_log::Print("[codxe][IW5][Memory] Live check %s: %u system pages free at the main menu (floor %u), CodXe took "
-                     "%d at start (limit %u), lowest %u\n",
-                     ok ? "ok" : "FAILED", system, CODXE_LIVE_FLOOR_PAGES, g_liveStartTook, CODXE_LIVE_INIT_MAX_PAGES,
-                     g_poolLow);
-    if (!ok)
-        xbox::Notify("system memory is low: do not sign in to Xbox LIVE, restart the console first");
+    // ok: the comfortable level; low: logged only (a relaunch without a reboot); FAILED: a real risk, the player is told.
+    const bool failed =
+        system < CODXE_LIVE_RISK_PAGES || g_liveStartTook > static_cast<int>(CODXE_LIVE_INIT_MAX_PAGES);
+    const char *verdict = failed ? "FAILED" : system >= CODXE_LIVE_FLOOR_PAGES ? "ok" : "low";
+    codxe_log::Print("[codxe][IW5][Memory] Live check %s: %u system pages free at the main menu (floor %u, risk below "
+                     "%u), CodXe took %d at start (limit %u), lowest %u\n",
+                     verdict, system, CODXE_LIVE_FLOOR_PAGES, CODXE_LIVE_RISK_PAGES, g_liveStartTook,
+                     CODXE_LIVE_INIT_MAX_PAGES, g_poolLow);
+    if (failed)
+    {
+        char text[112];
+        _snprintf_s(text, sizeof(text), _TRUNCATE,
+                    "system memory is low (%u pages free). If Xbox LIVE sign-in fails, restart the console.", system);
+        xbox::Notify(text);
+    }
 }
 
 // System pool watch (frame thread, every 5 s): a change of the free system pages is logged, with where the title
