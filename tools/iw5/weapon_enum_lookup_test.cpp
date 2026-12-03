@@ -196,7 +196,7 @@ int main(int argc, char **argv)
     const std::vector<fmt::EnumEntry> pstock = GameForm(*pe);
     const int pcount = static_cast<int>(pstock.size());
 
-    // The slots of console run 4q (codxe:\state\weapon_packs.txt): the 3 loaded pack weapons by their base names,
+    // The slots of a console test (codxe:\state\weapon_packs.txt): the 3 loaded pack weapons by their base names,
     // the 9 slots whose pack is not loaded by their category fallbacks (as ApplyEnum logged them).
     const char *slots[12] = {"iw5_mp5",     "iw5_mp5",     "iw5_mp5",     "iw5_mp5",
                              "iw5_t6chicom", "iw5_mp5",     "iw5_barrett", "iw5_barrett",
@@ -243,7 +243,7 @@ int main(int argc, char **argv)
             std::printf("  left as it is (older def):%s\n", extra.c_str());
             continue;
         }
-        // The stock enum does not have the pack names: the game's search fails (the crash of run 4q2).
+        // The stock enum does not have the pack names: the game's search fails (the fault this test guards against).
         for (int k = 0; k < 3; ++k)
         {
             int at = 0;
