@@ -98,8 +98,8 @@ session: a map in a mode its `map.arena` does not list, or without its
 _codxe/games/iw5/usermaps/mp_example/
     mp_example.ff            the map: world assets maps/mp/mp_example.d3dbsp,
                              map script maps/mp/mp_example
-    mp_example_load.ff       (optional) loading screen loadscreen_mp_example,
-                             localize entries
+    mp_example_load.ff       loading screen loadscreen_mp_example, localize
+                             entries (required for a map in the CUSTOM MAPS row)
     mp_example_preview.ff    (optional) preview images, loaded at the menu
     map.arena                (required for a map that is not a stock map)
     mp_example.modes         (optional) the modes the map's entities support

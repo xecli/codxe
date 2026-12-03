@@ -57,11 +57,17 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
 
 | | |
 |---|---|
-| Console | An Xbox 360 that runs unsigned code (RGH, JTAG or a development kit) with a dashboard that loads plugins from `launch.ini`, or [Xenia Canary](https://github.com/xenia-canary/xenia-canary) with plugins enabled |
+| Console | An Xbox 360 that runs unsigned code (RGH, JTAG or a development kit) with a dashboard that loads plugins from `launch.ini`, or [Xenia Canary](https://github.com/xenia-canary/xenia-canary) with plugins enabled (Xenia was not tested for this release) |
 | Game | Call of Duty: Modern Warfare 3 with **title update 24** (TU24); the update is in the release zip ([Installing title updates](docs/title-updates.md)) |
 | Mode | Multiplayer (Private Match, System Link, Split Screen). Single player and Spec Ops are not supported |
 
-**Use offline only:** CodXe IW5 is for private matches, split screen and System Link, not for Xbox Live.
+**Xbox LIVE.** CodXe IW5 is made for Private Match, System Link and split screen. If you sign in to Xbox LIVE with it:
+
+- A modified console can be banned from Xbox LIVE at any time. That risk is yours; CodXe IW5 does not change it.
+  Never play public matches with it.
+- Signed in, use Private Match only.
+- Weapon packs save classes with weapons the stock game does not know. Before you remove a pack or the plugin, save
+  those classes with stock weapons.
 
 ## Download and install
 
@@ -76,11 +82,12 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
    plugin1 = Hdd:\Games\Modern Warfare 3\_codxe\codxe.xex
    ```
 
-5. Start the game and open multiplayer.
+5. Restart the console, then start the game and open multiplayer.
 
 The release zip is the plugin on its own: no mods, no maps and the stock menu look. The Starter Pack adds the optional
 content (Global Thermonuclear War, the menu fonts, the CodXe IW5 menu theme, a menu background and two test rooms); copy
-its `_codxe` folder over yours. Xenia Canary, options, upgrading and removal are covered in [docs/install.md](docs/install.md).
+its `_codxe` folder over yours. Xenia Canary, options, [upgrading](docs/install.md#upgrading) and
+[removal](docs/install.md#uninstall) are covered in [docs/install.md](docs/install.md).
 
 ## Features
 
@@ -209,7 +216,8 @@ background and promo panel picture, two small test rooms for mods and bots (`use
 
 | Document | Contents |
 |---|---|
-| [docs/install.md](docs/install.md) | Installation on the Xbox 360 and in Xenia Canary, first run, options, troubleshooting, Xbox LIVE and recovery, uninstall |
+| [docs/install.md](docs/install.md) | Installation on the Xbox 360 and in Xenia Canary, first run, options, upgrading, troubleshooting, Xbox LIVE and recovery, uninstall |
+| [Coming from Plutonium](https://xecli.github.io/OpenAssetTools/guide/from-plutonium/) | What is different from Plutonium on the PC: folders, scripts, mods, maps, files, limits |
 | [docs/iw5.md](docs/iw5.md) | Everything CodXe IW5 does: folder layout, custom maps, menus, mods and what they can replace, images, weapon packs (test feature), memory and the Xbox LIVE check, Global Thermonuclear War, dvars, console commands, GSC functions, log file, title exit and relaunch, developer tools |
 | [docs/usermaps.md](docs/usermaps.md#iw5-multiplayer) | The custom map package: files, `map.arena`, game modes, preview images, assets a package must not contain |
 | [docs/title-updates.md](docs/title-updates.md) | Installing title updates |
@@ -227,9 +235,10 @@ background and promo panel picture, two small test rooms for mods and bots (`use
   replacement may not be longer than the stock script it replaces.
 - The other games CoD Xe supports are built from the same source but **were not tested on a console for this
   release**. Please report a problem in another game here, not upstream.
+- Xenia Canary was not tested for this release.
 - Single player and Spec Ops are not supported for Modern Warfare 3.
 - **Weapon packs** (`weapons/`) load only when `weapons_on` in `codxe.json` names them. See
-  [Weapon packs](docs/iw5.md#weapon-packs-test-build).
+  [Weapon packs](docs/iw5.md#weapon-packs-test-feature).
   - Each pack zone must leave 48 MB of zone memory free for the maps. Two large packs together can need more, and
     then a pack is not loaded (the log says `its pack zone was not loaded`). Load fewer packs.
   - The kill feed shows the picture the pack gives the weapon, often the stock weapon it was made from.
@@ -238,6 +247,8 @@ background and promo panel picture, two small test rooms for mods and bots (`use
     attachments; some sniper attachments show the weapon invisible or the scope view offset.
   - The game's class check knows only the stock weapons; CodXe IW5 lets it check a pack weapon as a stock weapon of
     the same class, so a class keeps its pack weapons (a primary weapon as the secondary still needs Overkill).
+  - That check works with the stock class script only. A mod that replaces `maps/mp/gametypes/_class` turns it off,
+    and classes with pack weapons then spawn with the M4A1 and USP .45.
 - Camo sets (`camos/`) are a test feature: documented in [Camos](docs/iw5.md#camos), not fully tested on a console for
   this release.
 - **Killstreak icons on the host.** After you change your killstreaks, the d-pad pictures of the console that hosts
@@ -253,6 +264,9 @@ background and promo panel picture, two small test rooms for mods and bots (`use
   (during loads, menus and bot joins up to several hundred ms). Replaced player animations in a mod (12 bots playing
   them) add no measurable frame time. Split screen was not measured.
 - Gold and other shiny camos look flat in the two Starter Pack test rooms (stock maps are fine).
+- **Other consoles.** Custom maps and mods with new assets were tested on one console only. For System Link or a
+  private match with other consoles, every console needs CodXe IW5 and the same maps and mods; this was not tested
+  for this release. Nothing is downloaded from the host.
 - After a freeze or a crash, reboot the console before starting MW3 again. See
   [Xbox LIVE and recovery](docs/install.md#xbox-live-and-recovery).
 

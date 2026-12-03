@@ -21,7 +21,8 @@ merge it with the `_codxe` folder there. Its `codxe.json` replaces yours.
 
 - Title update 24 (TU24) installed. See [Installing title updates](title-updates.md); the file is in
   `title-updates/iw5/TU24`.
-- An Xbox 360 capable of running unsigned code, or Xenia Canary.
+- An Xbox 360 capable of running unsigned code, or Xenia Canary (not tested for this release).
+- Before you sign in to Xbox LIVE with it, read [Xbox LIVE and recovery](#xbox-live-and-recovery).
 
 ## Xbox 360
 
@@ -38,9 +39,11 @@ merge it with the `_codxe` folder there. Its `codxe.json` replaces yours.
    ```
 
    The exact file name and section depend on the dashboard; see its own documentation.
-4. Launch the game and start multiplayer.
+4. Restart the console, then start the game and open multiplayer.
 
 ## Xenia Canary
+
+Xenia Canary was not tested for this release.
 
 1. Enable plugins in `xenia.config.toml`:
 
@@ -53,6 +56,20 @@ merge it with the `_codxe` folder there. Its `codxe.json` replaces yours.
    `plugins\415608CB\plugins.toml` and `plugins\415608CB\_codxe\codxe.xex` exist.
 3. Install the TU24 file with `File` > `Install Content` (see [title-updates.md](title-updates.md)).
 4. Start the game.
+
+## Upgrading
+
+From an earlier CodXe IW5 or from upstream CoD Xe:
+
+1. Keep one `codxe.xex` line in `launch.ini`: replace upstream's line with this one, do not add a second.
+2. Copy the new `_codxe` folder over the old one. Your `codxe.json` and the `mods\`, `usermaps\` and `images\`
+   folders stay.
+3. Restart the console. The plugin stays loaded across games, so a new `codxe.xex` is used only after a restart.
+4. Mods made for upstream CoD Xe as loose `.gscbin` scripts that add new scripts (the first Xbox Bot Warfare port,
+   for example) do not load: CodXe IW5 adds new scripts only from `mod.ff` ([New scripts](iw5.md#new-scripts)).
+   Use the `mod.ff` version of such a mod. Upstream's `codjumper` mod: to be confirmed.
+   <!-- TO BE CONFIRMED: the codjumper result of the upgrade console test goes here. -->
+5. The Starter Pack replaces `codxe.json`. Back yours up before you copy the pack, and add your lines back afterwards.
 
 ## First run
 
@@ -83,6 +100,11 @@ Most answers are in `_codxe\games\iw5\codxe.log`: search it for the map or mod n
   reads "with <n> custom maps!" instead of "You have 0 custom maps". Each map needs its own folder,
   `_codxe\games\iw5\usermaps\<map>\`, holding `<map>.ff`; the folder name is an `mp_` name of at most 31
   characters. `usermaps` must not be listed in `modules_off.txt`. The log says what the usermaps catalog loaded or refused, and why.
+- **Options seem to be ignored** (stock menus, `active mod: none` in the log). Near the top, the log says what
+  reading `codxe.json` found: `codxe.json: read, <n> key(s)`; `not found (or empty), defaults` (the file must be
+  `_codxe\games\iw5\codxe.json`, not `codxe.example.json` or `codxe.json.txt`); `not valid JSON (...)` with where
+  it stopped (usually a comma, quote or bracket missing after the key it names: the keys before it were read, the rest
+  keep their defaults); or `unknown key <k> ignored` (a misspelt key).
 - **A mod is refused or not loaded.** `active_mod` and `base_mods` take folder names under `_codxe\games\iw5\mods\`,
   spelled exactly, and `codxe.json` must be valid JSON. The mod folder is read once per launch, so restart the game
   after a change. In the log, `mod folder <path>: files=...` shows what was read, `base mod <name>: no folder` a
@@ -109,8 +131,15 @@ When none of this helps, open an issue on [xecli/codxe](https://github.com/xecli
 
 ## Xbox LIVE and recovery
 
-CodXe IW5 is made for offline play: private matches, split screen and System Link. What follows keeps the console
-healthy if you also use it online.
+**Xbox LIVE.** CodXe IW5 is made for Private Match, System Link and split screen. If you sign in to Xbox LIVE with it:
+
+- A modified console can be banned from Xbox LIVE at any time. That risk is yours; CodXe IW5 does not change it.
+  Never play public matches with it.
+- Signed in, use Private Match only.
+- Weapon packs save classes with weapons the stock game does not know. Before you remove a pack or the plugin, save
+  those classes with stock weapons.
+
+What follows keeps the console healthy if you also use it online.
 
 - **Leave MW3 cleanly.** Quit to your dashboard before you turn the console off or reboot it. Turning the console off,
   or rebooting it from a PC, while MW3 is running can damage the console's avatar update data. The next Xbox LIVE
@@ -136,5 +165,9 @@ See [Installation / folder layout](iw5.md#installation--folder-layout). Maps go 
 
 ## Uninstall
 
-Remove the `plugin` line from `launch.ini` (or the `plugins\415608CB` folder for Xenia) and delete
-the `_codxe` folder. TU24 and the game are unaffected.
+1. If you used weapon packs, first save every class that has a pack weapon with stock weapons.
+2. Delete the `_codxe` folder.
+3. Remove the `codxe.xex` line from `launch.ini` (in Xenia Canary, delete the `plugins\415608CB` folder instead).
+4. Restart the console.
+
+TU24 and the game are not changed.

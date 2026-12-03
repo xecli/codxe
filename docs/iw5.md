@@ -28,8 +28,8 @@ _codxe/games/iw5/
     usermaps/           custom maps, one folder per map
     images/             DDS image replacements (empty in the CodXe IW5 release; the Starter Pack adds a
                         menu background)
-    weapons/            weapon packs (test build only): one folder per pack, mod.ff and weapons.json
-    camos/              camo sets (test build only): one folder per set, camos.json and the camo pictures
+    weapons/            weapon packs (test feature): one folder per pack, mod.ff and weapons.json
+    camos/              camo sets (test feature): one folder per set, camos.json and the camo pictures
     modules_off.txt     optional, modules to leave out
     diagnostics.txt     optional, enables diagnostic traces
     state/              reserved for CodXe IW5's own state; not a content folder
@@ -129,6 +129,16 @@ _codxe/games/iw5/mods/my_mod/
     mod.json                    the mod's info file (reserved), not an override
     README.txt                  a note for people, not read
 ```
+
+**File names.** The Xbox 360 hard disk (FATX) allows file and folder names of
+at most 42 characters, and not the characters `< > : " / \ | ? *`. Keep names
+to letters, digits and `_ - .`, and avoid commas and other punctuation (they
+were not checked on the console; `imagedump` writes names with commas, but such
+a file may not copy back to the console). A longer name is not copied, and FTP
+clients drop or rename it without a clear error. So a stock asset with a longer
+file name (an image name of more than 38 characters, as `<name>.dds`) cannot be
+replaced as a loose file: put it in `mod.ff`, where names have no such limit.
+Mod folder names are at most 42 characters, map folder names at most 31.
 
 - **Rawfiles and string tables.** Any file replaces the rawfile of the same
   path; `.csv` files replace string
@@ -407,18 +417,22 @@ file or key keeps the default.
 |---|---|---|
 | `active_mod` | `""` | the mod folder under `mods/` to load ([Mod folder](#mod-folder)) |
 | `base_mods` | `[]` | up to four mod folders loaded under the active mod ([Base mods](#base-mods)) |
-| `weapons_on` | none | weapon packs or pack weapons that load (`"<pack>"`, `"<pack>/<weapon>"`), at most 16 entries; without it no pack loads ([Weapon packs](#weapon-packs-test-build)) |
+| `weapons_on` | none | weapon packs or pack weapons that load (`"<pack>"`, `"<pack>/<weapon>"`), at most 16 entries; without it no pack loads ([Weapon packs](#weapon-packs-test-feature)) |
 | `weapons_off` | `[]` | weapon packs or pack weapons that do not load; wins over `weapons_on` |
 | `weapons_keep_free_mb` | `48` | zone memory (MB, 16 to 64) that must stay free after a pack zone ([Memory](#memory)) |
 | `camo_set` | `""` | a camo set folder under `camos/` for every camo ([Camos](#camos)) |
 | `camos` | none | the camo set per camo row (`"mw3"` or a set name), in camoTable order; wins over `camo_set` |
 | `menu_theme` | `""` | `"codxe"` turns on the menu theme ([Menu texts and look](#menu-texts-and-look)) |
-| `offline_unlock` | `false` | `true` makes Create-a-Class and every unlock usable in split screen and System Link, without writing stats ([Offline unlock](#offline-unlock)) |
-| `dump_rawfile` | `false` | shared with the other games: `true` writes each script the game loads to `_codxe/dump/`. Only some of the other games read it; Modern Warfare 3 does not, so it has no effect here |
-| `dump_map_ents` | `false` | shared with the other games: `true` writes each map's entity string to `_codxe/dump/`. Only some of the other games read it; Modern Warfare 3 does not, so it has no effect here |
+| `offline_unlock` | `false` | incomplete: `true` makes Create-a-Class usable in split screen and System Link, without writing stats; camos and attachments stay locked ([Offline unlock](#offline-unlock)) |
 
-To get a Modern Warfare 3 map's entities or scripts, dump its fastfile with
-OpenAssetTools.
+`codxe.log` says what reading the file found, before the `active mod:` line:
+`codxe.json: read, <n> key(s)`, `not found (or empty), defaults`, `not valid
+JSON (...)` with where it stopped, and `unknown key <k> ignored` for each key
+no game reads (at most five are listed).
+
+`dump_rawfile` and `dump_map_ents`, read by some of the other games, have no
+effect in Modern Warfare 3. To get a Modern Warfare 3 map's entities or scripts,
+dump its fastfile with OpenAssetTools.
 
 ## Images folder
 
@@ -446,7 +460,7 @@ its folder and "over the 32-image limit". Images built into a mod's `mod.ff`
 have no count limit (40 of 40 loaded on the console); put large image sets
 there instead.
 
-## Weapon packs (test build)
+## Weapon packs (test feature)
 
 A weapon pack adds new weapons to the game's own Create-a-Class lists. It is a
 folder under `_codxe/games/iw5/weapons/`:
@@ -561,8 +575,10 @@ in the ... list`, a name the game has, a full table.
   ... title memory is low`). The frontend has about 145 to 161 free title
   pages on the console; the packs' records take 10 and the two table copies 47,
   which is expected to leave about 40 pages (10 blocks, 160 KB) over the
-  floor: about five lists is the expected figure, not yet confirmed in a
-  console test, and the real number depends on the free title memory. Lists
+  floor: about five lists is the expected figure, and the real number depends
+  on the free title memory. On the console the lists filled and a class with
+  pack weapons spawned with them; two large packs together were refused, as
+  each pack zone keeps 48 MB free for the map. Lists
   are filled in the order the game loaded its menus (the primary
   lists of each category first, then the second primary lists, then the
   Private Match `_gamesettings` lists). A list that does not fit is left as it
@@ -602,7 +618,9 @@ in the ... list`, a name the game has, a full table.
   class script, such as a mod's own, leaves them unwatched and logs `class
   weapon checks not watched`). The log says `class weapon checks watched` at
   the first map and `class weapon check: <weapon> passed the primary|secondary
-  check as <stock weapon>` after a spawn.
+  check as <stock weapon>` after a spawn. So weapon packs need the stock class
+  script: with a mod that replaces `maps/mp/gametypes/_class`, classes with
+  pack weapons spawn with the M4A1 and USP .45.
 
 Without a loaded pack weapon nothing in the game changes: no table, no list,
 no player data entry and no hook, whether or not a slot record is there. A
@@ -1406,7 +1424,7 @@ the replacement is refused (the log says why).
   put back when the replacements are undone, and a session that never calls
   `replacefunc` runs the game's own code throughout. Loaded pack weapons use
   the same place for the class weapon checks ([Weapon
-  packs](#weapon-packs-test-build)); it then stays patched until teardown.
+  packs](#weapon-packs-test-feature)); it then stays patched until teardown.
 
 ##### Compiling `cmdexec` and `replacefunc`
 

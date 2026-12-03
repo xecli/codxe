@@ -18,6 +18,10 @@ or as the active mod:
 It adds 10 font materials to every match. See "Materials" under the mod
 folder section of docs/iw5.md.
 
+Credits
+-------
+- Questrial by Joe Prince, Admix Designs, SIL Open Font License 1.1.
+
 Fixes
 -----
 - v0.1.0-beta.1: HUD, script and objective text was about a fifth smaller than
