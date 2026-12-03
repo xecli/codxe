@@ -228,15 +228,30 @@ background and promo panel picture, two small test rooms for mods and bots (`use
 - The other games CoD Xe supports are built from the same source but **were not tested on a console for this
   release**. Please report a problem in another game here, not upstream.
 - Single player and Spec Ops are not supported for Modern Warfare 3.
-- Weapon packs and camo sets (`weapons/`, `camos/`) are a test feature: documented in
-  [Weapon packs](docs/iw5.md#weapon-packs-test-build), not finished and not fully tested on a console for this release.
-  Weapon packs fill only the Create-a-Class lists that free title memory allows (about five lists is expected; not
-  yet confirmed in a console test).
-- Starting MW3 again without a reboot leaves about 80 fewer system pages; if Xbox LIVE sign-in fails, reboot the
-  console.
-- Performance: hosting a Private Match with 17 bots runs at 60 fps on average, with single frames of 20 to 30 ms.
-  Split screen was not measured.
-- With a replaced killstreak table the HUD streak icons may still show the stock order (under investigation).
+- **Weapon packs** (`weapons/`) load only when `weapons_on` in `codxe.json` names them. See
+  [Weapon packs](docs/iw5.md#weapon-packs-test-build).
+  - Each pack zone must leave 48 MB of zone memory free for the maps. Two large packs together can need more, and
+    then a pack is not loaded (the log says `its pack zone was not loaded`). Load fewer packs.
+  - The kill feed shows the picture the pack gives the weapon, often the stock weapon it was made from.
+  - Per-weapon stats are not saved for pack weapons. Weapon XP and weapon level work.
+  - Not every attachment of every pack weapon has been tested. Each pack's README lists the tested status of its
+    attachments; some sniper attachments show the weapon invisible or the scope view offset.
+  - The game's class check knows only the stock weapons; CodXe IW5 lets it check a pack weapon as a stock weapon of
+    the same class, so a class keeps its pack weapons (a primary weapon as the secondary still needs Overkill).
+- Camo sets (`camos/`) are a test feature: documented in [Camos](docs/iw5.md#camos), not fully tested on a console for
+  this release.
+- **Killstreak icons on the host.** After you change your killstreaks, the d-pad pictures of the console that hosts
+  can still show the old streaks, because the game sends only the values that changed. The streaks you earn are the
+  ones you picked.
+- **Killstreak tables.** The class script lists a class's streaks by kill cost, so two streaks with the same cost in
+  one class keep only one of them. In a replaced killstreak table, give every streak its own kill cost.
+- **Install a new `codxe.xex`, then reboot.** CodXe IW5 stays loaded when MW3 exits to Aurora, so a new plugin file is
+  used only after a reboot.
+- **Starting MW3 again without a reboot** leaves about 80 fewer system pages (about 240 at the main menu instead of
+  about 330). Xbox LIVE sign-in normally still works; if it fails, reboot the console.
+- **Performance:** hosting a Private Match with 17 bots runs at 60 fps on average, with single frames of 20 to 30 ms
+  (during loads, menus and bot joins up to several hundred ms). Replaced player animations in a mod (12 bots playing
+  them) add no measurable frame time. Split screen was not measured.
 - Gold and other shiny camos look flat in the two Starter Pack test rooms (stock maps are fine).
 - After a freeze or a crash, reboot the console before starting MW3 again. See
   [Xbox LIVE and recovery](docs/install.md#xbox-live-and-recovery).

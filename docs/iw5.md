@@ -391,9 +391,12 @@ order differs (later wins). Two routes, which can be mixed in one mod:
   behind the mod's), so each replaced material or image takes a pool slot for
   the launch; replace images rather than materials where the material can
   stay.
-- **Killstreak table (under investigation).** With a replaced killstreak
-  table the scripts award the streaks by the new costs, but the HUD streak
-  icons may still show the stock order.
+- **Killstreak table.** With a replaced killstreak table the scripts award
+  the streaks by the new costs. The class script lists a class's streaks by
+  kill cost, so two streaks of one class with the same cost keep only one:
+  give every streak its own kill cost. On the console that hosts, the d-pad
+  pictures can still show earlier streaks after a change (the game sends only
+  the values that changed); the streaks earned are right.
 
 ### `codxe.json` keys
 
