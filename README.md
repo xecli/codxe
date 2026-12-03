@@ -5,9 +5,7 @@
   <a href="#requirements"><img src="https://img.shields.io/badge/platform-Xbox%20360%20%7C%20MW3%20TU24-107C10" alt="Platform: Xbox 360, MW3 TU24"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="Licence: GPL-3.0"></a>
   <a href="https://www.patreon.com/c/XeCLI"><img src="https://img.shields.io/badge/Patreon-Support-F96854?logo=patreon&logoColor=white" alt="Support on Patreon"></a>
-  <!-- DISCORD_INVITE: put the invite code in place of DISCORD_INVITE and move the next line out of this comment.
   <a href="https://discord.gg/DISCORD_INVITE"><img src="https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
-  -->
 </p>
 
 <h1 align="center">CodXe IW5: Modern Warfare 3 (Xbox 360, TU24) for CoD Xe</h1>
@@ -19,7 +17,7 @@
 <p align="center">
   <a href="https://github.com/xecli/codxe/releases"><b>Download</b></a> ·
   <a href="#documentation"><b>Documentation</b></a> ·
-  <a href="#reporting-problems"><b>Report a problem</b></a> ·
+  <a href="#get-help"><b>Get help</b></a> ·
   <a href="#support"><b>Support</b></a> ·
   <a href="#credits-and-upstream"><b>Credits</b></a>
   <br>
@@ -36,7 +34,7 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
 <table>
   <tr>
     <td align="center" width="33%"><a href="docs/images/custom-maps-list.jpg"><img src="docs/images/custom-maps-list.jpg" width="280" alt="Private Match map list with the CUSTOM MAPS row and its preview card"></a><br><sub>The <b>CUSTOM MAPS</b> row in the map list</sub></td>
-    <td align="center" width="33%"><a href="docs/images/xbox-live-menu.jpg"><img src="docs/images/xbox-live-menu.jpg" width="280" alt="Xbox Live menu with the CodXe IW5 side panel, custom map count and ticker"></a><br><sub>Xbox Live menu: release, custom maps and ticker</sub></td>
+    <td align="center" width="33%"><a href="docs/images/xbox-live-menu.jpg"><img src="docs/images/xbox-live-menu.jpg" width="280" alt="Xbox LIVE menu with the CodXe IW5 side panel, custom map count and ticker"></a><br><sub>Xbox LIVE menu: release, custom maps and ticker</sub></td>
     <td align="center" width="33%"><a href="docs/images/private-match-lobby.jpg"><img src="docs/images/private-match-lobby.jpg" width="280" alt="Private Match lobby set to Terminal in Global Thermonuclear War"></a><br><sub>Private Match: Terminal in Global Thermonuclear War</sub></td>
   </tr>
 </table>
@@ -61,7 +59,9 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
 | Game | Call of Duty: Modern Warfare 3 with **title update 24** (TU24); the update is in the release zip ([Installing title updates](docs/title-updates.md)) |
 | Mode | Multiplayer (Private Match, System Link, Split Screen). Single player and Spec Ops are not supported |
 
-**Xbox LIVE.** CodXe IW5 is made for Private Match, System Link and split screen. If you sign in to Xbox LIVE with it:
+### Xbox LIVE
+
+CodXe IW5 is made for Private Match, System Link and Split Screen. If you sign in to Xbox LIVE with it:
 
 - A modified console can be banned from Xbox LIVE at any time. That risk is yours; CodXe IW5 does not change it.
   Never play public matches with it.
@@ -89,14 +89,41 @@ content (Global Thermonuclear War, the menu fonts, the CodXe IW5 menu theme, a m
 its `_codxe` folder over yours. Xenia Canary, options, [upgrading](docs/install.md#upgrading) and
 [removal](docs/install.md#uninstall) are covered in [docs/install.md](docs/install.md).
 
+## Upstream CoD Xe and CodXe IW5
+
+Upstream CoD Xe already supports Modern Warfare 3 TU24 multiplayer. CodXe IW5 builds on that base.
+
+| Area | Upstream CoD Xe (MW3 TU24) | CodXe IW5 |
+|---|---|---|
+| Scripts | GSC loader for loose compiled scripts | New scripts from a mod's `mod.ff`; loose `.gscbin` files replace stock scripts; `replacefunc` and `cmdexec` |
+| GSC functions | Bot control, file functions, client and entity flags | The same; file functions also look in the base mods |
+| Mods | One active mod in `_codxe\mods\` | One active mod and up to four base mods in `_codxe\games\iw5\mods\`; rawfiles, string tables, images and `mod.ff` |
+| Custom maps | No | `usermaps` folders, a **CUSTOM MAPS** row with previews, game modes per map |
+| Modes and menus | Rocket jumps | Rocket jumps, Global Thermonuclear War, menu texts, optional menu theme and background |
+| Hosting | No | Freed bot slots, no snapshots for bots, smoother hosting, larger asset pools, material planner |
+| Problem reports | No | `codxe.log` and `codxe.prev.log`, frame-time overlay, command mailbox |
+| Included mods | `codjumper` | None in the plugin zip; the Starter Pack holds the optional mods and maps |
+
+### Supported games
+
+Upstream's Supported Games table, from [README.upstream.md](README.upstream.md), with a column for this release. All
+games are built from the same source; only Modern Warfare 3 was tested for this release.
+
+| Game | Title Update | Singleplayer | Multiplayer | Supported Region | Tested for this release |
+| --- | --- | --- | --- | --- | --- |
+| Call of Duty 2 (IW2) | TU3 | Yes | Yes | `Call of Duty 2 (USA, Europe)` | No |
+| Call of Duty 3 (NGL) | TU3 | No | Yes | `Call of Duty 3 (USA, Europe)` | No |
+| Call of Duty 4: Modern Warfare (IW3) | TU4 | Yes | Yes | `Call of Duty 4 - Modern Warfare (USA, Europe)` | No |
+| 007: Quantum of Solace | TU2 | Yes | Yes | `007 - Quantum of Solace (USA, Europe) (En,Fr)` | No |
+| Call of Duty: World at War (T4) | TU7 | Yes | Yes | `Call of Duty - World at War (USA, Europe)` | No |
+| Call of Duty: Modern Warfare 2 (IW4) | TU9 | Yes | Yes | `Call of Duty - Modern Warfare 2 (USA, Europe)` | No |
+| Call of Duty: Modern Warfare 2 (IW4) | TU6 | No | Yes | `Call of Duty - Modern Warfare 2 (USA, Europe)` | No |
+| Call of Duty: Black Ops (T5) | TU11 | Yes | Yes | `Call of Duty - Black Ops (USA, Europe)` | No |
+| Call of Duty: Modern Warfare 3 (IW5) | TU24 | No | Yes | `Call of Duty - Modern Warfare 3 (USA Europe)` | Yes (multiplayer) |
+
 ## Features
 
 ### Custom maps
-
-Map folders loaded without a signature, a **CUSTOM MAPS** row with previews, per-map game modes and a load summary.
-
-<details>
-<summary>Custom map features</summary>
 
 | Feature | Details |
 |---|---|
@@ -107,15 +134,7 @@ Map folders loaded without a signature, a **CUSTOM MAPS** row with previews, per
 | Load summary | A notification with the number of custom maps and files, and the active mod, once per launch. [Custom maps](docs/iw5.md#custom-maps) |
 | Map packages | Built with the `MapPackager` of [OpenAssetTools IW5 Xbox 360](https://github.com/xecli/OpenAssetTools). [Map package](docs/usermaps.md#map-package) |
 
-</details>
-
 ### Mods
-
-Mod folders with base mods, rawfile, string table, image and script replacements, `mod.ff` with new scripts, and a
-material planner.
-
-<details>
-<summary>Mod features</summary>
 
 | Feature | Details |
 |---|---|
@@ -129,14 +148,7 @@ material planner.
 | What a mod can replace | Every asset type through `mod.ff` except technique sets, and loose rawfiles, string tables, image pixels and stock scripts; base mods in list order, then the active mod, the later one wins. [What a mod can replace](docs/iw5.md#what-a-mod-can-replace) |
 | Material planner | A map and mod combination that would pass the game's 4704 material limit is refused in the lobby with a message, instead of failing during the load. [`cx_material_planner`](docs/iw5.md#cx_material_planner-bool) |
 
-</details>
-
 ### Script functions (GSC)
-
-`replacefunc`, `cmdexec`, file functions, bot control and player methods for mod scripts.
-
-<details>
-<summary>Script functions</summary>
 
 | Function | Details |
 |---|---|
@@ -146,32 +158,17 @@ material planner.
 | `addtestclient` and bot control | Add bots and drive their buttons, movement and aim. [Bot control](docs/iw5.md#bot-control) |
 | Player methods | Client and entity flags, brush collision. [GSC player methods](docs/iw5.md#gsc-player-methods) |
 
-</details>
-
 ### Game modes and menus
-
-Global Thermonuclear War as a seventh alternate mode, live menu texts, an optional menu theme and background, and
-rocket jumps.
-
-<details>
-<summary>Game mode and menu features</summary>
 
 | Feature | Details |
 |---|---|
 | Global Thermonuclear War | `gtnw` is offered in **Alternate game modes** (a seventh slot from CodXe IW5's menu zone). The lobby refuses maps without a nuke site; `mapsites.txt` lists them and can be edited. The mode itself is in the Starter Pack. [Global Thermonuclear War](docs/iw5.md#global-thermonuclear-war) |
-| Menu texts | The Xbox Live menu side panel and ticker show the CodXe IW5 release, the number of custom maps and the active mod. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
+| Menu texts | The Xbox LIVE menu side panel and ticker show the CodXe IW5 release, the number of custom maps and the active mod. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
 | Menu theme | `"menu_theme": "codxe"` recolours every frontend menu; without it the menus keep the stock colours. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
 | Menu background | DDS files in `_codxe/games/iw5/images/` replace menu images. [Images folder](docs/iw5.md#images-folder) |
 | Rocket jumps | CoD4-style rocket jumps (`bg_rocketJump`). [Dvars](docs/iw5.md#bg_rocketjump-bool) |
 
-</details>
-
 ### Bots and hosting
-
-Freed bot slots, no snapshots for bots, smoother hosting and larger asset pools, each with its own dvar.
-
-<details>
-<summary>Bot and hosting features</summary>
 
 | Feature | Details |
 |---|---|
@@ -179,14 +176,7 @@ Freed bot slots, no snapshots for bots, smoother hosting and larger asset pools,
 | Smoother hosting | Snapshot and clock settings for the console that hosts, the server thread on its own core, and no late-start delay in the frame wait. Each change is on by default and has its own dvar. [`cx_host_smooth`](docs/iw5.md#cx_host_smooth-bool), [`cx_server_core`](docs/iw5.md#cx_server_core-bool), [`cx_frame_nodelay`](docs/iw5.md#cx_frame_nodelay-bool) |
 | Larger asset pools | Extra script, rawfile, string table, localize, effect and technique set entries for mods. [`cx_asset_pools`](docs/iw5.md#cx_asset_pools-bool-cx_asset_pools_scale-float) |
 
-</details>
-
 ### Problem reports and developer tools
-
-A privacy-safe log file, a frame-time overlay, a command mailbox, diagnostics switches and an image dump.
-
-<details>
-<summary>Developer tool features</summary>
 
 | Feature | Details |
 |---|---|
@@ -196,8 +186,6 @@ A privacy-safe log file, a frame-time overlay, a command mailbox, diagnostics sw
 | Diagnostics and modules | `diagnostics.txt` turns on detailed traces; `modules_off.txt` leaves modules out to narrow down a problem. [Development](docs/iw5.md#development) |
 | Image dump | `imagedump <name>` writes loaded images as DDS files. [Console commands](docs/iw5.md#console-commands) |
 
-</details>
-
 ### Starter Pack
 
 A separate zip on the same release with optional content: the Global Thermonuclear War mode (`mods/gtnw`), the CodXe IW5
@@ -205,12 +193,6 @@ menu fonts (`mods/cxfonts`, redrawn menu and HUD fonts with Xbox button icons), 
 background and promo panel picture, two small test rooms for mods and bots (`usermaps/mp_testroom` and
 `usermaps/mp_testroom2`: Free-for-all, Team Deathmatch and Kill Confirmed), and a `codxe.json` that turns them on. Each part can be removed on its own. See
 [Installation / folder layout](docs/iw5.md#installation--folder-layout).
-
-### Mods made for CodXe IW5
-
-- [Bot Warfare 2.4.1-XenonSE](https://github.com/xecli/iw5-bot-warfare-xenon): bots with an in-game host menu.
-- [IW5 Xbox Script Collection](https://github.com/xecli/IW5-Xbox-Script-Collection): 34 of Resxt's scripts (game
-  modes, an on-screen menu, map vote and more), each as its own mod.
 
 ## Documentation
 
@@ -226,58 +208,31 @@ background and promo panel picture, two small test rooms for mods and bots (`use
 
 ## Known limits
 
-- **At most 16 custom maps are listed.** Each listed map keeps its preview zone loaded, and the game holds only about
-  32 zones. Further map folders are not listed. Map folder names are `mp_` names of at most 31 characters.
-- **A match holds at most 4704 materials** (the game's own limit), and the largest stock maps use nearly all of them.
-  On those maps mods can add only a few dozen materials. The material planner refuses a lobby start that would go over
-  the limit; a start that skips the lobby (a map rotation or a map vote) can still hit the game's error.
-- New scripts in `mod.ff` share 64 scripts and 384 KB of script memory across all loaded mods; a mod's script
-  replacement may not be longer than the stock script it replaces.
-- The other games CoD Xe supports are built from the same source but **were not tested on a console for this
-  release**. Please report a problem in another game here, not upstream.
-- Xenia Canary was not tested for this release.
-- Single player and Spec Ops are not supported for Modern Warfare 3.
-- **Weapon packs** (`weapons/`) load only when `weapons_on` in `codxe.json` names them. See
-  [Weapon packs](docs/iw5.md#weapon-packs-test-feature).
-  - Each pack zone must leave 48 MB of zone memory free for the maps. Two large packs together can need more, and
-    then a pack is not loaded (the log says `its pack zone was not loaded`). Load fewer packs.
-  - The kill feed shows the picture the pack gives the weapon, often the stock weapon it was made from.
-  - Per-weapon stats are not saved for pack weapons. Weapon XP and weapon level work.
-  - Not every attachment of every pack weapon has been tested. Each pack's README lists the tested status of its
-    attachments; some sniper attachments show the weapon invisible or the scope view offset.
-  - The game's class check knows only the stock weapons; CodXe IW5 lets it check a pack weapon as a stock weapon of
-    the same class, so a class keeps its pack weapons (a primary weapon as the secondary still needs Overkill).
-  - That check works with the stock class script only. A mod that replaces `maps/mp/gametypes/_class` turns it off,
-    and classes with pack weapons then spawn with the M4A1 and USP .45.
-- Camo sets (`camos/`) are a test feature: documented in [Camos](docs/iw5.md#camos), not fully tested on a console for
-  this release.
-- **Killstreak icons on the host.** After you change your killstreaks, the d-pad pictures of the console that hosts
-  can still show the old streaks, because the game sends only the values that changed. The streaks you earn are the
-  ones you picked.
-- **Killstreak tables.** The class script lists a class's streaks by kill cost, so two streaks with the same cost in
-  one class keep only one of them. In a replaced killstreak table, give every streak its own kill cost.
-- **Install a new `codxe.xex`, then reboot.** CodXe IW5 stays loaded when MW3 exits to Aurora, so a new plugin file is
-  used only after a reboot.
-- **Starting MW3 again without a reboot** leaves about 80 fewer system pages (about 240 at the main menu instead of
-  about 330). Xbox LIVE sign-in normally still works; if it fails, reboot the console.
-- **Performance:** hosting a Private Match with 17 bots runs at 60 fps on average, with single frames of 20 to 30 ms
-  (during loads, menus and bot joins up to several hundred ms). Replaced player animations in a mod (12 bots playing
-  them) add no measurable frame time. Split screen was not measured.
-- Gold and other shiny camos look flat in the two Starter Pack test rooms (stock maps are fine).
-- **Other consoles.** Custom maps and mods with new assets were tested on one console only. For System Link or a
-  private match with other consoles, every console needs CodXe IW5 and the same maps and mods; this was not tested
-  for this release. Nothing is downloaded from the host.
-- After a freeze or a crash, reboot the console before starting MW3 again. See
-  [Xbox LIVE and recovery](docs/install.md#xbox-live-and-recovery).
+- At most 16 custom maps are listed.
+- A match holds at most 4704 materials, and the largest stock maps use nearly all of them. The material planner refuses
+  a lobby start that would go over the limit.
+- New scripts in `mod.ff` share 64 scripts and 384 KB of script memory across all loaded mods.
+- After you install a new `codxe.xex`, reboot the console. The plugin stays loaded when MW3 exits to Aurora.
+- Custom maps and mods were tested on one console. In System Link or a Private Match, every console needs CodXe IW5 and
+  the same maps and mods.
+- Weapon packs and camo sets are test features ([Weapon packs](docs/iw5.md#weapon-packs-test-feature),
+  [Camos](docs/iw5.md#camos)).
 
-## Reporting problems
+The full list, with the killstreak, performance and recovery notes, is in
+[docs/iw5.md](docs/iw5.md#known-limits).
 
-Open an issue on [xecli/codxe](https://github.com/xecli/codxe/issues) (not on upstream CoD Xe) with:
+## Get help
 
-1. the release tag, `iw5-v0.1.0-beta.1`;
-2. the CodXe IW5 build string from the first line of `_codxe/games/iw5/codxe.log`;
-3. `codxe.log` and `codxe.prev.log` from `_codxe/games/iw5/`;
-4. what you did, the map and mode, and the mods in your `codxe.json`.
+- **Discord:** ask in `#help` on the XeCLI Discord: https://discord.gg/DISCORD_INVITE
+- **GitHub Issues:** report a bug on [xecli/codxe](https://github.com/xecli/codxe/issues), not on upstream CoD Xe.
+- **Docs:** the [Get help](https://xecli.github.io/OpenAssetTools/guide/get-help/) page says what to check first.
+
+Attach to a report:
+
+1. the release tag, `iw5-v0.1.0-beta.1`, and the CodXe IW5 build string from the first line of `codxe.log`;
+2. `codxe.log` from `_codxe\games\iw5\`, and `codxe.prev.log` after a crash or freeze;
+3. your `codxe.json`;
+4. what you did, the map and the mode.
 
 ## Building from source
 
@@ -293,21 +248,33 @@ python build.py     # builds Release and writes the release zip under build/
 mods in `resources/iw5/_codxe/mods` are distributed in the Starter Pack). See
 [README.upstream.md](README.upstream.md#building) for the upstream build notes.
 
+## MW3 Xbox 360 projects
+
+| Project | What it is |
+|---|---|
+| [CodXe IW5](https://github.com/xecli/codxe) | The plugin that loads custom maps and mods in MW3 multiplayer on the Xbox 360 |
+| [OpenAssetTools IW5 Xbox 360](https://github.com/xecli/OpenAssetTools) | Tools that dump and build MW3 Xbox 360 fastfiles for mods and maps |
+| [Starter Pack](https://github.com/xecli/codxe/releases) | Menu theme, fonts, Global Thermonuclear War, two test rooms and two example mods with source; a zip on the CodXe IW5 release |
+| [Bot Warfare 2.4.1-XenonSE](https://github.com/xecli/iw5-bot-warfare-xenon) | Bots with a host menu made for a TV and a controller |
+| [IW5 Xbox Script Collection](https://github.com/xecli/IW5-Xbox-Script-Collection) | 34 Plutonium IW5 scripts by Resxt, ported to the Xbox 360 |
+
+Modding guide for all of them: [xecli.github.io/OpenAssetTools](https://xecli.github.io/OpenAssetTools/).
+
 ## Support
 
-CodXe IW5 is free. If you would like to support its further development and testing on real consoles, you can do so on [Patreon](https://www.patreon.com/c/XeCLI). Bug reports help too: see [Reporting problems](#reporting-problems).
+If you'd like to support development, you can do so on Patreon: https://www.patreon.com/c/XeCLI.
 
 ## Credits and upstream
 
-This repository is a fork of [CoD Xe](https://github.com/michaeloliverx/codxe) by
-[michaeloliverx](https://github.com/michaeloliverx). Upstream provides the plugin itself and support for the other
+This repository is a fork of [CoD Xe](https://github.com/michaeloliverx/codxe) by Michael Oliver
+([michaeloliverx](https://github.com/michaeloliverx)). Upstream provides the plugin itself and support for the other
 games, and its IW5 TU24 base: the GSC loader, bot and file functions, client and entity flags, rocket jumps and the
 `codjumper` mod. This fork adds the Modern Warfare 3 work described above. It builds on upstream commit
 [`8b96893`](https://github.com/michaeloliverx/codxe/commit/8b96893e25e818f2872992dc298ba104977d339b) (2026-11-08). Upstream's README, with its credits
 (callofduty4x, IW4x, kej, ClementDreptin, cOz and the xkelib contributors), is kept as
 [README.upstream.md](README.upstream.md).
 
-- CoD Xe by michaeloliverx and the people its README credits.
+- CoD Xe by Michael Oliver (michaeloliverx) and the people its README credits.
 - The Modern Warfare 3 additions in this fork (custom maps menu and usermaps, mod loader with base mods, overrides,
   GSC additions, material planner, menu fonts and theme, Starter Pack) by XeCLI.
 - Maps and mods are built with [OpenAssetTools](https://github.com/Laupetin/OpenAssetTools) by Laupetin and

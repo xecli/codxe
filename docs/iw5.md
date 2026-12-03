@@ -1570,6 +1570,54 @@ about 80 fewer system pages (about 240 at the main menu instead of about 330,
 the `low` verdict of the [Xbox Live check](#memory)). Xbox LIVE sign-in normally still works; if it
 fails, reboot the console and start MW3 again.
 
+## Known limits
+
+The README lists the main limits; this is the full list.
+
+- **At most 16 custom maps are listed.** Each listed map keeps its preview zone loaded, and the game holds only about
+  32 zones. Further map folders are not listed. Map folder names are `mp_` names of at most 31 characters.
+- **A match holds at most 4704 materials** (the game's own limit), and the largest stock maps use nearly all of them.
+  On those maps mods can add only a few dozen materials. The material planner refuses a lobby start that would go over
+  the limit; a start that skips the lobby (a map rotation or a map vote) can still hit the game's error.
+- New scripts in `mod.ff` share 64 scripts and 384 KB of script memory across all loaded mods; a mod's script
+  replacement may not be longer than the stock script it replaces.
+- The other games CoD Xe supports are built from the same source but **were not tested on a console for this
+  release**. Please report a problem in another game here, not upstream.
+- Xenia Canary was not tested for this release.
+- Single player and Spec Ops are not supported for Modern Warfare 3.
+- **Weapon packs** (`weapons/`) load only when `weapons_on` in `codxe.json` names them. See
+  [Weapon packs](#weapon-packs-test-feature).
+  - Each pack zone must leave 48 MB of zone memory free for the maps. Two large packs together can need more, and
+    then a pack is not loaded (the log says `its pack zone was not loaded`). Load fewer packs.
+  - The kill feed shows the picture the pack gives the weapon, often the stock weapon it was made from.
+  - Per-weapon stats are not saved for pack weapons. Weapon XP and weapon level work.
+  - Not every attachment of every pack weapon has been tested. Each pack's README lists the tested status of its
+    attachments; some sniper attachments show the weapon invisible or the scope view offset.
+  - The game's class check knows only the stock weapons; CodXe IW5 lets it check a pack weapon as a stock weapon of
+    the same class, so a class keeps its pack weapons (a primary weapon as the secondary still needs Overkill).
+  - That check works with the stock class script only. A mod that replaces `maps/mp/gametypes/_class` turns it off,
+    and classes with pack weapons then spawn with the M4A1 and USP .45.
+- Camo sets (`camos/`) are a test feature: documented in [Camos](#camos), not fully tested on a console for
+  this release.
+- **Killstreak icons on the host.** After you change your killstreaks, the d-pad pictures of the console that hosts
+  can still show the old streaks, because the game sends only the values that changed. The streaks you earn are the
+  ones you picked.
+- **Killstreak tables.** The class script lists a class's streaks by kill cost, so two streaks with the same cost in
+  one class keep only one of them. In a replaced killstreak table, give every streak its own kill cost.
+- **Install a new `codxe.xex`, then reboot.** CodXe IW5 stays loaded when MW3 exits to Aurora, so a new plugin file is
+  used only after a reboot.
+- **Starting MW3 again without a reboot** leaves about 80 fewer system pages (about 240 at the main menu instead of
+  about 330). Xbox LIVE sign-in normally still works; if it fails, reboot the console.
+- **Performance:** hosting a Private Match with 17 bots runs at 60 fps on average, with single frames of 20 to 30 ms
+  (during loads, menus and bot joins up to several hundred ms). Replaced player animations in a mod (12 bots playing
+  them) add no measurable frame time. Split screen was not measured.
+- Gold and other shiny camos look flat in the two Starter Pack test rooms (stock maps are fine).
+- **Other consoles.** Custom maps and mods with new assets were tested on one console only. For System Link or a
+  private match with other consoles, every console needs CodXe IW5 and the same maps and mods; this was not tested
+  for this release. Nothing is downloaded from the host.
+- After a freeze or a crash, reboot the console before starting MW3 again. See
+  [Xbox LIVE and recovery](install.md#xbox-live-and-recovery).
+
 ## Development
 
 ##### Diagnostics switch
