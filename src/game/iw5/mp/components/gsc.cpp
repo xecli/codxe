@@ -359,6 +359,7 @@ unsigned int Scr_GetFunction_Hook(const char **pName, int *type)
         ResetBotState();
         // The scripts are about to be loaded again: positions noted for the last map mean nothing now.
         ReplaceFuncReset("the script load");
+        ScriptEntryWatchLoad();
         ScriptProfileScriptsReloading();
         // Retail registers addtestclient (0xEE), but its implementation is empty.
         Scr_RegisterFunction(reinterpret_cast<int>(GScr_AddTestClient), 0, 0xEE);
@@ -429,6 +430,7 @@ GSC::~GSC()
 {
     CloseAllScriptFiles();
     ReplaceFuncReset("teardown");
+    ScriptEntryWatchClear();
     ReleaseTakenFunctions();
     PlayerCmd_GetViewmodel_Detour.Remove();
     Scr_GetFunction_Detour.Remove();

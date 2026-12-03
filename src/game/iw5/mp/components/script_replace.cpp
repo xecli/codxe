@@ -4,7 +4,8 @@
 
 // The position swap, called from the stub below with the position of the function a script call is about to enter.
 // Script thread, on the game's stack: no heap, no file call, no floating point.
-extern "C" const unsigned char *Iw5ScriptReplacedPos(const unsigned char *pos);
+// <top> is the machine's value stack top at that place (its frame word at r31 + 0x2034): the call's first parameter.
+extern "C" const unsigned char *Iw5ScriptReplacedPos(const unsigned char *pos, iw5::mp::ScriptStackValue *top);
 
 namespace iw5
 {
@@ -30,8 +31,12 @@ namespace
 //   also reached from instructions that call routines, so r0, r3-r12, the link and count registers and the
 //   volatile condition fields hold nothing the machine still needs there.
 //
-// The hook replaces those four instructions with a jump to CallSiteStub, which gives r29 to Iw5ScriptReplacedPos,
-// takes the answer back into r29, runs the three displaced instructions that do work and continues at 0x822C24B8.
+//   Every path to 0x822C24A8 has stored the value stack top in the machine's frame (r31 + 0x2034, 0x83447EA8; the
+//   loop head reads it back from there): the call's parameters are on it, the first one at the top (a call pushes
+//   them last to first), the object of a method call already taken off.
+//
+// The hook replaces those four instructions with a jump to CallSiteStub, which gives r29 and that top to
+// Iw5ScriptReplacedPos, takes the answer back into r29, runs the three displaced instructions that do work and continues at 0x822C24B8.
 // Functions the game itself starts by handle (the game mode's main, the callbacks of the callback script, a mod
 // script's main and init) do not pass this place; what they call does.
 const uint32_t CALL_SITE = 0x822C24A8;
@@ -81,11 +86,19 @@ unsigned g_callsUsed = 0;
 uint32_t g_callsDropped = 0;
 bool g_counting = false;
 
+// The entry watch (ScriptEntryWatchSet). The positions change only while the machine is stopped (script load).
+const unsigned MAX_WATCHED = 4;
+ScriptEntryResolve g_watchResolve = nullptr;
+ScriptEntryFilter g_watchFilter = nullptr;
+const unsigned char *g_watchPos[MAX_WATCHED];
+unsigned g_watchCount = 0;
+
 // Runs inside the script machine, in place of the four instructions at CALL_SITE.
 __declspec(naked) void CallSiteStub()
 {
     __asm {
         mr r3, r29
+        lwz r4, 0x2034(r31)
         bl Iw5ScriptReplacedPos
         mr r29, r3
         lwz r11, 0x2030(r31)
@@ -226,16 +239,64 @@ void ReplaceFuncReset(const char *when)
     // While calls are counted the place stays patched without replacements; the next game frame patches it again.
     const bool counting = g_counting;
     g_counting = false;
-    Unpatch();
+    // The entry watch keeps the place until it is cleared (it is asked for its positions at each script load).
+    const bool watching = g_watchCount != 0;
+    if (!watching)
+        Unpatch();
     g_low = reinterpret_cast<const unsigned char *>(1);
     g_high = nullptr;
     g_count = 0;
     g_redirected = 0;
     g_logLines = 0;
-    if (count || (patched && !counting))
+    if (count || (patched && !counting && !watching))
         codxe_log::Print("[codxe][IW5][GSC] replacefunc: %u replacement(s) undone at %s, %u call(s) were redirected; "
-                         "the game's script machine is as it was\n",
-                         count, when, redirected);
+                         "%s\n",
+                         count, when, redirected,
+                         watching ? "the place stays patched for the entry watch"
+                                  : "the game's script machine is as it was");
+}
+
+void ScriptEntryWatchSet(ScriptEntryResolve resolve, ScriptEntryFilter filter)
+{
+    if (!resolve || !filter)
+        return;
+    // Nothing is watched before the next script load asks for the positions.
+    g_watchFilter = filter;
+    g_watchResolve = resolve;
+}
+
+void ScriptEntryWatchClear()
+{
+    g_watchResolve = nullptr;
+    g_watchCount = 0;
+    g_watchFilter = nullptr;
+    if (g_count == 0 && !g_counting)
+        Unpatch();
+}
+
+void ScriptEntryWatchLoad()
+{
+    g_watchCount = 0;
+    const ScriptEntryResolve resolve = g_watchResolve;
+    const unsigned char *positions[MAX_WATCHED] = {};
+    unsigned count = resolve ? resolve(positions, MAX_WATCHED) : 0;
+    if (count > MAX_WATCHED)
+        count = MAX_WATCHED;
+    for (unsigned i = 0; i < count; ++i)
+        if (!positions[i] || !MmIsAddressValid(const_cast<unsigned char *>(positions[i])))
+            count = 0; // a position outside loaded memory: nothing is watched
+    if (!count)
+    {
+        // Left patched by the last map's watch: put back unless replacefunc or the call counts use the place.
+        if (g_count == 0 && !g_counting)
+            Unpatch();
+        return;
+    }
+    if (!Patch())
+        return; // refused: logged once by Patch
+    for (unsigned i = 0; i < count; ++i)
+        g_watchPos[i] = positions[i];
+    g_watchCount = count; // the positions are complete before they are counted
 }
 void ScriptCallCountSet(bool on)
 {
@@ -249,7 +310,7 @@ void ScriptCallCountSet(bool on)
         return;
     }
     g_counting = false;
-    if (g_count == 0)
+    if (g_count == 0 && !g_watchCount)
         Unpatch();
 }
 
@@ -311,9 +372,19 @@ static void NoteScriptCall(const unsigned char *pos)
 
 // One level only: the function that runs instead is entered even when it has itself been replaced, so no chain of
 // replacements can loop. A replacement that calls the function it replaces calls itself.
-extern "C" const unsigned char *Iw5ScriptReplacedPos(const unsigned char *pos)
+extern "C" const unsigned char *Iw5ScriptReplacedPos(const unsigned char *pos, iw5::mp::ScriptStackValue *top)
 {
     using namespace iw5::mp;
+    // The watch looks at the parameters of the function the call names, before any replacement.
+    const unsigned watched = g_watchCount;
+    for (unsigned i = 0; i < watched; ++i)
+        if (g_watchPos[i] == pos)
+        {
+            const ScriptEntryFilter filter = g_watchFilter;
+            if (filter && top)
+                filter(i, top);
+            break;
+        }
     const unsigned char *result = pos;
     if (pos >= g_low && pos <= g_high)
     {

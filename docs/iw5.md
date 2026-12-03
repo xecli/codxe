@@ -581,6 +581,25 @@ in the ... list`, a name the game has, a full table.
   skip a pack weapon name that their data has no entry for (`weaponStats`), so saved stats are never
   touched. Weapon XP and weapon level (which unlock camos) do work: they are
   kept in the weapon's slot.
+- The class script (`maps/mp/gametypes/_class`) checks a class's primary and
+  secondary weapon against lists of stock names before it gives them, and
+  gives the class table's default weapon (M4A1, USP .45) for any other name.
+  (A test build without this spawned a class with pack weapons with M4A1 and
+  USP .45.) CodXe IW5 looks at the weapon those two checks are asked about:
+  an active pack weapon is checked as a stock weapon of its statsTable class
+  (`weapon_assault` as `iw5_m4`, `weapon_smg` as `iw5_mp5`, `weapon_lmg` as
+  `iw5_m60`, `weapon_sniper` as `iw5_msr`, `weapon_shotgun` as `iw5_spas12`,
+  `weapon_pistol` as `iw5_usp45`, `weapon_machine_pistol` as `iw5_fmg9`,
+  `weapon_projectile` as `rpg`). The checks then answer as for that class: a
+  primary weapon in the secondary slot still needs Overkill. The class keeps
+  the pack weapon's name, and the script gives it as `iw5_<name>_mp`. Stock
+  weapons and every other script function are not touched. The two checks are
+  found in the TU24 patch zone's class script at each map's script load (its
+  bytecode length and the first bytes of both checks are compared; any other
+  class script, such as a mod's own, leaves them unwatched and logs `class
+  weapon checks not watched`). The log says `class weapon checks watched` at
+  the first map and `class weapon check: <weapon> passed the primary|secondary
+  check as <stock weapon>` after a spawn.
 
 Without a loaded pack weapon nothing in the game changes: no table, no list,
 no player data entry and no hook, whether or not a slot record is there. A
@@ -1382,7 +1401,9 @@ the replacement is refused (the log says why).
 - No bytecode is changed. While at least one replacement is active, the place
   in the game's script machine that every script call passes is patched; it is
   put back when the replacements are undone, and a session that never calls
-  `replacefunc` runs the game's own code throughout.
+  `replacefunc` runs the game's own code throughout. Loaded pack weapons use
+  the same place for the class weapon checks ([Weapon
+  packs](#weapon-packs-test-build)); it then stays patched until teardown.
 
 ##### Compiling `cmdexec` and `replacefunc`
 

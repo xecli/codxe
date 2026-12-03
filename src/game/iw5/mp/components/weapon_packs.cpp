@@ -9,6 +9,7 @@
 #include "common/config.h"
 #include "detour.h"
 #include "overrides_format.h"
+#include "script_replace.h"
 #include "weapon_packs_format.h"
 
 namespace iw5
@@ -1774,6 +1775,211 @@ void InstallGuard()
         GUARD_CODE[3].address);
 }
 
+// ---- the class script's weapon checks (weapon_packs_format.h: ClassCheck) ----
+//
+// The class script checks a class's primary and secondary weapon by name against stock lists, and gives the class
+// table's default weapon for any other name: a class with pack weapons spawned with M4A1 and USP .45. The script
+// machine's entry watch (script_replace.h) shows each call of the two checks to ClassCheckFilter first: when the
+// weapon parameter is an added pack weapon, it becomes the stock weapon of the same statsTable class, so the check
+// answers as for that class (Overkill included). The caller's variable keeps the pack weapon's name, which the script
+// gives as iw5_<name>_mp. Any other parameter, and every other function, is left as it is. The watch is set once a
+// pack weapon is added and is asked for the checks' positions at each script load (the script machine stopped).
+
+typedef void *(*DB_FindXAssetHeader_t)(int type, const char *name, int allowCreateDefault);
+const DB_FindXAssetHeader_t DB_FindXAssetHeader = reinterpret_cast<DB_FindXAssetHeader_t>(0x821EEBF0);
+const int TYPE_SCRIPTFILE = 0x25;
+const uint32_t SCRIPT_STRING = 2;
+// SL_ConvertToString's table: entry n at *0x831C5C80 + 12 n (header word, then the text)
+const char *const *const SL_TABLE = reinterpret_cast<const char *const *>(0x831C5C80);
+const unsigned SL_ENTRY = 12;
+
+struct LongCodeCheck
+{
+    uint32_t address;
+    uint32_t words[8];
+};
+const LongCodeCheck CLASS_CHECK_CODE[] = {
+    // SL_ConvertToString: entry = *0x831C5C80 + 12 n, the text at +4
+    {0x822B5120, {0x2B030000, 0x419A0024, 0x546B083C, 0x3D20831C, 0x7D035A14, 0x550A103A, 0x81695C80, 0x7D6A5A14}},
+    // the reference a string user takes: +1 on the header word (lwarx; addi 1; stwcx.)
+    {0x822B5838, {0x2B040000, 0x419A0034, 0x548A801E, 0x7CE000A6, 0x7DA10164, 0x7D201828, 0x7D484B78, 0x7D00192D}},
+    // SL_GetString(text, user): with user 0 the caller holds one reference
+    {0x822B5CC8, {0x7C6B1B78, 0x894B0000, 0x396B0001, 0x2B0A0000, 0x409AFFF4, 0x7D635850, 0x38C00007, 0x396BFFFF}},
+    // DB_FindXAssetHeader(type, name, allowCreateDefault)
+    {0x821EEBF0, {0x7D8802A6, 0x483696BD, 0x9421FF30, 0x3D6082CB, 0x3AC00000, 0x7C751B78, 0x7C942378, 0x7CB22B78}},
+};
+
+bool g_classWatchSet = false;
+const ScriptFile *g_classScript = nullptr; // the asset the positions were last taken from (logged on a change)
+const char *g_classRefusal = nullptr;     // the last reason nothing is watched (logged on a change)
+uint32_t g_standIn[MAX_WEAPONS];          // per pack weapon: its stand-in's string number (one reference held)
+volatile uint32_t g_classPassed[MAX_WEAPONS][wp::CLASS_CHECK_COUNT]; // script thread
+uint32_t g_classLogged[MAX_WEAPONS][wp::CLASS_CHECK_COUNT];
+volatile uint32_t g_classRefsLeft = 0; // a pack name's reference left (it had no other)
+uint32_t g_classRefsLeftLogged = 0;
+unsigned g_classLines = 0;
+
+bool ClassCodeMatches()
+{
+    for (unsigned i = 0; i < ARRAYSIZE(CLASS_CHECK_CODE); ++i)
+    {
+        const uint32_t *code = reinterpret_cast<const uint32_t *>(CLASS_CHECK_CODE[i].address);
+        if (!MmIsAddressValid(const_cast<uint32_t *>(code)) ||
+            std::memcmp(code, CLASS_CHECK_CODE[i].words, sizeof(CLASS_CHECK_CODE[i].words)) != 0)
+            return false;
+    }
+    return true;
+}
+
+void ClassWatchRefused(const ScriptFile *script, const char *why)
+{
+    g_classScript = script;
+    if (why != g_classRefusal)
+        Log("class weapon checks not watched at this map: %s; a class with a pack weapon gets the class table's "
+            "default weapon",
+            why);
+    g_classRefusal = why;
+}
+
+// At each script load (script_replace.cpp, the script machine stopped): the two checks of the loaded class script.
+unsigned ResolveClassChecks(const unsigned char **positions, unsigned capacity)
+{
+    if (!g_added || !g_weapons || capacity < wp::CLASS_CHECK_COUNT)
+        return 0;
+    if (!ClassCodeMatches())
+    {
+        ClassWatchRefused(nullptr, "unexpected code in the game's string or asset routines");
+        return 0;
+    }
+    const ScriptFile *script =
+        static_cast<const ScriptFile *>(DB_FindXAssetHeader(TYPE_SCRIPTFILE, wp::CLASS_SCRIPT, 0));
+    if (!script || !Valid(script, sizeof(ScriptFile)) || !script->bytecode ||
+        script->bytecodeLen != wp::CLASS_SCRIPT_BYTECODE || !Valid(script->bytecode, script->bytecodeLen) ||
+        !wp::ClassChecksMatch(script->bytecode, script->bytecodeLen))
+    {
+        ClassWatchRefused(script, "the class script (maps/mp/gametypes/_class) is not the one of the TU24 patch zone");
+        return 0;
+    }
+    unsigned standIns = 0;
+    for (unsigned i = 0; i < g_weaponCount && i < MAX_WEAPONS; ++i)
+    {
+        const Weapon &w = g_weapons[i];
+        if (w.state != WEAPON_ADDED)
+            continue;
+        const char *const name = wp::ClassCheckStandIn(w.e.category);
+        // Taken once per launch and held: the number stays that string's while a reference is held.
+        if (name && !g_standIn[i])
+            g_standIn[i] = static_cast<uint32_t>(SL_GetString(name, 0));
+        if (g_standIn[i])
+            ++standIns;
+    }
+    for (unsigned k = 0; k < wp::CLASS_CHECK_COUNT; ++k)
+        positions[k] = script->bytecode + wp::CLASS_CHECKS[k].offset;
+    if (script != g_classScript || g_classRefusal)
+    {
+        Log("class weapon checks watched: primary at %08X, secondary at %08X (class script %d bytes of bytecode); %u "
+            "pack weapon(s) pass them as a stock weapon of their class",
+            static_cast<unsigned>(reinterpret_cast<uint32_t>(positions[0])),
+            static_cast<unsigned>(reinterpret_cast<uint32_t>(positions[1])), script->bytecodeLen, standIns);
+        for (unsigned i = 0; i < g_weaponCount && i < MAX_WEAPONS; ++i)
+            if (g_weapons[i].state == WEAPON_ADDED)
+            {
+                const char *const name = wp::ClassCheckStandIn(g_weapons[i].e.category);
+                Log("  %s (%s) is checked as %s", g_weapons[i].e.base, g_weapons[i].e.category,
+                    name && g_standIn[i] ? name : "nothing: no stand-in for its class, the checks refuse it");
+            }
+    }
+    g_classScript = script;
+    g_classRefusal = nullptr;
+    return wp::CLASS_CHECK_COUNT;
+}
+
+// Script thread, inside the script machine, as one of the two checks is entered (script_replace.h). Integers only.
+void ClassCheckFilter(unsigned index, ScriptStackValue *top)
+{
+    if (index >= wp::CLASS_CHECK_COUNT || top->type != SCRIPT_STRING || !g_weapons)
+        return;
+    const char *const table = *SL_TABLE;
+    if (!table)
+        return;
+    const uint32_t id = top->value;
+    const char *const entry = table + id * SL_ENTRY;
+    for (unsigned i = 0; i < g_weaponCount && i < MAX_WEAPONS; ++i)
+    {
+        const Weapon &w = g_weapons[i];
+        if (w.state != WEAPON_ADDED || !wp::SameWeaponName(w.e.base, entry + 4))
+            continue;
+        const uint32_t standIn = g_standIn[i];
+        if (!standIn)
+            return; // no stand-in for its class: the check refuses it, as before
+        // The parameter's reference moves to the stand-in (the game drops it when the check returns).
+        InterlockedIncrement(reinterpret_cast<volatile LONG *>(const_cast<char *>(table + standIn * SL_ENTRY)));
+        top->value = standIn;
+        volatile LONG *const header = reinterpret_cast<volatile LONG *>(const_cast<char *>(entry));
+        for (;;)
+        {
+            const LONG old = *header;
+            uint32_t next = 0;
+            if (!wp::RefDropKeepsOne(static_cast<uint32_t>(old), next))
+            {
+                ++g_classRefsLeft;
+                break;
+            }
+            if (InterlockedCompareExchange(header, static_cast<LONG>(next), old) == old)
+                break;
+        }
+        ++g_classPassed[i][index];
+        return;
+    }
+}
+
+// Frame thread: the watch once a pack weapon is added, and a line when a pack weapon passed a check.
+void WatchClassChecks()
+{
+    if (!g_added || !g_weapons)
+        return;
+    if (!g_classWatchSet)
+    {
+        ScriptEntryWatchSet(ResolveClassChecks, ClassCheckFilter);
+        g_classWatchSet = true;
+        Log("class weapon checks: from the next map load, the class script checks a pack weapon as a stock weapon of "
+            "its class (the class keeps the pack weapon)");
+    }
+    for (unsigned i = 0; i < g_weaponCount && i < MAX_WEAPONS; ++i)
+        for (unsigned k = 0; k < wp::CLASS_CHECK_COUNT; ++k)
+        {
+            const uint32_t passed = g_classPassed[i][k];
+            if (passed == g_classLogged[i][k] || g_classLines >= 24)
+                continue;
+            ++g_classLines;
+            g_classLogged[i][k] = passed;
+            Log("class weapon check: %s passed the %s check as %s (%u time(s) this launch)", g_weapons[i].e.base,
+                wp::CLASS_CHECKS[k].what, wp::ClassCheckStandIn(g_weapons[i].e.category), passed);
+        }
+    const uint32_t left = g_classRefsLeft;
+    if (left != g_classRefsLeftLogged && g_classLines < 24)
+    {
+        ++g_classLines;
+        g_classRefsLeftLogged = left;
+        Log("class weapon check: %u pack name reference(s) left in place (the name had no other reference)", left);
+    }
+}
+
+void ResetClassChecks()
+{
+    if (g_classWatchSet)
+        ScriptEntryWatchClear();
+    g_classWatchSet = false;
+    g_classScript = nullptr;
+    g_classRefusal = nullptr;
+    std::memset(g_standIn, 0, sizeof(g_standIn));
+    std::memset(const_cast<uint32_t *>(&g_classPassed[0][0]), 0, sizeof(g_classPassed));
+    std::memset(g_classLogged, 0, sizeof(g_classLogged));
+    g_classRefsLeft = 0;
+    g_classRefsLeftLogged = 0;
+    g_classLines = 0;
+}
+
 // ---- Create-a-Class lists (frame thread) ----
 
 // Menu layouts (TU24, as OAT's IW5 Xenon menu reader: menuDef 188 bytes, itemDef 468, Statement 80, entry 12).
@@ -2734,6 +2940,7 @@ bool Prepare()
 // taken on this thread, and every static record of this file, would come out of the system pool.
 void WeaponPacksRead()
 {
+    ResetClassChecks();
     DropBlock();
     g_prepareFailed = false;
     g_stateChanged = false;
@@ -2853,6 +3060,7 @@ void WeaponPacksApply(OverrideFindAsset find, void *user, bool zonesSettled)
     if (stats->values != g_statsCells || unlocks->values != g_unlockCells)
         return;
     InstallGuard();
+    WatchClassChecks();
     if (InterlockedExchange(&g_scanChanged, 0))
         WriteState();
     ApplyEnum(e, stats, unlocks);
@@ -3071,6 +3279,7 @@ void WeaponPacksNoteZoneMemory(const char *label, unsigned used)
 
 void WeaponPacksTeardown()
 {
+    ResetClassChecks();
     if (g_guardInstalled)
     {
         g_allowedDetour.Remove();

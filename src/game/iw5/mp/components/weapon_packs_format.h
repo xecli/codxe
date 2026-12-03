@@ -1011,6 +1011,112 @@ inline int ReconcileFills(SlotFill *fills, unsigned &fillCount, const bool *aliv
     writeCount = w;
     return 2;
 }
+
+// ---- the class script's weapon checks ----
+//
+// The stock class script (maps/mp/gametypes/_class, the scriptfile asset "255" of patch_mp) checks the weapons of a
+// class before it gives them: the primary with one function, the secondary with another (gsc-tool names them
+// _id_32A0 and _id_32A1). Each is a switch over the stock weapon names; any other name returns 0 and the class gets
+// the class table's default weapon (row 10: M4A1, USP .45). The secondary check takes a primary weapon only with the
+// Overkill perk (specialty_twoprimaries in perk slot 2 or 3, and scr_game_perks 1).
+//
+// CodXe IW5 lets these checks see a pack weapon as a stock weapon of its statsTable class (the stand-in below): the
+// check then answers as it does for that class, Overkill included, and the class keeps the pack weapon's name, which
+// the script turns into the weapon it gives (iw5_<name> -> iw5_<name>_mp, as for every stock iw5_ weapon).
+//
+// The script's bytecode as the TU24 patch_mp zone carries it: its length and the first bytes of each check (the
+// parameters, the default of the last one, the switch on the weapon name). The loader writes string numbers into a
+// switch's case table, not into these bytes.
+struct ClassCheck
+{
+    unsigned offset; // in the script's bytecode
+    unsigned char head[24];
+    unsigned headLength;
+    const char *what;
+};
+const char CLASS_SCRIPT[] = "255";
+const int CLASS_SCRIPT_BYTECODE = 15146;
+const unsigned CLASS_CHECK_COUNT = 2;
+const ClassCheck CLASS_CHECKS[CLASS_CHECK_COUNT] = {
+    // (weapon, showError): SafeCreateVariableFieldCached 0, 1; checkclearparams; if (!isdefined(showError))
+    // showError = 1; switch (weapon)
+    {0x2F18,
+     {0x37, 0x00, 0x37, 0x01, 0x3C, 0x1D, 0x4B, 0x00, 0x0E, 0x78, 0x00, 0x03, 0x04, 0x01, 0x45, 0x1E, 0x96},
+     17,
+     "primary"},
+    // (weapon, perk2, perk3, showError): the same with four parameters
+    {0x3044,
+     {0x37, 0x00, 0x37, 0x01, 0x37, 0x02, 0x37, 0x03, 0x3C, 0x1D, 0x4B, 0x00, 0x0E, 0x78, 0x00, 0x03, 0x04, 0x01, 0x45,
+      0x20, 0x96},
+     21,
+     "secondary"},
+};
+
+// True when the bytecode is the script both checks were read from.
+inline bool ClassChecksMatch(const unsigned char *bytecode, int length)
+{
+    if (!bytecode || length != CLASS_SCRIPT_BYTECODE)
+        return false;
+    for (unsigned i = 0; i < CLASS_CHECK_COUNT; ++i)
+    {
+        const ClassCheck &c = CLASS_CHECKS[i];
+        if (c.offset + c.headLength > static_cast<unsigned>(length) ||
+            std::memcmp(bytecode + c.offset, c.head, c.headLength) != 0)
+            return false;
+    }
+    return true;
+}
+
+// The stock weapon a pack weapon of that statsTable class is checked as: one both checks list under the same
+// answer as every stock weapon of the class (primaries: valid primary, secondary only with Overkill; pistols,
+// machine pistols and launchers: secondary only). Null for a class the checks have no rule for.
+inline const char *ClassCheckStandIn(const char *category)
+{
+    static const char *const map[][2] = {
+        {"weapon_assault", "iw5_m4"},       {"weapon_smg", "iw5_mp5"},
+        {"weapon_lmg", "iw5_m60"},          {"weapon_sniper", "iw5_msr"},
+        {"weapon_shotgun", "iw5_spas12"},   {"weapon_pistol", "iw5_usp45"},
+        {"weapon_machine_pistol", "iw5_fmg9"}, {"weapon_projectile", "rpg"},
+    };
+    for (unsigned i = 0; category && i < sizeof(map) / sizeof(map[0]); ++i)
+        if (std::strcmp(map[i][0], category) == 0)
+            return map[i][1];
+    return nullptr;
+}
+
+// A pack weapon's base name (iw5_t6hamr) against a script string, letter case ignored.
+inline bool SameWeaponName(const char *a, const char *b)
+{
+    if (!a || !b)
+        return false;
+    for (;; ++a, ++b)
+    {
+        char x = *a, y = *b;
+        if (x >= 'A' && x <= 'Z')
+            x = static_cast<char>(x - 'A' + 'a');
+        if (y >= 'A' && y <= 'Z')
+            y = static_cast<char>(y - 'A' + 'a');
+        if (x != y)
+            return false;
+        if (!x)
+            return true;
+    }
+}
+
+// The game's canonical strings (TU24 SL_ConvertToString 0x822B5120): entry n at table + 12 n, a header word and
+// then the text; the header's low 16 bits are the reference count (0x822B5838 adds 1 to the whole word). When the
+// check's parameter is swapped, the stand-in gains the reference the parameter holds (the game drops it when the
+// check returns) and the pack weapon's string gives it up, only while another reference stays (the class keeps the
+// name in a variable): it is never the last, so it is never freed here. Otherwise the reference is left (a leak of
+// one, never a free).
+inline bool RefDropKeepsOne(uint32_t header, uint32_t &next)
+{
+    if ((header & 0xFFFFu) <= 1u)
+        return false;
+    next = header - 1u;
+    return true;
+}
+
 } // namespace weapon_packs_format
 } // namespace mp
 } // namespace iw5
