@@ -878,6 +878,139 @@ inline bool NumberedName(const char *name, size_t &prefix, unsigned &number)
     prefix = d;
     return true;
 }
+
+// ---- Create-a-Class list copies: the slot memory and the fill records ----
+
+// The slot memory: up to BLOCKS blocks of BLOCK bytes, handed out in order. A block is taken (newBlock) only the
+// first time the copies reach it, and is kept. When no filled slot is left (the menus were loaded again), Reset hands
+// the same blocks out again from the first one, so filling the same lists again takes no new memory.
+template <unsigned BLOCKS, unsigned BLOCK> struct SlotArena
+{
+    typedef char *(*NewBlock)(void *user, const char **why);
+    struct Mark
+    {
+        unsigned count, used, bytes;
+    };
+    char *blocks[BLOCKS];
+    unsigned count; // blocks in use (the last one is being filled)
+    unsigned used;  // bytes used in the last block in use
+    unsigned taken; // blocks taken (blocks[0..taken-1]); never fewer than count
+    unsigned bytes; // bytes handed out since the last Reset (rounded to 8)
+
+    void Clear()
+    {
+        for (unsigned i = 0; i < BLOCKS; ++i)
+            blocks[i] = nullptr;
+        count = used = taken = bytes = 0;
+    }
+    void Reset()
+    {
+        count = used = bytes = 0;
+    }
+    Mark Here() const
+    {
+        Mark m = {count, used, bytes};
+        return m;
+    }
+    void Rewind(const Mark &m)
+    {
+        count = m.count;
+        used = m.used;
+        bytes = m.bytes;
+    }
+    // Bytes the blocks already taken can still hand out, with no new block.
+    unsigned OwnedFree() const
+    {
+        return (taken - count) * BLOCK + (count ? BLOCK - used : 0u);
+    }
+    void *Alloc(size_t n, NewBlock newBlock, void *user, const char **why)
+    {
+        n = (n + 7u) & ~static_cast<size_t>(7u);
+        if (n > BLOCK)
+        {
+            *why = "a piece of the slot is larger than a block of the slot memory";
+            return nullptr;
+        }
+        if (!count || used + n > BLOCK)
+        {
+            if (count >= BLOCKS)
+            {
+                *why = "the slot memory is used up";
+                return nullptr;
+            }
+            if (!blocks[count])
+            {
+                blocks[count] = newBlock(user, why);
+                if (!blocks[count])
+                    return nullptr;
+                ++taken;
+            }
+            ++count;
+            used = 0;
+        }
+        void *p = blocks[count - 1] + used;
+        used += static_cast<unsigned>(n);
+        bytes += static_cast<unsigned>(n);
+        return p;
+    }
+};
+
+// Every field a filled slot wrote (put back at teardown when still in place).
+struct SlotWrite
+{
+    uint32_t *field;
+    uint32_t stock, value;
+};
+// One filled slot: its menu, the button item's first written field and value (to tell whether it is still in place),
+// and its write records.
+struct SlotFill
+{
+    uint32_t menu;
+    uint32_t *field;
+    uint32_t value;
+    unsigned weapon;
+    unsigned writeFirst, writeCount;
+};
+
+// What a new look at the menus does with the earlier fills (alive[i]: fill i is still in place).
+//   0: every fill is still in place (or there was none and nothing is handed out): nothing changes.
+//   1: no fill is left (the menus were loaded again): no record is kept and the slot memory is handed out again
+//      from its first block (the copies were only reachable from the menus that are gone).
+//   2: some fills are gone: their fill and write records are dropped (no record of a menu that is gone is kept); the
+//      copies of the gone fills stay in the slot memory until no fill is left, since live copies sit between them.
+template <class Arena>
+inline int ReconcileFills(SlotFill *fills, unsigned &fillCount, const bool *alive, SlotWrite *writes,
+                          unsigned &writeCount, Arena &arena)
+{
+    unsigned kept = 0;
+    for (unsigned i = 0; i < fillCount; ++i)
+        kept += alive[i] ? 1u : 0u;
+    if (!kept)
+    {
+        const bool had = fillCount != 0 || arena.bytes != 0;
+        fillCount = 0;
+        writeCount = 0;
+        arena.Reset();
+        return had ? 1 : 0;
+    }
+    if (kept == fillCount)
+        return 0;
+    unsigned k = 0, w = 0;
+    for (unsigned i = 0; i < fillCount; ++i)
+    {
+        if (!alive[i])
+            continue;
+        SlotFill f = fills[i];
+        for (unsigned j = 0; j < f.writeCount; ++j)
+            writes[w + j] = writes[f.writeFirst + j]; // w <= f.writeFirst: the records only move down
+        f.writeFirst = w;
+        w += f.writeCount;
+        fills[k++] = f;
+    }
+    fillCount = k;
+    writeCount = w;
+    return 2;
+}
 } // namespace weapon_packs_format
 } // namespace mp
 } // namespace iw5

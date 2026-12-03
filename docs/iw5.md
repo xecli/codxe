@@ -564,8 +564,13 @@ in the ... list`, a name the game has, a full table.
   lists of each category first, then the second primary lists, then the
   Private Match `_gamesettings` lists). A list that does not fit is left as it
   is, and a pack weapon is then reachable there only through a class that
-  already has it. After a match the same blocks are used again, so the lists
-  fill again without taking more memory. (An earlier test build took these
+  already has it. Whenever the frontend menus are loaded again (after a
+  match, or going between the Xbox LIVE and Private Match menus) the same
+  blocks are used again, so the lists fill again without taking more memory,
+  even when the free title pages have since dropped below the floor; only a
+  copy that needs a block beyond those already taken is held to the floor.
+  (An earlier test build checked the floor before every copy and left every
+  list empty after the first menu reload. An earlier test build took these
   copies from the plugin's heap with no look at the title pages, left 12, and
   the Private Match class editor froze; the 64-page floor is five times that.
   Another took the table copies against the general 126-page guard, which

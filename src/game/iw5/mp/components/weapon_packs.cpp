@@ -1851,86 +1851,38 @@ struct FloatExpression
 // whole pages the copies cost 47.
 const unsigned ARENA_BLOCK = 16 * 1024;
 const unsigned ARENA_BLOCKS = 16; // 256 KB at most
-char *g_blocks[ARENA_BLOCKS];
-unsigned g_blockCount = 0, g_blockUsed = 0, g_blocksTaken = 0;
-unsigned g_arenaBytes = 0; // bytes handed out (rounded to 8), for the per-copy figure
+// Taken once, used again: a refill after the menus are loaded again takes no new title memory while the same lists
+// fit in the blocks already taken (the title pages drift below the floor during a session: Live, Private Match).
+wp::SlotArena<ARENA_BLOCKS, ARENA_BLOCK> g_arena;
 const char *g_allocWhy = nullptr;
 unsigned g_allocPages = 0;
 
-struct ArenaMark
+// A new block of title memory, only while the game keeps its floor of free title pages after it.
+char *NewArenaBlock(void *, const char **why)
 {
-    unsigned block, used, bytes;
-};
-ArenaMark Mark()
-{
-    ArenaMark m = {g_blockCount, g_blockUsed, g_arenaBytes};
-    return m;
-}
-void Rewind(const ArenaMark &m)
-{
-    g_blockCount = m.block;
-    g_blockUsed = m.used;
-    g_arenaBytes = m.bytes;
-}
-void *Alloc(size_t bytes)
-{
-    bytes = (bytes + 7u) & ~static_cast<size_t>(7u);
-    if (bytes > ARENA_BLOCK)
+    const unsigned pages = TitlePagesFree();
+    g_allocPages = pages;
+    if (pages < TITLE_FLOOR_PAGES + ARENA_BLOCK / 4096u)
     {
-        g_allocWhy = "a piece of the slot is larger than a 16 KB block";
+        *why = "title memory is low";
         return nullptr;
     }
-    if (!g_blockCount || g_blockUsed + bytes > ARENA_BLOCK)
-    {
-        if (g_blockCount >= ARENA_BLOCKS)
-        {
-            g_allocWhy = "the slot memory (256 KB) is used up";
-            return nullptr;
-        }
-        if (!g_blocks[g_blockCount])
-        {
-            // a new block of title memory only while the game keeps its floor of free title pages
-            const unsigned pages = TitlePagesFree();
-            g_allocPages = pages;
-            if (pages < TITLE_FLOOR_PAGES + ARENA_BLOCK / 4096u)
-            {
-                g_allocWhy = "title memory is low";
-                return nullptr;
-            }
-            g_blocks[g_blockCount] = static_cast<char *>(TitleAlloc(ARENA_BLOCK));
-            if (!g_blocks[g_blockCount])
-            {
-                g_allocWhy = "the title pool refused a block";
-                return nullptr;
-            }
-            ++g_blocksTaken;
-        }
-        ++g_blockCount;
-        g_blockUsed = 0;
-    }
-    void *p = g_blocks[g_blockCount - 1] + g_blockUsed;
-    g_blockUsed += static_cast<unsigned>(bytes);
-    g_arenaBytes += static_cast<unsigned>(bytes);
-    return p;
+    char *block = static_cast<char *>(TitleAlloc(ARENA_BLOCK));
+    if (!block)
+        *why = "the title pool refused a block";
+    return block;
 }
 
-// One filled slot: the button item's field written and the value, to tell whether it is still in place.
-struct Fill
+void *Alloc(size_t bytes)
 {
-    uint32_t menu;
-    uint32_t *field;
-    uint32_t value;
-    unsigned weapon;
-};
+    return g_arena.Alloc(bytes, NewArenaBlock, nullptr, &g_allocWhy);
+}
+
+typedef wp::SlotFill Fill;
 const unsigned MAX_FILLS = 48;
 Fill *g_fills = nullptr; // [MAX_FILLS], in the packs' block
 unsigned g_fillCount = 0;
-// Every field written, to put back at teardown when still in place.
-struct Write
-{
-    uint32_t *field;
-    uint32_t stock, value;
-};
+typedef wp::SlotWrite Write;
 // A filled slot writes 12 or 13 fields (test build logs), and the slot memory holds about nine slots.
 const unsigned MAX_WRITES = 384;
 const unsigned LIST_WRITES = 128; // one list's writes, gathered behind the written ones before any is written
@@ -1941,7 +1893,7 @@ unsigned g_menuLines = 0;
 
 void MenuLog(const char *format, ...)
 {
-    if (g_menuLines >= 64)
+    if (g_menuLines >= 160) // the boot fill and a few refills (each menu reload logs about 14 lines)
         return;
     ++g_menuLines;
     char text[320];
@@ -2517,7 +2469,7 @@ void FillMenu(uint32_t menu, const StringTableAsset *stats)
         Write *const writes = g_writes + g_writeCount;
         const unsigned writeCapacity = (std::min)(LIST_WRITES, MAX_WRITES - g_writeCount);
         unsigned count = 0;
-        const ArenaMark listMark = Mark();
+        const wp::SlotArena<ARENA_BLOCKS, ARENA_BLOCK>::Mark listMark = g_arena.Here();
         const char *failWeapon = nullptr;
         const char *failWhy = nullptr;
         bool failMemory = false;
@@ -2546,16 +2498,17 @@ void FillMenu(uint32_t menu, const StringTableAsset *stats)
                 MenuLog("menu %s: %s not listed: the fill record is full", menuName, w.e.name);
                 continue;
             }
-            // the title memory is checked before each copy, not only when a block is taken
+            // the title memory is checked before each copy that needs a new block (and again when a block is
+            // taken); a copy into the blocks already taken costs no title memory
             const unsigned pages = TitlePagesFree();
-            if (pages < TITLE_FLOOR_PAGES)
+            if (pages < TITLE_FLOOR_PAGES && !g_arena.OwnedFree())
             {
                 failWeapon = w.e.name, failMemory = true;
                 g_allocPages = pages;
                 failWhy = "title memory is low";
                 break;
             }
-            const unsigned bytesBefore = g_arenaBytes;
+            const unsigned bytesBefore = g_arena.bytes;
             const unsigned first = count;
             g_allocWhy = nullptr;
             Merge m = {weaponOf[used], w.e.base, false, nullptr, false};
@@ -2573,12 +2526,12 @@ void FillMenu(uint32_t menu, const StringTableAsset *stats)
             }
             Planned &pl = planned[plannedCount++];
             pl.weapon = wi, pl.target = target, pl.first = first, pl.count = count - first;
-            pl.bytes = g_arenaBytes - bytesBefore;
+            pl.bytes = g_arena.bytes - bytesBefore;
             weaponOf[target] = w.e.base;
         }
         if (failWhy)
         {
-            Rewind(listMark);
+            g_arena.Rewind(listMark);
             if (failMemory)
                 MenuLog("menu %s: list %s (%s) left as it is: %s not listed: %s (%u title pages free, %u kept)",
                         menuName, listName ? listName : "?", category, failWeapon, failWhy, g_allocPages,
@@ -2599,6 +2552,8 @@ void FillMenu(uint32_t menu, const StringTableAsset *stats)
             f.field = writes[pl.first].field; // the button item's first written field marks the fill
             f.value = writes[pl.first].value;
             f.weapon = pl.weapon;
+            f.writeFirst = g_writeCount + pl.first;
+            f.writeCount = pl.count;
         }
         for (unsigned k = 0; k < count; ++k)
             *writes[k].field = writes[k].value;
@@ -2637,38 +2592,38 @@ void ApplyMenus(const StringTableAsset *stats)
     uint32_t signature = n * 2654435761u;
     for (unsigned i = 0; i < n; ++i)
         signature = (signature ^ menus[i]) * 16777619u;
-    unsigned alive = 0;
+    bool alive[MAX_FILLS];
+    unsigned stillFilled = 0;
     for (unsigned i = 0; i < g_fillCount; ++i)
-        alive += StillFilled(g_fills[i]) ? 1u : 0u;
-    if (signature == g_menuSignature && alive == g_fillCount)
+    {
+        alive[i] = StillFilled(g_fills[i]);
+        stillFilled += alive[i] ? 1u : 0u;
+    }
+    if (signature == g_menuSignature && stillFilled == g_fillCount)
         return;
-    if (!alive && g_fillCount)
-    {
-        // the menus were loaded again: the earlier fills are gone with them
-        g_fillCount = 0;
-        g_writeCount = 0;
-        g_blockCount = 0;
-        g_blockUsed = 0;
-        g_arenaBytes = 0;
-        MenuLog("frontend menus loaded again: filling the free slots again");
-    }
-    else if (alive != g_fillCount)
-    {
-        unsigned k = 0;
-        for (unsigned i = 0; i < g_fillCount; ++i)
-            if (StillFilled(g_fills[i]))
-                g_fills[k++] = g_fills[i];
-        g_fillCount = k;
-    }
+    const unsigned fillsSeen = g_fillCount;
+    const int change = wp::ReconcileFills(g_fills, g_fillCount, alive, g_writes, g_writeCount, g_arena);
+    if (change == 1)
+        // the menus were loaded again: the earlier fills are gone with them, and so is every use of their copies
+        MenuLog("frontend menus loaded again: filling the free slots again in the %u block(s) already taken (%u of "
+                "%u, no new title memory while the same lists fit)",
+                g_arena.taken, g_arena.taken, ARENA_BLOCKS);
+    else if (change == 2)
+        MenuLog("menu copies: %u of %u filled slot(s) still in place; the records of the others (menus that are gone) "
+                "are dropped, their copies stay until no filled slot is left",
+                g_fillCount, fillsSeen);
     g_menuSignature = signature;
-    const unsigned fillsBefore = g_fillCount, bytesBefore = g_arenaBytes, pagesBefore = TitlePagesFree();
+    const unsigned fillsBefore = g_fillCount, bytesBefore = g_arena.bytes, takenBefore = g_arena.taken,
+                   pagesBefore = TitlePagesFree();
     for (unsigned i = 0; i < n; ++i)
         if (Valid(reinterpret_cast<const void *>(menus[i]), 188))
             FillMenu(menus[i], stats);
     if (g_fillCount != fillsBefore)
-        MenuLog("menu copies: %u slot(s) filled now, %u bytes (%u in all, %u of %u blocks of 16 KB taken); title pages "
-                "%u before, %u after (%u kept)",
-                g_fillCount - fillsBefore, g_arenaBytes - bytesBefore, g_arenaBytes, g_blocksTaken, ARENA_BLOCKS,
+        MenuLog("menu copies: %u slot(s) filled now, %u bytes (%u in all; %u of %u blocks of 16 KB taken, %u new%s); "
+                "title pages %u before, %u after (%u kept)",
+                g_fillCount - fillsBefore, g_arena.bytes - bytesBefore, g_arena.bytes, g_arena.taken, ARENA_BLOCKS,
+                g_arena.taken - takenBefore,
+                takenBefore && g_arena.taken == takenBefore ? ": the blocks already taken were used again" : "",
                 pagesBefore, TitlePagesFree(), TITLE_FLOOR_PAGES);
 }
 // The packs' block: every record in one piece of title memory (about 38 KB, 10 pages).
@@ -2705,9 +2660,7 @@ void DropBlock()
     g_writes = nullptr;
     g_packCount = g_loadCount = g_weaponCount = g_stateCount = g_zoneMemoryCount = 0;
     g_fillCount = g_writeCount = 0;
-    for (unsigned i = 0; i < ARENA_BLOCKS; ++i)
-        g_blocks[i] = nullptr;
-    g_blockCount = g_blockUsed = g_blocksTaken = g_arenaBytes = 0;
+    g_arena.Clear();
 }
 
 // The first time the frontend asks for the pack zones, on the frame thread: takes the packs' block from title memory
