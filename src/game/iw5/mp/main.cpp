@@ -312,6 +312,10 @@ IW5_MP_Plugin::IW5_MP_Plugin()
 #endif
     }
     {
+        // What reading codxe.json found (read before the log opened): a missing or broken file otherwise shows only
+        // as the defaults below.
+        for (unsigned i = 0; i < ::Config::GetReportCount(); ++i)
+            codxe_log::Print("[codxe][IW5] %s\n", ::Config::GetReport(i));
         const char *mod = ::Config::GetActiveMod();
         codxe_log::Print("[codxe][IW5] active mod: %s; diagnostics %s\n", mod && mod[0] ? mod : "none",
                          DevToolsDiagnostics() ? "on" : "off");

@@ -21,6 +21,8 @@ unsigned Config::camo_count = 0;
 bool Config::dump_rawfile = false;
 bool Config::dump_map_ents = false;
 bool Config::offline_unlock = false;
+char Config::report[Config::MAX_REPORT][112] = {};
+unsigned Config::report_count = 0;
 
 namespace
 {
@@ -148,17 +150,47 @@ Config::Config()
 {
     DbgPrint("[codxe][Config] Loading configuration from: %s\n", CONFIG_PATH);
 
+    report_count = 0;
     std::string contents;
-    if (!ReadFileToString(CONFIG_PATH, contents) ||
-        !LoadFromJson(contents.c_str(), static_cast<DWORD>(contents.size())))
+    if (!ReadFileToString(CONFIG_PATH, contents))
     {
+        Report(0, "codxe.json: not found (or empty), defaults");
         DbgPrint("[codxe][Config] Failed to load config file, using defaults\n");
     }
+    else if (!LoadFromJson(contents.c_str(), static_cast<DWORD>(contents.size())))
+    {
+        Report(0, "codxe.json: not valid JSON (not readable as JSON), defaults");
+        DbgPrint("[codxe][Config] Failed to load config file, using defaults\n");
+    }
+}
+
+// Line <index> of the report (0: the summary, later lines in order); kept short, no heap.
+void Config::Report(unsigned index, const char *format, ...)
+{
+    if (index >= MAX_REPORT)
+        return;
+    va_list args;
+    va_start(args, format);
+    _vsnprintf_s(report[index], ARRAYSIZE(report[index]), _TRUNCATE, format, args);
+    va_end(args);
+    if (report_count <= index)
+        report_count = index + 1;
+}
+
+unsigned Config::GetReportCount()
+{
+    return report_count;
+}
+
+const char *Config::GetReport(unsigned index)
+{
+    return index < report_count ? report[index] : "";
 }
 
 Config::~Config()
 {
     // Reset to defaults on cleanup
+    report_count = 0;
     active_mod[0] = '\0';
     base_mod_count = 0;
     weapons_on_count = 0;
@@ -336,8 +368,14 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
 
     struct Fields
     {
+        unsigned count;    // top-level keys read
+        unsigned unknown;  // of them, keys no game reads
+        wchar_t last[40];  // the last key read (where a broken file stopped)
+
         void Field(const wchar_t *key, config_json::Token token, const wchar_t *text)
         {
+            ++count;
+            wcsncpy_s(last, ARRAYSIZE(last), key, _TRUNCATE);
             if (wcscmp(key, L"active_mod") == 0 && token == config_json::TOKEN_STRING)
                 wcstombs_s(nullptr, active_mod, ARRAYSIZE(active_mod), text, _TRUNCATE);
             else if (wcscmp(key, L"base_mods") == 0)
@@ -380,7 +418,13 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
             else if (wcscmp(key, L"offline_unlock") == 0)
                 offline_unlock = (token == config_json::TOKEN_TRUE);
             else if (!config_json::IsReservedKey(key))
+            {
                 DbgPrint("[codxe][Config] WARNING: Ignoring unknown property: %ls\n", key);
+                // Report lines 1 to MAX_REPORT - 1; the summary line counts them all.
+                ++unknown;
+                if (unknown < MAX_REPORT)
+                    Report(unknown, "codxe.json: unknown key %ls ignored", key);
+            }
         }
 
         void Item(const wchar_t *key, config_json::Token token, const wchar_t *text)
@@ -396,9 +440,19 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
         }
     };
     XJsonTokens tokens = {hJsonReader};
-    Fields fields;
+    Fields fields = {};
     if (!config_json::ReadTopLevel(tokens, fields))
+    {
         DbgPrint("[codxe][Config] WARNING: the file did not end as a JSON object; the keys before that were read\n");
+        if (fields.count)
+            Report(0, "codxe.json: not valid JSON (after the key %ls): %u key(s) before it read, defaults for the rest",
+                   fields.last, fields.count);
+        else
+            Report(0, "codxe.json: not valid JSON (at the start), defaults");
+    }
+    else
+        Report(0, "codxe.json: read, %u key(s)%s", fields.count,
+               fields.unknown >= MAX_REPORT ? "; more unknown keys ignored than listed" : "");
 
     XJSONCloseReader(hJsonReader);
 

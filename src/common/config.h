@@ -57,7 +57,17 @@ class Config : public Module
     static unsigned GetCamoCount();
     static const char *GetCamo(unsigned index);
 
+    // What reading codxe.json found, for the game's log (which opens after the file is read): the first line is
+    // "codxe.json: read, <n> keys", "... not found ...", or "... not valid JSON ..."; then one line per unknown key.
+    static unsigned GetReportCount();
+    static const char *GetReport(unsigned index);
+
   private:
+    static const unsigned MAX_REPORT = 6;
+    static char report[MAX_REPORT][112];
+    static unsigned report_count;
+    static void Report(unsigned index, const char *format, ...);
+
     static char active_mod[MAX_PATH];
     static char base_mods[MAX_BASE_MODS][64];
     static unsigned base_mod_count;
