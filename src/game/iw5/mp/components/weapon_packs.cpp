@@ -43,7 +43,7 @@ const unsigned MAX_ZONE_MEMORY = 16;     // zones whose zone memory is remembere
 // So packs are refused below SYSTEM_FLOOR_PAGES. They take no system memory themselves (everything below comes
 // from title memory, on the frame thread), so the floor only says that this launch is already short.
 const unsigned SYSTEM_FLOOR_PAGES = 170;
-// Title pages: the frontend has 126 to 161 free (161 in the latest console runs). The packs' records take 8, the table
+// Title pages: the frontend has 126 to 161 free (161 in the latest console runs). The packs' records take 10, the table
 // copies 47 (statsTable 7, unlock table 40), and the Create-a-Class copies stop while fewer than TITLE_FLOOR_PAGES
 // would be left. Every title block of the packs (TitleAlloc) is checked against this floor, not against the general
 // guard's CODXE_GUARD_TITLE_PAGES: with that one (126) the unlock table copy (40 pages) could never be had at the
@@ -59,6 +59,15 @@ const char ATTACHMENT_TABLE[] = "mp/attachmentTable.csv";
 const char UNLOCK_TABLE[] = "mp/unlocktable.csv";
 const char PLAYER_DATA[] = "mp/playerdata.def";
 const char XP_PROPERTY[] = "weaponXP"; // the player data array indexed by the weapon enum
+// The match rules (Private Match): mp/recipes.def has its own copy of the weapon enum (commonOption.weaponRestricted,
+// and the default classes' weapon fields). The menus' weaponIsRestricted (TU24 0x82499448) looks the slot's weapon up
+// in it, and the game's lookup has no way out for a missing name (it reads past its arguments and faults), so a pack
+// weapon is listed only when this enum has the pack slots too.
+const char RECIPES[] = "mp/recipes.def";
+const char RECIPE_OPTIONS[] = "commonOption";
+const char RESTRICTED_PROPERTY[] = "weaponRestricted";
+const unsigned MAX_RECIPE_DEFS = 10;       // TU24 mp/recipes.def: 9 defs (versions 18 down to 10)
+const unsigned RECIPE_ENUM_CAPACITY = 104; // per def: the enum's reserve
 const char PACK_DIR[] = "codxe:\\weapons";
 const char STATE_PATH[] = "codxe:\\state\\weapon_packs.txt";
 
@@ -195,6 +204,21 @@ SdEnum *g_enum = nullptr;
 format::EnumEntry *g_enumEntries = nullptr; // [ENUM_CAPACITY]
 format::EnumEntry *g_enumStock = nullptr;
 int g_enumStockCount = 0;
+// The match rules' weapon enums (mp/recipes.def, one per def) with the same pack slots.
+struct RecipeEnum
+{
+    SdEnum *e;
+    format::EnumEntry *stock;
+    int stockCount;
+    format::EnumEntry *entries;
+};
+RecipeEnum *g_recipeEnums = nullptr;          // [MAX_RECIPE_DEFS]
+format::EnumEntry *g_recipeEntries = nullptr; // [MAX_RECIPE_DEFS * RECIPE_ENUM_CAPACITY]
+unsigned g_recipeEnumCount = 0;
+bool g_recipesDone = false;     // looked at (once per launch)
+bool g_recipesExtended = false; // the def the game reads (defs[0]) has the pack slots
+bool g_recipesLogged = false;   // the lists were left for it (logged once)
+const char *g_recipesWhy = nullptr;
 const char **g_slotNames = nullptr;                    // [wp::MAX_SLOTS]
 char (*g_fallbackNames)[wp::FIELD_CAPACITY] = nullptr; // [wp::MAX_SLOTS]
 char (*g_attachmentRefusal)[96] = nullptr;             // [MAX_WEAPONS]
@@ -1045,6 +1069,8 @@ const CodeCheck GUARD_CODE[] = {
     {0x82251950, {0x7D8802A6, 0x48306981, 0x9421FF60, 0x7CDB3378, 0x7C9F2378, 0x7CBE2B78}},
     // Scr_GetNumParam: scrVmPub 0x83452C00, outparamcount +0x18
     {0x822BFA70, {0x3D608345, 0x394B2C00, 0x806A0018, 0x4E800020, 0x7D8802A6, 0x9181FFF8}},
+    // the match rules' weapon check (the menus' weaponIsRestricted, the class check): weapon name -> 1 allowed, 0 not
+    {0x82499448, {0x7D8802A6, 0x9181FFF8, 0xFBC1FFE8, 0xFBE1FFF0, 0x9421FF90, 0x3D608202}},
 };
 
 bool GuardCodeMatches()
@@ -1385,6 +1411,124 @@ void ApplyEnum(SdEnum *e, const StringTableAsset *stats, const StringTableAsset 
         count, count + static_cast<int>(g_stateCount) - 1, fallbacks, n, e->reservedEntryCount);
 }
 
+// The weapon enum of one match rules def (the enum commonOption.weaponRestricted is indexed by), or null.
+SdEnum *RecipeWeaponEnum(SdDef *def)
+{
+    if (!Valid(def, sizeof(SdDef)) || def->rootType.category != 5 || def->rootType.index < 0 ||
+        def->rootType.index >= def->structCount || !Valid(def->structs, sizeof(SdStruct) * def->structCount) ||
+        !def->enums || !def->enumedArrays)
+        return nullptr;
+    const SdStruct *st = &def->structs[def->rootType.index];
+    const char *const path[2] = {RECIPE_OPTIONS, RESTRICTED_PROPERTY};
+    for (int level = 0; level < 2; ++level)
+    {
+        if (!Valid(st->properties, sizeof(SdProperty) * (st->propertyCount > 0 ? st->propertyCount : 1)))
+            return nullptr;
+        const SdProperty *found = nullptr;
+        for (int i = 0; i < st->propertyCount && !found; ++i)
+            if (ValidString(st->properties[i].name) && std::strcmp(st->properties[i].name, path[level]) == 0)
+                found = &st->properties[i];
+        if (!found)
+            return nullptr;
+        if (level == 0)
+        {
+            if (found->type.category != 5 || found->type.index < 0 || found->type.index >= def->structCount)
+                return nullptr;
+            st = &def->structs[found->type.index];
+            continue;
+        }
+        if (found->type.category != 7 || found->type.index < 0 || found->type.index >= def->enumedArrayCount ||
+            !Valid(&def->enumedArrays[found->type.index], sizeof(SdEnumedArray)))
+            return nullptr;
+        const int e = def->enumedArrays[found->type.index].enumIndex;
+        return e >= 0 && e < def->enumCount && Valid(&def->enums[e], sizeof(SdEnum)) ? &def->enums[e] : nullptr;
+    }
+    return nullptr;
+}
+
+// The match rules' weapon enums get the same slots as the player data enum (after ApplyEnum, once): each def whose
+// enum is the player data's stock enum entry for entry (same names, indices and reserve). Any other def is left as
+// it is and logged. The Create-a-Class lists are filled only when the def the game reads (defs[0]) has the slots.
+void ApplyRecipes(OverrideFindAsset find, void *user)
+{
+    if (g_recipesDone || !g_enum || !g_enumEntries || g_enum->entries != g_enumEntries || !g_enumStockCount ||
+        !g_recipeEnums || !g_recipeEntries)
+        return;
+    g_recipesDone = true;
+    SdDefSet *set = static_cast<SdDefSet *>(find(user, TYPE_STRUCTURED_DATA_DEF, RECIPES));
+    if (!Valid(set, sizeof(SdDefSet)) || !SameNoCase(set->name, RECIPES) || !set->defCount ||
+        !Valid(set->defs, sizeof(SdDef)))
+    {
+        g_recipesWhy = "mp/recipes.def is not loaded";
+        Log("match rules weapon enum: not changed: %s", g_recipesWhy);
+        return;
+    }
+    const unsigned defs = set->defCount < MAX_RECIPE_DEFS ? set->defCount : MAX_RECIPE_DEFS;
+    for (unsigned d = 0; d < defs; ++d)
+    {
+        SdDef *def = &set->defs[d];
+        SdEnum *e = RecipeWeaponEnum(def);
+        const int version = Valid(def, sizeof(SdDef)) ? def->version : -1;
+        if (!e)
+        {
+            Log("match rules def %u (version %d): no %s.%s weapon enum: not changed", d, version, RECIPE_OPTIONS,
+                RESTRICTED_PROPERTY);
+            continue;
+        }
+        bool shared = false;
+        for (unsigned i = 0; i < g_recipeEnumCount && !shared; ++i)
+            shared = g_recipeEnums[i].e == e;
+        if (shared)
+        {
+            if (d == 0)
+                g_recipesExtended = true;
+            continue;
+        }
+        if (e->entryCount <= 0 || !Valid(e->entries, sizeof(format::EnumEntry) * e->entryCount) ||
+            e->reservedEntryCount != g_enum->reservedEntryCount ||
+            !wp::SameEnumEntries(e->entries, e->entryCount, g_enumStock, g_enumStockCount))
+        {
+            Log("match rules def %u (version %d) weapon enum: not changed: its %d entries (reserve %d) are not the "
+                "player data's %d (reserve %d)",
+                d, version, e->entryCount, e->reservedEntryCount, g_enumStockCount, g_enum->reservedEntryCount);
+            continue;
+        }
+        format::EnumEntry *out = g_recipeEntries + g_recipeEnumCount * RECIPE_ENUM_CAPACITY;
+        const int count = e->entryCount;
+        const int n = wp::BuildWeaponEnum(e->entries, count, e->reservedEntryCount, g_slotNames, g_stateCount, out,
+                                          RECIPE_ENUM_CAPACITY);
+        if (!n)
+        {
+            Log("match rules def %u (version %d) weapon enum: not changed (%d of %d entries, %u slot(s): not in the "
+                "game's form or over the reserve)",
+                d, version, count, e->reservedEntryCount, g_stateCount);
+            continue;
+        }
+        RecipeEnum &r = g_recipeEnums[g_recipeEnumCount++];
+        r.e = e;
+        r.stock = e->entries;
+        r.stockCount = count;
+        r.entries = out;
+        e->entries = out;
+        __sync();
+        e->entryCount = n;
+        if (d == 0)
+            g_recipesExtended = true;
+        Log("match rules def %u (version %d) weapon enum (%s.%s): %u slot(s) added as indices %d to %d, %d of %d "
+            "entries",
+            d, version, RECIPE_OPTIONS, RESTRICTED_PROPERTY, g_stateCount, count,
+            count + static_cast<int>(g_stateCount) - 1, n, e->reservedEntryCount);
+    }
+    if (set->defCount > defs)
+        Log("match rules: defs %u to %u (older versions) left as they are: only %u are recorded", defs,
+            set->defCount - 1, MAX_RECIPE_DEFS);
+    if (!g_recipesExtended)
+    {
+        g_recipesWhy = "the match rules weapon enum (mp/recipes.def def 0) has no pack slots";
+        Log("match rules weapon enum: %s; the Create-a-Class lists are left as they are", g_recipesWhy);
+    }
+}
+
 // ---- stats guard ----
 
 struct ScrValue
@@ -1397,7 +1541,8 @@ const unsigned *const SCR_PARAMS = reinterpret_cast<const unsigned *>(0x83452C18
 
 typedef void (*SdGet_t)(const SdDef *def, void *buffer, const char *function);
 typedef void (*SdSet_t)(const SdDef *def, void *buffer, int flags, const char *function);
-Detour g_getDetour, g_setDetour;
+typedef int (*WeaponAllowed_t)(const char *weapon);
+Detour g_getDetour, g_setDetour, g_allowedDetour;
 bool g_guardInstalled = false;
 unsigned g_blockedLines = 0;
 
@@ -1602,6 +1747,15 @@ void SdSet_Hook(const SdDef *def, void *buffer, int flags, const char *function)
     g_setDetour.GetOriginal<SdSet_t>()(def, buffer, flags, function);
 }
 
+// The match rules' weapon check: a pack weapon is allowed without the lookup (the match rules cannot restrict it:
+// the game's restriction lists are stock), so a missing enum entry is never looked up (a fault in the game's lookup).
+int WeaponAllowed_Hook(const char *weapon)
+{
+    if (IsPackWeapon(weapon))
+        return 1;
+    return g_allowedDetour.GetOriginal<WeaponAllowed_t>()(weapon);
+}
+
 void InstallGuard()
 {
     // Only with a pack weapon added: a slot record without a loaded pack hooks nothing.
@@ -1611,9 +1765,13 @@ void InstallGuard()
     g_getDetour.Install();
     g_setDetour = Detour(reinterpret_cast<void *>(GUARD_CODE[1].address), SdSet_Hook);
     g_setDetour.Install();
+    g_allowedDetour = Detour(reinterpret_cast<void *>(GUARD_CODE[3].address), WeaponAllowed_Hook);
+    g_allowedDetour.Install();
     g_guardInstalled = true;
-    Log("stats guard on: getplayerdata, setplayerdata, getmatchdata and setmatchdata skip pack weapon names their data "
-        "has no entry for");
+    Log("stats guard on: getplayerdata, setplayerdata, getmatchdata, setmatchdata and getmatchrulesdata skip pack "
+        "weapon names their data has no entry for");
+    Log("match rules weapon check hooked (0x%08X): pack weapons are never restricted and never looked up there",
+        GUARD_CODE[3].address);
 }
 
 // ---- Create-a-Class lists (frame thread) ----
@@ -2460,6 +2618,15 @@ void ApplyMenus(const StringTableAsset *stats)
 {
     if (!g_added || !stats || !g_writes || !g_fills)
         return;
+    if (!g_recipesExtended)
+    {
+        // a listed pack weapon would be looked up in the match rules' weapon enum (Private Match), which lacks it
+        if (!g_recipesLogged)
+            MenuLog("Create-a-Class lists left as they are: %s",
+                    g_recipesWhy ? g_recipesWhy : "the match rules weapon enum has no pack slots");
+        g_recipesLogged = true;
+        return;
+    }
     const uint32_t *count = reinterpret_cast<const uint32_t *>(UI_MENU_COUNT);
     const uint32_t *menus = reinterpret_cast<const uint32_t *>(UI_MENUS);
     if (!Valid(count, 4) || !Valid(menus, 4u * UI_MENU_CAP))
@@ -2504,7 +2671,7 @@ void ApplyMenus(const StringTableAsset *stats)
                 g_fillCount - fillsBefore, g_arenaBytes - bytesBefore, g_arenaBytes, g_blocksTaken, ARENA_BLOCKS,
                 pagesBefore, TitlePagesFree(), TITLE_FLOOR_PAGES);
 }
-// The packs' block: every record in one piece of title memory (about 31 KB, 8 pages).
+// The packs' block: every record in one piece of title memory (about 38 KB, 10 pages).
 struct Carve
 {
     size_t at;
@@ -2526,6 +2693,9 @@ void DropBlock()
     g_state = nullptr;
     g_slotInstalled = nullptr;
     g_enumEntries = nullptr;
+    g_recipeEnums = nullptr;
+    g_recipeEntries = nullptr;
+    g_recipeEnumCount = 0;
     g_slotNames = nullptr;
     g_fallbackNames = nullptr;
     g_attachmentRefusal = nullptr;
@@ -2556,7 +2726,10 @@ bool Prepare()
     Carve c = {0};
     const size_t packs = c.Take<Pack>(MAX_PACKS), weapons = c.Take<Weapon>(MAX_WEAPONS),
                  state = c.Take<wp::StateEntry>(wp::MAX_SLOTS), installed = c.Take<bool>(wp::MAX_SLOTS),
-                 entries = c.Take<format::EnumEntry>(ENUM_CAPACITY), names = c.Take<const char *>(wp::MAX_SLOTS),
+                 entries = c.Take<format::EnumEntry>(ENUM_CAPACITY),
+                 recipeEnums = c.Take<RecipeEnum>(MAX_RECIPE_DEFS),
+                 recipeEntries = c.Take<format::EnumEntry>(MAX_RECIPE_DEFS * RECIPE_ENUM_CAPACITY),
+                 names = c.Take<const char *>(wp::MAX_SLOTS),
                  fallbacks = c.Take<char[wp::FIELD_CAPACITY]>(wp::MAX_SLOTS),
                  attachment = c.Take<char[96]>(MAX_WEAPONS), reason = c.Take<char[192]>(MAX_PACKS),
                  zones = c.Take<ZoneMemory>(MAX_ZONE_MEMORY), fills = c.Take<Fill>(MAX_FILLS),
@@ -2577,6 +2750,8 @@ bool Prepare()
     g_state = reinterpret_cast<wp::StateEntry *>(block + state);
     g_slotInstalled = reinterpret_cast<bool *>(block + installed);
     g_enumEntries = reinterpret_cast<format::EnumEntry *>(block + entries);
+    g_recipeEnums = reinterpret_cast<RecipeEnum *>(block + recipeEnums);
+    g_recipeEntries = reinterpret_cast<format::EnumEntry *>(block + recipeEntries);
     g_slotNames = reinterpret_cast<const char **>(block + names);
     g_fallbackNames = reinterpret_cast<char (*)[wp::FIELD_CAPACITY]>(block + fallbacks);
     g_attachmentRefusal = reinterpret_cast<char (*)[96]>(block + attachment);
@@ -2623,6 +2798,8 @@ void WeaponPacksRead()
     g_enum = nullptr;
     g_enumStock = nullptr;
     g_enumStockCount = 0;
+    g_recipesDone = g_recipesExtended = g_recipesLogged = false;
+    g_recipesWhy = nullptr;
     g_weaponField[0] = g_setupField[0] = '\0';
     g_classArrayCount = 0;
     g_playerDef = nullptr;
@@ -2726,6 +2903,7 @@ void WeaponPacksApply(OverrideFindAsset find, void *user, bool zonesSettled)
     if (InterlockedExchange(&g_scanChanged, 0))
         WriteState();
     ApplyEnum(e, stats, unlocks);
+    ApplyRecipes(find, user);
     ApplyMenus(stats);
 }
 
@@ -2942,6 +3120,7 @@ void WeaponPacksTeardown()
 {
     if (g_guardInstalled)
     {
+        g_allowedDetour.Remove();
         g_setDetour.Remove();
         g_getDetour.Remove();
     }
@@ -2966,6 +3145,19 @@ void WeaponPacksTeardown()
         __sync();
         g_enum->entries = g_enumStock;
         ++restored;
+    }
+    for (unsigned i = 0; g_recipeEnums && i < g_recipeEnumCount && i < MAX_RECIPE_DEFS &&
+                         Valid(&g_recipeEnums[i], sizeof(RecipeEnum));
+         ++i)
+    {
+        const RecipeEnum &r = g_recipeEnums[i];
+        if (r.e && Valid(r.e, sizeof(SdEnum)) && r.e->entries == r.entries)
+        {
+            r.e->entryCount = r.stockCount;
+            __sync();
+            r.e->entries = r.stock;
+            ++restored;
+        }
     }
     if (g_statsTable && g_statsCells && Valid(g_statsTable, sizeof(StringTableAsset)) &&
         g_statsTable->values == g_statsCells)

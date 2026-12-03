@@ -535,6 +535,16 @@ in the ... list`, a name the game has, a full table.
   list reads) and an unlock row at rank 0.
 - Each weapon gets an entry in the player data weapon list (a slot), so a class
   can be saved with it (see the slot policy below).
+- The match rules (`mp/recipes.def`, read in Private Match) keep their own
+  copy of that weapon list (`commonOption.weaponRestricted` and the default
+  classes' weapons). Each of its defs whose list is the player data list entry
+  for entry gets the same slots; any other def is left as it is (logged). The
+  Create-a-Class lists are filled only when the def the game reads (def 0) has
+  the slots: the menus check every listed weapon against the match rules, and
+  the game's lookup of a name the list does not have faults (an early test
+  build crashed there on opening a list in Private Match). The match rules'
+  weapon check is also hooked so a pack weapon is never looked up there: the
+  match rules cannot restrict a pack weapon.
 - Free slots of the Create-a-Class lists of its category are filled in memory:
   a used slot of the same list is copied with its weapon name swapped. A used
   slot is never changed. Only lists whose slots write the class weapon are
@@ -546,7 +556,7 @@ in the ... list`, a name the game has, a full table.
   forms). The copies come from title memory in 16 KB blocks and stop while
   fewer than 64 title pages (256 KB) would be left (`list ... left as it is:
   ... title memory is low`). The frontend has about 145 to 161 free title
-  pages on the console; the packs' records take 8 and the two table copies 47,
+  pages on the console; the packs' records take 10 and the two table copies 47,
   which is expected to leave about 40 pages (10 blocks, 160 KB) over the
   floor: about five lists is the expected figure, not yet confirmed in a
   console test, and the real number depends on the free title memory. Lists
@@ -562,8 +572,8 @@ in the ... list`, a name the game has, a full table.
   refused the unlock table copy at the frontend, and filled no list at
   all.)
 - Per-weapon stats are off for pack weapons: `getplayerdata`,
-  `setplayerdata`, `getmatchdata` and `setmatchdata` skip a pack weapon name
-  that their data has no entry for (`weaponStats`), so saved stats are never
+  `setplayerdata`, `getmatchdata`, `setmatchdata` and `getmatchrulesdata`
+  skip a pack weapon name that their data has no entry for (`weaponStats`), so saved stats are never
   touched. Weapon XP and weapon level (which unlock camos) do work: they are
   kept in the weapon's slot.
 
@@ -732,7 +742,7 @@ at the main menu:
   161 in the latest console runs): the game's own pool.
 
 So the weapon packs keep no records in the image and read nothing at plugin
-start. When `weapons_on` names something, the records (8 pages), the table
+start. When `weapons_on` names something, the records (10 pages), the table
 copies (47 pages) and the Create-a-Class copies are taken from the title pool,
 on the game's frame thread at the frontend, in whole pages (`[WeaponPacks] ...
 records: <n> bytes of title memory (title pages a -> b, system pages c -> d)`).

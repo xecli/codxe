@@ -783,6 +783,20 @@ inline int BuildWeaponEnum(const overrides_format::EnumEntry *entries, int count
     return n;
 }
 
+// True when two enums hold the same entries: the same count, and entry by entry the same string and index (both in
+// the game's sorted form). Another def's weapon enum (mp/recipes.def commonOption.weaponRestricted) gets the pack
+// slots only when it is the player data's enum entry for entry, so a slot index means the same weapon in both.
+inline bool SameEnumEntries(const overrides_format::EnumEntry *a, int countA, const overrides_format::EnumEntry *b,
+                            int countB)
+{
+    if (!a || !b || countA <= 0 || countA != countB)
+        return false;
+    for (int i = 0; i < countA; ++i)
+        if (!a[i].string || !b[i].string || a[i].index != b[i].index || std::strcmp(a[i].string, b[i].string) != 0)
+            return false;
+    return true;
+}
+
 // The string rule for filling a free menu slot from a used one. a is the used slot's string, b the free slot's string
 // at the same place, t the used slot's weapon name. When b is a with every t taken out, the slot's string is a with
 // every t replaced by the pack weapon's name (Fill). A string that differs otherwise belongs to its slot (its number,
