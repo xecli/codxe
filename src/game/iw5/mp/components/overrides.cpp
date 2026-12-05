@@ -1387,18 +1387,111 @@ bool StillOwned(const ImagePlan &plan)
 const char OWNER_LOST[] = "block moved/reassigned";
 const char OUTSIDE_GAME_MEMORY[] = "outside the game's image memory";
 
-// The game's image memory (TU24 0x82333150, at start): one physical block of 0x1B9E0000 bytes, its base kept at
-// 0x8388D1B0 (the zone memory pool, size 0x1B7E0000), the script memory pool after it (its base at 0x8388CEB8 =
-// base + 0x1B7E0000, 2 MB), and the image stream pool given the whole block (0x82408DC8(base, base + 0x1B9E0000)).
-// Every texture the game holds, loaded or streamed, lies in it. A texel write anywhere else (XAM, the system pool,
-// CodXe) is refused: true only when [at, at + bytes) lies wholly inside and the two bases agree.
+// The image stream pool's memory: every range the game gives it (0x82408DC8(start, end), the pool's add-range,
+// noted by PoolAddRange_Hook before the pool has it). The PMem block is only the first of them (PMem_Init,
+// 0x82333150). The game lends the pool more later: 64 KB physical pages one at a time (0x823331F0, 0x82333248: 40
+// of them, XPhysicalAlloc(0x10000, -1, 0, 0x20000404) each), the 5 MB block at 0x83780E70 (0x8231B278) and other
+// spare blocks of its own (0x8231C110, 0x8231C688). Those pages lie outside the PMem block (run 78 RS2: 512x512 body
+// images streamed to top blocks at BFE34000-BFEBA000, the PMem block ending at BFC50000), and a check against the
+// PMem block alone refused them, leaving that stream level stock. Adjacent ranges are merged; the table only grows
+// (reset per launch), and a range the game takes back can hold no block of a watched image (StillOwned checks the
+// image's record before every band).
+const unsigned MAX_POOL_RANGES = 192;
+struct PoolRange
+{
+    volatile unsigned start, end;
+};
+PoolRange g_poolRanges[MAX_POOL_RANGES];
+volatile LONG g_poolRangeCount = 0, g_poolRangeLock = 0, g_poolRangesDropped = 0, g_poolRangeCalls = 0;
+LONG g_poolRangesLogged = -1;
+typedef void (*PoolAddRange_t)(unsigned, unsigned);
+Detour PoolAddRange_Detour;
+bool g_poolRangeHooked = false;
+const unsigned PoolAddRangeCode[6] = {0x7D8802A6u, 0x9181FFF8u, 0xFBC1FFE8u, 0xFBE1FFF0u, 0x9421FF90u, 0x7C7F1B78u};
+
+void NotePoolRange(unsigned start, unsigned end)
+{
+    if (end <= start)
+        return;
+    while (InterlockedCompareExchange(&g_poolRangeLock, 1, 0) != 0)
+        ;
+    const LONG count = g_poolRangeCount;
+    bool merged = false;
+    for (LONG i = 0; i < count && !merged; ++i)
+    {
+        PoolRange &r = g_poolRanges[i];
+        if (start >= r.start && end <= r.end)
+            merged = true; // already held
+        else if (start == r.end)
+        {
+            r.end = end; // a reader sees the old end or the new one: both hold only pool memory
+            merged = true;
+        }
+        else if (end == r.start)
+        {
+            r.start = start;
+            merged = true;
+        }
+    }
+    if (!merged)
+    {
+        if (count < static_cast<LONG>(MAX_POOL_RANGES))
+        {
+            g_poolRanges[count].start = start;
+            g_poolRanges[count].end = end;
+            __sync();
+            InterlockedExchange(&g_poolRangeCount, count + 1);
+        }
+        else
+            InterlockedIncrement(&g_poolRangesDropped);
+    }
+    __sync();
+    InterlockedExchange(&g_poolRangeLock, 0);
+}
+
+void PoolAddRange_Hook(unsigned start, unsigned end)
+{
+    InterlockedIncrement(&g_poolRangeCalls);
+    NotePoolRange(start, end);
+    PoolAddRange_Detour.GetOriginal<PoolAddRange_t>()(start, end);
+}
+
+// Placed with the stream hook (constructor, before the title sets its pool up at PMem_Init).
+void InstallPoolRangeHook()
+{
+    g_poolRangeHooked = false;
+    void *const add = reinterpret_cast<void *>(0x82408DC8u);
+    if (!MmIsAddressValid(add) || std::memcmp(add, PoolAddRangeCode, sizeof(PoolAddRangeCode)) != 0)
+    {
+        Log("image stream pool hook off: unexpected code at 82408DC8 (texels are written only into the PMem block)");
+        return;
+    }
+    PoolAddRange_Detour = Detour(add, PoolAddRange_Hook);
+    g_poolRangeHooked = PoolAddRange_Detour.Install();
+}
+
+// The game's image memory: the PMem block (TU24 0x82333150, at start: one physical block of 0x1B9E0000 bytes, its
+// base kept at 0x8388D1B0 (the zone memory pool, size 0x1B7E0000), the script memory pool after it (its base at
+// 0x8388CEB8 = base + 0x1B7E0000, 2 MB), the image stream pool given the whole block), and every other range the game
+// gave the image stream pool (g_poolRanges). Every texture the game holds, loaded or streamed, lies in them. A texel
+// write anywhere else (XAM, the system pool, CodXe) is refused: true only when [at, at + bytes) lies wholly inside
+// one of them (the PMem block: and the two bases agree).
 bool GameMemoryHolds(const void *at, unsigned bytes)
 {
     // (the title's own data: mapped while the title runs; the refusal is logged by the write's caller)
     const unsigned b = *reinterpret_cast<const unsigned *>(0x8388D1B0u), a = reinterpret_cast<unsigned>(at);
     const unsigned BLOCK = 0x1B9E0000u;
-    return b && *reinterpret_cast<const unsigned *>(0x8388CEB8u) == b + 0x1B7E0000u && a >= b && bytes <= BLOCK &&
-           a - b <= BLOCK - bytes;
+    if (b && *reinterpret_cast<const unsigned *>(0x8388CEB8u) == b + 0x1B7E0000u && a >= b && bytes <= BLOCK &&
+        a - b <= BLOCK - bytes)
+        return true;
+    const LONG count = g_poolRangeCount;
+    for (LONG i = 0; i < count; ++i)
+    {
+        const unsigned start = g_poolRanges[i].start, end = g_poolRanges[i].end;
+        if (a >= start && end > start && bytes <= end - start && a - start <= end - start - bytes)
+            return true;
+    }
+    return false;
 }
 
 // Every level the texture and the file have (fileLevels: the file's levels from the loaded size on), the packed mip
@@ -2800,6 +2893,24 @@ void LogImageSummaries()
     if (now - g_summaryTick < 60000u)
         return;
     g_summaryTick = now;
+    const LONG ranges = g_poolRangeCount;
+    if (ranges != g_poolRangesLogged)
+    {
+        // What GameMemoryHolds accepts besides the PMem block, when it changed.
+        g_poolRangesLogged = ranges;
+        unsigned bytes = 0, lowest = ~0u, highest = 0;
+        for (LONG r = 0; r < ranges; ++r)
+        {
+            const unsigned start = g_poolRanges[r].start, end = g_poolRanges[r].end;
+            bytes += end - start;
+            lowest = start < lowest ? start : lowest;
+            highest = end > highest ? end : highest;
+        }
+        PlacesLog("image stream pool: %ld range(s) noted from %ld add(s), %u KB, %08X-%08X (%ld not noted: table full); "
+                  "texels are written only inside them",
+                  ranges, static_cast<long>(g_poolRangeCalls), bytes / 1024u, ranges ? lowest : 0u, highest,
+                  static_cast<long>(g_poolRangesDropped));
+    }
     for (unsigned i = 0; i < g_imageCount; ++i)
     {
         ImageOverride &o = g_images[i];
@@ -3225,6 +3336,12 @@ void ResetForLaunch()
     g_streamHooked = false;
     g_headerHooked = false;
     g_expImages = 0;
+    // The image stream pool's ranges were the earlier title's.
+    InterlockedExchange(&g_poolRangeCount, 0);
+    InterlockedExchange(&g_poolRangeLock, 0);
+    InterlockedExchange(&g_poolRangesDropped, 0);
+    InterlockedExchange(&g_poolRangeCalls, 0);
+    g_poolRangesLogged = -1;
     InterlockedExchange(&g_streamHookBusy, 0);
     InterlockedExchange(&g_imagesLive, 0);
     InterlockedExchange(&g_imageInside, 0);
@@ -3658,6 +3775,8 @@ Overrides::Overrides()
     // runs on a system thread, so a block taken here comes out of the system pool, which the dashboard, the guide and
     // Xbox Live sign-in share; the title pool is not this thread's to take from.)
     InstallStreamHook();
+    if (g_streamHooked)
+        InstallPoolRangeHook();
     InstallHeaderHook();
     {
         MemoryCounters counters = {};
@@ -3768,6 +3887,9 @@ Overrides::~Overrides()
         StreamFlush_Detour.Remove();
         SetStreamPart_Detour.Remove();
     }
+    if (g_poolRangeHooked)
+        PoolAddRange_Detour.Remove();
+    g_poolRangeHooked = false;
     if (g_headerHooked)
         HeaderBuild_Detour.Remove();
     g_headerHooked = false;
