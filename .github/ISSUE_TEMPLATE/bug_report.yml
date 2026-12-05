@@ -12,7 +12,7 @@ body:
     attributes:
       label: CodXe IW5 version and build string
       description: The release (for example iw5-v1.0.0) and the build string from the first line of codxe.log.
-      placeholder: iw5-v1.0.0, r628-g5d2a9106
+      placeholder: iw5-v1.0.0, then the first line of codxe.log
     validations:
       required: true
   - type: input

@@ -105,7 +105,7 @@ Upstream CoD Xe already supports Modern Warfare 3 TU24 multiplayer. CodXe IW5 bu
 |---|---|---|
 | Scripts | GSC loader for loose compiled scripts | New scripts from a mod's `mod.ff`; loose `.gscbin` files replace stock scripts or add new ones that other scripts can call; `replacefunc` and `cmdexec`; a loose replacement may be longer than the stock script |
 | GSC functions | Bot control, file functions, client and entity flags | The same; file functions also look in the base mods, and a new file is made in the calling script's mod folder |
-| Mods | One active mod in `_codxe\mods\` | One active mod and up to four base mods in `_codxe\games\iw5\mods\`; rawfiles, string tables, images and `mod.ff` |
+| Mods | One active mod in `_codxe\games\<game>\mods\` | One active mod and up to four base mods in `_codxe\games\iw5\mods\`; rawfiles, string tables, images and `mod.ff` |
 | Custom maps | No | `usermaps` folders, a **CUSTOM MAPS** row with previews, game modes per map |
 | Modes and menus | Rocket jumps | Rocket jumps, Global Thermonuclear War, menu texts, optional menu theme and background |
 | Hosting | No | Freed bot slots, no snapshots for bots, smoother hosting, larger asset pools, material planner |
@@ -255,7 +255,8 @@ that turns on the theme and fonts. Each part can be removed on its own. See
 - New scripts in `mod.ff` (under `scripts/`) share 64 scripts and 384 KB of script memory across all loaded mods. Over
   that limit, the mod whose scripts do not fit is not run.
 - Loose `.gscbin` scripts: at most 64 per launch. A longer replacement or a script no zone carries must leave 256 KB of
-  the game's 2 MB script memory free. Both were tested on a console.
+  the game's 2 MB script memory free. Added loose scripts were tested on a console; a loose replacement longer than
+  the stock script was not.
 - Technique sets cannot be replaced. Rawfiles without a `/` in their name (such as `default_mp.cfg`) work only as loose
   files, not in `mod.ff`.
 - Not supported yet: `autoexec.cfg` or `mod.cfg`, loose translation files, per-map config files and scripts.

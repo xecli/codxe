@@ -65,8 +65,7 @@ From an earlier CodXe IW5 or from upstream CoD Xe:
 2. Copy the new `_codxe` folder over the old one. Your `codxe.json` and the `mods\`, `usermaps\` and `images\`
    folders stay.
 3. Restart the console. The plugin stays loaded across games, so a new `codxe.xex` is used only after a restart.
-4. Mods made for upstream CoD Xe as loose `.gscbin` scripts that add new scripts (the first Xbox Bot Warfare port,
-   for example): CodXe IW5 adds a `.gscbin` whose name no zone carries when the first map of a launch loads
+4. Mods made for upstream CoD Xe as loose `.gscbin` scripts that add new scripts: CodXe IW5 adds a `.gscbin` whose name no zone carries when the first map of a launch loads
    ([Mod folder](iw5.md#mod-folder)). Upstream's `codjumper` mod works this way: its replaced `war.gscbin` calls the
    added `maps/mp/gametypes/cj.gscbin`. Included here with the vector flag bytes of its two scripts fixed (3 bytes in
    all), it was tested on a console with this release on 2026-12-04: save, load and UFO mode work.
@@ -95,7 +94,10 @@ Most answers are in `_codxe\games\iw5\codxe.log`: search it for the map or mod n
   no `codxe.log`). Check that the `launch.ini` line points at the real path of `codxe.xex`, that the line is in the
   `[Plugins]` section and that your dashboard loads plugins. In Xenia Canary, check `allow_plugins = true` and that
   `plugins\415608CB\_codxe\codxe.xex` and `plugins\415608CB\plugins.toml` exist.
-- **"Unsupported game build. Check the codxe log."** The game is not on title update 24. Install TU24
+- **"Unsupported game build. Check the codxe log."** Shown when MW3's single-player part (`default.xex`) starts,
+  for example when the game starts from the dashboard: CodXe IW5 runs only in multiplayer, so this is expected and
+  no `codxe.log` is written yet. Choose Multiplayer; on title update 24 it then loads as usual. If the toast comes
+  when multiplayer starts, the game is not on title update 24: install TU24
   ([Installing title updates](title-updates.md)) and make sure no other title update is active.
 - **No CUSTOM MAPS row.** The row is shown only when at least one map is listed; the Private Match description then
   reads "with <n> custom maps!" instead of "You have 0 custom maps". Each map needs its own folder,
