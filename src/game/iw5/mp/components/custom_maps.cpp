@@ -216,8 +216,8 @@ extern "C" void LoaderPartyStart()
     if (decision == 1)
         iw5_normal_file::StandaloneStart(0);
     if (decision)
-        return; // 2: a catalog map in a mode its map.arena does not list, or Global Thermonuclear War on a map
-                // without a nuke site; refused before anything loads
+        return; // 2: a catalog map in a mode its map.arena does not list, or Global Thermonuclear War without its
+                // served script or on a map without a nuke site; refused before anything loads
     PartyStartOriginal();
 }
 

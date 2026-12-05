@@ -97,8 +97,9 @@ void OverridesApplyMatchRulesGametypes(OverrideFindAsset find, void *user);
 void OverridesApplyGametypeList(OverrideFindAsset find, void *user);
 // Whether the game will run the gtnw script CodXe serves (mods\gtnw, or a loaded mod's): the overrides
 // module is on and gtnw.gscbin was read and accepted at start. The same for the whole launch. Without it
-// OverridesApplyGametypeList leaves gtnw out of the server's list, so the server runs dm for it instead of the
-// game's own gtnw script (which hangs the load); the mode row, match rules entry and menu zone are as always.
+// OverridesApplyGametypeList leaves gtnw out of the server's list, so the server would run dm for it instead of the
+// game's own gtnw script (which hangs the load), and the custom-map start hook refuses a lobby start of gtnw with a
+// notification; the mode row, match rules entry and menu zone are as always.
 bool OverridesGtnwScriptServed();
 // A camo set picture (camo_set.cpp; constructor only). False when a mod or the images folder carries that image, or
 // when the camo set's 26 images are used up.

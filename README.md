@@ -162,7 +162,7 @@ games are built from the same source; only Modern Warfare 3 was tested for this 
 
 | Feature | Details |
 |---|---|
-| Global Thermonuclear War | `gtnw` is offered in **Alternate game modes** (a seventh slot from CodXe IW5's menu zone). The lobby refuses maps without a nuke site; `mapsites.txt` lists them and can be edited. The mode itself is in the Starter Pack. [Global Thermonuclear War](docs/iw5.md#global-thermonuclear-war) |
+| Global Thermonuclear War | `gtnw` is offered in **Alternate game modes** (a seventh slot from CodXe IW5's menu zone). The lobby refuses maps without a nuke site; `mapsites.txt` lists them and can be edited. The mode itself is in the Starter Pack; without it the lobby refuses a start in the mode. [Global Thermonuclear War](docs/iw5.md#global-thermonuclear-war) |
 | Menu texts | The Xbox LIVE menu side panel and ticker show the CodXe IW5 release, the number of custom maps and the active mod. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
 | Menu theme | `"menu_theme": "codxe"` recolours every frontend menu; without it the menus keep the stock colours. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
 | Menu background | DDS files in `_codxe/games/iw5/images/` replace menu images. [Images folder](docs/iw5.md#images-folder) |
@@ -212,6 +212,12 @@ background and promo panel picture, two small test rooms for mods and bots (`use
   folder now replaces a sky: a cube image, which loose images refused before (`not a 2D image`). The file must be a cube
   DDS with all six faces and the stock sky's size and format; it counts toward the 32 loose images. `imagedump` writes
   a sky as a cube DDS. See [Images](docs/iw5.md#mod-folder) and [Images folder](docs/iw5.md#images-folder).
+- **Global Thermonuclear War without the Starter Pack** (*pending console test*). Symptom: with `mods/gtnw` missing
+  (or its `gtnw.gscbin` refused), picking the mode started a Free-for-all match. Cause: the server's gametype list
+  leaves `gtnw` out when its script is not served, and the server runs Free-for-all for a mode not in that list. Fix:
+  the lobby now refuses the start before anything loads, with the notification "Global Thermonuclear War: not
+  available"; the lobby stays and another mode starts as usual. See
+  [Global Thermonuclear War](docs/iw5.md#global-thermonuclear-war).
 
 ## Known limits
 

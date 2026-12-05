@@ -989,7 +989,8 @@ not need to be listed in `codxe.json`. Only the mode script and `mapsites.txt`
 are taken from it, so the mode does not change anything else. The script is
 served like a mod's `.gscbin`; a loaded mod that carries its own
 `maps/mp/gametypes/gtnw.gscbin` wins. Removing the folder removes the mode's
-script: the mode is then still listed but starts as Free-for-all (see below).
+script: the mode is then still listed, but a start in it is refused in the
+lobby (see below).
 
 For this release the old places are still read when the mod folder does not
 have the file: `_codxe/games/iw5/scripts/maps/mp/gametypes/gtnw.gscbin` and
@@ -1003,10 +1004,18 @@ Each list is changed only when the loaded copy is the TU24 one and has no
 - **The script must be served.** The game's own `gtnw` script does not start a
   match; the load hangs. So the server's gametype list gets `gtnw` only when
   `overrides` is on and `gtnw.gscbin` was read at start. Without it the mode
-  is still shown, but a match starts as Free-for-all. The log then says
-  `gtnw left out of the server's gametype list: its script is not served (<reason>); it starts Free-for-all`,
-  and the description in the menu gets a red line "Not available: its script is
-  not loaded."
+  is still shown, and the description in the menu gets a red line "Not
+  available: its script is not loaded." Starting a match in it is refused
+  before anything loads, on every map (custom maps too): a notification says
+  "Global Thermonuclear War: not available" and the lobby stays as it is; pick
+  another mode and start again. Private Match, System Link and Split Screen
+  follow the same rule. The log says
+  `gtnw left out of the server's gametype list: its script is not served (<reason>); a gtnw start is refused in the lobby`,
+  and each refused start adds
+  `gtnw-start map=<map> script=not served start=refused (the lobby stays; nothing loads)`.
+  (*Pending console test.* Before this change such a start ran as
+  Free-for-all. The refusal comes from the custom-map start hook; if the
+  `custommaps` module is left out, the server still runs Free-for-all for it.)
 - **The map needs a nuke site.** A map needs an entity with the targetname
   `gtnw_zone` for the nuclear strike crate. Of the stock maps, Terminal has one
   that can be played. Liberation has one too, but outside the playable area.

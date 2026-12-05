@@ -3407,15 +3407,18 @@ const char *GtnwScriptMissing()
 }
 
 // True when the server may run gtnw. The game's own gtnw script does not get a match started (the load hangs), so
-// without the served script gtnw stays out of the server's gametype list: the server then runs dm for it, as it does
-// for any gametype not in the list. The menu zone, mode row and match rules entry do not depend on this.
+// without the served script gtnw stays out of the server's gametype list: the server would run dm for it, as it does
+// for any gametype not in the list. A lobby start of gtnw is refused before that, with a notification
+// (PickerGtnwUnavailable in the custom-map start hook). The menu zone, mode row and match rules entry do not depend
+// on this.
 bool GtnwOffered()
 {
     const char *const missing = GtnwScriptMissing();
     if (!missing)
         return true;
     if (!g_gtnwMissingLogged)
-        Log("gtnw left out of the server's gametype list: its script is not served (%s); it starts Free-for-all",
+        Log("gtnw left out of the server's gametype list: its script is not served (%s); a gtnw start is refused in "
+            "the lobby",
             missing);
     g_gtnwMissingLogged = true;
     return false;

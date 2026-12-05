@@ -3312,15 +3312,34 @@ unsigned PickerScannedPartyStart(const char *map)
 // listed when its entities are read. A map the record holds with 0 is refused here, before anything loads, with a
 // message, like a catalog map in a mode its map.arena does not list. A map the record does not hold yet starts;
 // the overrides module ends that start when the entities turn out to have no nuke site, and the map is in the
-// record from then on. Without the served gtnw script the server runs Free-for-all for gtnw: not refused.
+// record from then on. Without the served gtnw script (the mode folder mods\gtnw is missing, its gtnw.gscbin was
+// refused, or the overrides module is off) the mode is still listed, but the server would run Free-for-all for it
+// (gtnw is not in its gametype list): such a start is refused here too, before anything loads, for every map,
+// catalog maps included (PickerStartDecision asks this first). The lobby stays; another mode starts as usual.
 unsigned PickerGtnwStartLines = 0u;
+bool PickerGtnwMode()
+{
+    native_picker::StartString mode = {};
+    return (PickerPartyGametype(mode) || PickerString("ui_gametype", 0x836E5ACCu, 15u, mode)) &&
+           !std::strcmp(mode.text, "gtnw");
+}
+bool PickerGtnwUnavailable(const char *map)
+{
+    if (!StaticActive || !map || !map[0] || ::iw5::mp::OverridesGtnwScriptServed() || !PickerGtnwMode())
+        return false;
+    if (PickerGtnwStartLines < 32u)
+    {
+        ++PickerGtnwStartLines;
+        DbgPrint("[codxe][IW5][CustomMaps] gtnw-start map=%s script=not served start=refused (the lobby stays; "
+                 "nothing loads)\n",
+                 map);
+    }
+    PickerNotify("Global Thermonuclear War: not available");
+    return true;
+}
 bool PickerGtnwRefused(const char *map)
 {
-    if (!StaticActive || !map || !map[0] || !::iw5::mp::OverridesGtnwScriptServed())
-        return false;
-    native_picker::StartString mode = {};
-    if (!(PickerPartyGametype(mode) || PickerString("ui_gametype", 0x836E5ACCu, 15u, mode)) ||
-        std::strcmp(mode.text, "gtnw"))
+    if (!StaticActive || !map || !map[0] || !::iw5::mp::OverridesGtnwScriptServed() || !PickerGtnwMode())
         return false;
     const int site = ::iw5::mp::OverridesMapNukeSite(map);
     if (PickerGtnwStartLines < 32u)
@@ -3334,8 +3353,9 @@ bool PickerGtnwRefused(const char *map)
     PickerNotify(::iw5::mp::OverridesNoNukeSiteText());
     return true;
 }
-// The decision of every start: the catalog's (PickerScannedPartyStart), then, for a map that goes to the game's own
-// start, the nuke site check. 0 the game's own start, 1 the custom start, 2 refused: nothing loads.
+// The decision of every start: Global Thermonuclear War without its served script (any map), the material budget,
+// the catalog's (PickerScannedPartyStart), then, for a map that goes to the game's own start, the nuke site check.
+// 0 the game's own start, 1 the custom start, 2 refused: nothing loads.
 // The name a player knows a map by: the catalog row's title for a catalog map, else the translated longname of the
 // game's map table entry (0x836EE5B0: count at +0x35B4, entries of 0xA78 bytes from 0x836F1B68: longname key +0,
 // 32 bytes; map name +0x20, 16 bytes; filled from the .arena files by 0x822EA680), else the map's own name.
@@ -3393,6 +3413,8 @@ bool PickerMaterialRefused(const char *map)
 }
 unsigned PickerStartDecision(const char *map)
 {
+    if (PickerGtnwUnavailable(map))
+        return 2u;
     if (PickerMaterialRefused(map))
         return 2u;
     const unsigned decision = PickerScannedPartyStart(map);
