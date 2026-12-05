@@ -56,7 +56,7 @@ const size_t MAX_CUBE_FILE_BYTES = 8u << 20;
 const size_t MAX_LOADED_BYTES = 8u << 20; // all rawfiles and string tables together
 // The image cache's budget (OverridesImageCacheWanted): title memory from the top of the game's pool, never the
 // system pool. The game's pool had 66 MB free at the frontend and 164 MB in a match with the 26-image reskin mod
-// (14 MB of files) in run 78; a file that would go over the budget is read from the hard drive as before.
+// (14 MB of files) in console tests; a file that would go over the budget is read from the hard drive as before.
 const unsigned IMAGE_CACHE_MAX_BYTES = 16u << 20;
 const unsigned IMAGE_CACHE_ALIGN = 128u; // each file's bytes start on a 128-byte line
 const unsigned MAX_CELLS = 16384;
@@ -1537,7 +1537,7 @@ const char OUTSIDE_GAME_MEMORY[] = "outside the game's image memory";
 // noted by PoolAddRange_Hook before the pool has it). The PMem block is only the first of them (PMem_Init,
 // 0x82333150). The game lends the pool more later: 64 KB physical pages one at a time (0x823331F0, 0x82333248: 40
 // of them, XPhysicalAlloc(0x10000, -1, 0, 0x20000404) each), the 5 MB block at 0x83780E70 (0x8231B278) and other
-// spare blocks of its own (0x8231C110, 0x8231C688). Those pages lie outside the PMem block (run 78 RS2: 512x512 body
+// spare blocks of its own (0x8231C110, 0x8231C688). Those pages lie outside the PMem block (seen: 512x512 body
 // images streamed to top blocks at BFE34000-BFEBA000, the PMem block ending at BFC50000), and a check against the
 // PMem block alone refused them, leaving that stream level stock. Adjacent ranges are merged; the table only grows
 // (reset per launch), and a range the game takes back can hold no block of a watched image (StillOwned checks the
@@ -2033,7 +2033,7 @@ unsigned char BlockHash(const unsigned char *bytes, unsigned size)
 
 // Where a write takes the file's bytes from: the image cache (data: the whole file) or the open file. The stream hook
 // and the frame thread read the hard drive only for a file the cache does not hold: in a match the game's own
-// streaming keeps the drive busy, and single 16 KB reads took up to 160 ms there (run 78), on the stream thread
+// streaming keeps the drive busy, and single 16 KB reads took up to 160 ms there in console tests, on the stream thread
 // inside the hook or on the frame thread.
 struct ImageSource
 {

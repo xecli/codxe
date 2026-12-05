@@ -24,7 +24,7 @@ Credits
 
 Fixes
 -----
-- v0.1.0-beta.1: HUD, script and objective text was about a fifth smaller than
+- v1.0.0: HUD, script and objective text was about a fifth smaller than
   stock on a TV. Cause: the three HUD fonts were drawn at 0.8 of their size,
   as the menu fonts are. Fix: hudSmallFont, hudBigFont and objectiveFont are
   drawn at full size.

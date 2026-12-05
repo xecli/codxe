@@ -12,6 +12,9 @@ Supported features include:
 - CoD4-style rocket jumps.
 - Development tools: frame-time overlay, command mailbox, diagnostics switch.
 
+Coming from Plutonium on the PC? [Coming from Plutonium](https://xecli.github.io/OpenAssetTools/guide/from-plutonium/) lists what works
+differently on the console: folders, scripts, mods, maps, files and limits.
+
 ## Installation / folder layout
 
 See [install.md](install.md) for setup. CodXe IW5 keeps its data in `_codxe/games/iw5/`:
@@ -66,7 +69,7 @@ active mod folder.
 Map folder names are at most 31 characters; a longer one is not listed and a
 notice names it.
 
-*Not yet tested on a console.* Common mistakes get a notice of their own, at most one per kind per launch,
+Common mistakes get a notice of their own, at most one per kind per launch,
 when the main menu is up (with the Live memory check): a broken `codxe.json`,
 an `active_mod` or `base_mods` folder that does not exist, a `mod.ff` that is
 not an Xbox MW3 fastfile (not loaded), and a usermaps folder missing
@@ -96,7 +99,7 @@ With CodXe IW5 running, the Xbox Live menu shows CodXe IW5 texts in place of the
   value is set once; the game's own online write of it is switched off while CodXe IW5 is loaded);
 - the footer ticker shows CodXe IW5 entries only, in the six entry slots of the
   stock feed and one at a time as the stock entries are: the release version (for example
-  "CodXe IW5 v0.1.0-beta.1"; the build string is in codxe.log) with the number of
+  "CodXe IW5 v1.0.0"; the build string is in codxe.log) with the number of
   custom maps, the active mod on a line of its own with its full name, and a few
   CodXe IW5 credits.
 
@@ -196,7 +199,7 @@ Mod folder names are at most 42 characters, map folder names at most 31.
   is refused and written to the debug output. Every 60 s the log has a
   summary line per image: writes, refusals, failed checks, and
   "levels N of M" for the last write.
-  - **Skies (cube images).** *Not yet tested on a console.* A sky is a cube image:
+  - **Skies (cube images).** A sky is a cube image:
     six square faces. `images/<sky image name>.dds` replaces it when the file
     is a cube DDS (legacy header, `DDSCAPS2_CUBEMAP` with all six faces, in
     the standard order +X, -X, +Y, -Y, +Z, -Z, each face with its levels) with
@@ -264,8 +267,8 @@ Mod folder names are at most 42 characters, map folder names at most 31.
   arguments it dumps the images listed in the active mod's `imagedump.txt`
   (one name per line). Names are 1 to 63 characters of letters, digits and
   `_ ~ $ - . ,`. A streamed image is dumped at the size that is loaded at
-  that moment. A cube image (a sky) is dumped as a cube DDS, six faces.
-  *Not yet tested on a console.*
+  that moment. A cube image (a sky) is dumped as a cube DDS, six faces
+  (dumping a cube image is *not tested on a console*).
 - **`mod.ff`.** An ordinary fastfile built with OpenAssetTools, loaded once at
   the menu, admitted without a signature like usermap fastfiles.
   - **Materials.** A match holds at most 4704 materials, and the renderer
@@ -280,19 +283,19 @@ Mod folder names are at most 42 characters, map folder names at most 31.
     the budget and which log lines give the numbers.
 - `<script name>.gscbin` (a gsc-tool binary for the Xbox 360) replaces the
   script of that name, or adds it when no zone carries that name, as on
-  Plutonium (adding: *not yet tested on a console*). Files that are not a gsc-tool binary are refused and written to
+  Plutonium. Files that are not a gsc-tool binary are refused and written to
   the debug output.
   - The game keeps script code in a fixed 2 MB memory region (script memory),
     and a script must lie in it. A replacement that is not longer than the
     zone's script is copied over the zone script's own bytecode when the zone
     registers it. The log says `[Usermaps] script <name> served from the mod`.
-  - *Not yet tested on a console.* A longer replacement is copied into script memory of its own. For a map or
+  - A longer replacement is copied into script memory of its own. For a map or
     menu zone this happens when the zone registers the script, and the memory
     goes with the zone. For a zone that stays loaded (`common_mp`, `patch_mp`,
     a `mod.ff`) it happens when the first map of the launch loads, once.
     The log says `[Overrides] script <name> replaced: <n> bytes of bytecode,
     longer than the zone's <n>; placed in the script arena ...`.
-  - *Not yet tested on a console.* A script name no loaded zone carries (for example
+  - A script name no loaded zone carries (for example
     `maps/mp/gametypes/cj.gscbin`, which a replaced `war.gscbin` calls) is
     added as a script asset of its own when the first map of the launch loads.
     It stays for the launch. The log says `[Overrides] script <name> added as
@@ -324,8 +327,7 @@ Mod folder names are at most 42 characters, map folder names at most 31.
 A script that replaces no stock script goes into `mod.ff` as a script file
 named `scripts/<name>`. CodXe IW5 runs such scripts at each map start.
 
-A loose `.gscbin` whose name no zone carries is also added (*not yet tested
-on a console*; see
+A loose `.gscbin` whose name no zone carries is also added (see
 [Mod folder](#mod-folder)), but nothing runs it on its own: a stock script
 or one of the mod's scripts must call it, as `war.gscbin` calls
 `maps\mp\gametypes\cj::main()` in the codjumper example.
@@ -406,7 +408,7 @@ bot mod.
   runs later wins, as within one mod.
 - **`openfile`.** A path is looked up in the active mod's folder first, then
   in the base mods in list order; the first folder that has the file is used,
-  for reading and for writing. *Not yet tested on a console:* a file no mod has is made (for writing or
+  for reading and for writing. A file no mod has is made (for writing or
   appending) in the folder of the mod whose script called `openfile`: a script
   from that mod's `mod.ff` or one of its `.gscbin` files. Missing folders such
   as `scriptdata/` are created. So a base mod finds and keeps its data in its
@@ -438,7 +440,7 @@ order differs (later wins). Two routes, which can be mixed in one mod:
 | Route | Replaces | Rule |
 |---|---|---|
 | `mod.ff` asset of the stock name | every asset type except technique sets and rawfiles whose name has no `/` | the game's own asset link, as on PC: a `mod.ff` is loaded at the menu with mode 1, which lets its asset take the place of a loaded asset of that name; zones the game loads later (the map zones, `ui_mp`) do not take it back, except for light defs and impact effects (below) |
-| Loose file in the mod folder | rawfiles (any name), string tables (`.csv`), image pixels (`images/<name>.dds`), scripts (`<name>.gscbin`, stock or new) | CodXe IW5 puts the file into the asset when its zone registers it; a script no zone carries is added at the first map (*not yet tested on a console*) |
+| Loose file in the mod folder | rawfiles (any name), string tables (`.csv`), image pixels (`images/<name>.dds`), scripts (`<name>.gscbin`, stock or new) | CodXe IW5 puts the file into the asset when its zone registers it; a script no zone carries is added at the first map |
 
 - **Order.** Base mods in list order, then the active mod; the later one wins
   in both routes. For `mod.ff` assets this is the game's link: an asset of a
@@ -529,7 +531,8 @@ and are read when the game starts. They are written from the first frontend
 frame, before custom maps are ready. An image the active mod or a base mod
 also carries is taken from the mod.
 
-Loose `.dds` files are limited to 32 per launch, counted across all folders in
+Loose `.dds` files are limited to 256 per launch (45 at once were tested on a
+console), counted across all folders in
 the order they are read:
 
 1. the active mod's folder;
@@ -546,7 +549,7 @@ left out (`images: <n> file(s) found; 32 have write states ...`). Images built i
 have no count limit (40 of 40 loaded on the console); put large image sets
 there instead.
 
-Sky files (cube images) count toward the 32 as well: copy only the skies of
+Sky files (cube images) count toward the 256 as well: copy only the skies of
 the maps you want.
 
 ## Weapon packs (test feature)
@@ -1039,7 +1042,7 @@ free of console types.
 
 ## Kill feed
 
-*Not yet tested on a console.* The kill feed is the list of kills at the bottom left
+The kill feed is the list of kills at the bottom left
 (`<attacker> [weapon icon] <victim>`). Its look is set in `codxe.json`, in one
 place. Everything here is drawn on your own screen only: nothing is sent to
 other players, and nothing is allocated while you play.
@@ -1199,8 +1202,7 @@ Each list is changed only when the loaded copy is the TU24 one and has no
   `gtnw left out of the server's gametype list: its script is not served (<reason>); a gtnw start is refused in the lobby`,
   and each refused start adds
   `gtnw-start map=<map> script=not served start=refused (the lobby stays; nothing loads)`.
-  (*Not yet tested on a console.* Before this change such a start ran as
-  Free-for-all. The refusal comes from the custom-map start hook; if the
+  (The refusal comes from the custom-map start hook; if the
   `custommaps` module is left out, the server still runs Free-for-all for it.)
 - **The map needs a nuke site.** A map needs an entity with the targetname
   `gtnw_zone` for the nuclear strike crate. Of the stock maps, Terminal has one
@@ -1799,8 +1801,8 @@ The README lists the main limits; this is the full list.
   the limit; a start that skips the lobby (a map rotation or a map vote) can still hit the game's error.
 - New scripts in `mod.ff` share 64 scripts and 384 KB of script memory across all loaded mods. Loose `.gscbin`
   scripts that are longer than the stock script, or that no zone carries, are placed in script memory and must leave
-  256 KB of it free; at most 64 loose scripts per launch. Longer and added loose scripts are *not yet tested on a
-  console*.
+  256 KB of it free; at most 64 loose scripts per launch. A loose script longer than the stock script is *not tested
+  on a console*; added loose scripts are.
 - The other games CoD Xe supports are built from the same source but **were not tested on a console for this
   release**. Please report a problem in another game here, not upstream.
 - Xenia Canary was not tested for this release.
@@ -1819,12 +1821,6 @@ The README lists the main limits; this is the full list.
     and classes with pack weapons then spawn with the M4A1 and USP .45.
 - Camo sets (`camos/`) are a test feature: documented in [Camos](#camos), not fully tested on a console for
   this release.
-- **Killstreak icons on the host.** After you change your killstreaks, or play a default class (for example the LMG
-  class with Counter-UAV, Recon Drone and Remote Turret), the d-pad pictures of the console that hosts can still show
-  other streaks (for example Care Package and Reaper). The server sends a player's d-pad data only where its own copy
-  changed, so a copy on the host that differs from the server's is not corrected. The streaks you earn are the ones
-  your class has. A fix is in and not yet tested on a console (CX-148): once a second the server sends the killstreak
-  part of each player's data again, and `codxe.log` has one `[IW5][Stats] killstreak pictures:` line per map.
 - **Killstreak tables.** The class script lists a class's streaks by kill cost, so two streaks with the same cost in
   one class keep only one of them. In a replaced killstreak table, give every streak its own kill cost.
 - **Install a new `codxe.xex`, then reboot.** CodXe IW5 stays loaded when MW3 exits to Aurora, so a new plugin file is

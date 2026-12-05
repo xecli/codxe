@@ -1,7 +1,7 @@
 # Installing CodXe IW5 for Modern Warfare 3 (IW5)
 
 CodXe IW5 supports Modern Warfare 3 multiplayer on **TU24**. Download the latest release zip (for this release
-`codxe-iw5-v0.1.0-beta.1.zip`) from the [releases page](https://github.com/xecli/codxe/releases) and extract it.
+`codxe-iw5-v1.0.0.zip`) from the [releases page](https://github.com/xecli/codxe/releases) and extract it.
 The archive contains:
 
 ```text
@@ -130,7 +130,7 @@ Most answers are in `_codxe\games\iw5\codxe.log`: search it for the map or mod n
 
 ### What the notices mean
 
-*Not yet tested on a console* (in the source after v0.1.0-beta.1). CodXe IW5 shows a notice for a common mistake
+CodXe IW5 shows a notice for a common mistake
 instead of ignoring it. Each kind is shown at most once per launch,
 when the main menu is up, and has a line in `codxe.log` starting `[codxe][Notice]`; the log line before it says more.
 
