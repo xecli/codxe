@@ -314,8 +314,9 @@ inline size_t WriteStoredZlib(const unsigned char *source, size_t length, unsign
     return at;
 }
 
-// The .dds files the image replacement accepts and imagedump writes: legacy 128-byte header, one 2D image, the
-// mip levels in order, little-endian, linear (not tiled) block data.
+// The .dds files the image replacement accepts and imagedump writes: legacy 128-byte header, one 2D image or a cube
+// map (DDSCAPS2_CUBEMAP with all six faces, +X -X +Y -Y +Z -Z, each face with its mip levels), the mip levels in
+// order, little-endian, linear (not tiled) block data.
 enum DdsFormat
 {
     DDS_UNKNOWN = 0,
@@ -330,6 +331,8 @@ struct DdsInfo
 {
     std::uint32_t width, height, mipCount;
     DdsFormat format;
+    std::uint32_t faces; // 6: a cube map with all six faces; 1 otherwise (also a cube with fewer faces: see cube)
+    bool cube;           // DDSCAPS2_CUBEMAP is set (with any faces)
 };
 
 inline std::uint32_t ReadLe32(const unsigned char *p)
@@ -348,6 +351,7 @@ inline void WriteLe32(unsigned char *p, std::uint32_t v)
 
 const std::uint32_t DDS_MAGIC_LE = 0x20534444; // "DDS "
 const std::uint32_t DDPF_FOURCC_FLAG = 0x4, DDPF_RGB_FLAG = 0x40, DDPF_ALPHA_FLAG = 0x1;
+const std::uint32_t DDSCAPS_COMPLEX = 0x8, DDSCAPS2_CUBEMAP = 0x200, DDSCAPS2_CUBEMAP_ALLFACES = 0xFC00;
 
 inline std::uint32_t FourCC(char a, char b, char c, char d)
 {
@@ -367,6 +371,9 @@ inline bool ParseDds(const unsigned char *data, size_t size, DdsInfo &info)
     info.mipCount = ReadLe32(data + 28);
     if (!info.mipCount)
         info.mipCount = 1;
+    const std::uint32_t caps2 = ReadLe32(data + 112);
+    info.cube = (caps2 & DDSCAPS2_CUBEMAP) != 0;
+    info.faces = info.cube && (caps2 & DDSCAPS2_CUBEMAP_ALLFACES) == DDSCAPS2_CUBEMAP_ALLFACES ? 6u : 1u;
     const std::uint32_t flags = ReadLe32(data + 80), fourCC = ReadLe32(data + 84);
     if (flags & DDPF_FOURCC_FLAG)
     {
@@ -386,8 +393,9 @@ inline bool ParseDds(const unsigned char *data, size_t size, DdsInfo &info)
            info.mipCount <= 16;
 }
 
+// cube: a cube map header (the six faces follow, each with its levels).
 inline bool BuildDds(unsigned char out[128], DdsFormat format, std::uint32_t width, std::uint32_t height,
-                     std::uint32_t mipCount, std::uint32_t linearSize)
+                     std::uint32_t mipCount, std::uint32_t linearSize, bool cube = false)
 {
     std::memset(out, 0, 128);
     std::uint32_t flags = 0x1 | 0x2 | 0x4 | 0x1000 | 0x80000, caps = 0x1000;
@@ -433,6 +441,11 @@ inline bool BuildDds(unsigned char out[128], DdsFormat format, std::uint32_t wid
         break;
     default:
         return false;
+    }
+    if (cube)
+    {
+        caps |= DDSCAPS_COMPLEX;
+        WriteLe32(out + 112, DDSCAPS2_CUBEMAP | DDSCAPS2_CUBEMAP_ALLFACES);
     }
     WriteLe32(out + 108, caps);
     return true;

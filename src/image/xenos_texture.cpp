@@ -422,14 +422,22 @@ void GetPackedMipOffset(uint32_t width, uint32_t height, uint32_t mipLevel, uint
 bool GetLevelPlace(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
                    bool packedMips, bool hasMipAddress, LevelPlace &place)
 {
+    return GetLevelPlace(width, height, mipLevel, gpuFormat, basePitch, packedMips, hasMipAddress, 1u, place);
+}
+
+bool GetLevelPlace(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
+                   bool packedMips, bool hasMipAddress, uint32_t faceCount, LevelPlace &place)
+{
     place.inMips = false;
     place.offset = place.pitchBlocks = place.xBlocks = place.yBlocks = 0;
     const TextureFormatInfo *formatInfo = GetTextureFormatInfo(gpuFormat);
-    if (formatInfo == NULL || mipLevel >= 16u)
+    if (formatInfo == NULL || mipLevel >= 16u || faceCount == 0u)
         return false;
     const uint32_t tail = packedMips ? GetMipTailBaseLevel(width, height) : 16u;
     if (mipLevel == 0u)
         place.pitchBlocks = CalculateLevelLayout(width, height, 0u, *formatInfo, basePitch).storedWidthBlocks;
+    else if (tail == 0u && faceCount > 1u)
+        return false;
     else if (tail == 0u)
     {
         // The top level is in the tail: the levels after it share one tail of their own, laid out as a level 0 of
@@ -441,12 +449,40 @@ bool GetLevelPlace(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t 
     {
         const uint32_t storageLevel = mipLevel < tail ? mipLevel : tail;
         place.inMips = true;
-        place.offset = CalculateMipLevelOffset(width, height, storageLevel, gpuFormat, 1u);
+        place.offset = CalculateMipLevelOffset(width, height, storageLevel, gpuFormat, faceCount);
         place.pitchBlocks = CalculateLevelLayout(width, height, storageLevel, *formatInfo, 0u).storedWidthBlocks;
     }
     if (mipLevel >= tail)
         GetPackedMipOffset(width, height, mipLevel, gpuFormat, place.xBlocks, place.yBlocks);
     return place.pitchBlocks != 0u;
+}
+
+uint32_t CalculateFaceStride(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
+                             bool packedMips)
+{
+    const TextureFormatInfo *formatInfo = GetTextureFormatInfo(gpuFormat);
+    if (formatInfo == NULL || mipLevel >= 16u)
+        return 0;
+    if (mipLevel == 0u)
+        return CalculateLevelLayout(width, height, 0u, *formatInfo, basePitch).arraySliceStrideBytes;
+    const uint32_t tail = packedMips ? GetMipTailBaseLevel(width, height) : 16u;
+    if (tail == 0u)
+        return 0;
+    const uint32_t storageLevel = mipLevel < tail ? mipLevel : tail;
+    return CalculateLevelLayout(width, height, storageLevel, *formatInfo, 0u).arraySliceStrideBytes;
+}
+
+uint32_t CalculateLinearChainSize(uint32_t width, uint32_t height, uint32_t levelCount, uint32_t gpuFormat)
+{
+    uint32_t total = 0;
+    for (uint32_t level = 0; level < levelCount && level < 16u; ++level)
+    {
+        const uint32_t size = CalculateLinearLevelSize(width, height, level, gpuFormat);
+        if (size == 0)
+            return 0;
+        total += size;
+    }
+    return total;
 }
 
 namespace

@@ -59,6 +59,18 @@ struct LevelPlace
 };
 bool GetLevelPlace(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
                    bool packedMips, bool hasMipAddress, LevelPlace &place);
+// The same for a texture of faceCount faces (6: a cube map, OpenAssetTools' VisitLevels with D_CUBE): each level
+// holds its faces one after the other, CalculateFaceStride bytes apart, so the levels after the top level start at
+// CalculateMipLevelOffset with faceCount faces. The place is the first face's. False for a cube whose top level is
+// in the packed tail (16 texels or less on a side), whose layout is not known here.
+bool GetLevelPlace(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
+                   bool packedMips, bool hasMipAddress, uint32_t faceCount, LevelPlace &place);
+// Bytes from one face of a level of a cube map to the next: the slice of the level's storage (the top level at
+// basePitch; a level in the packed tail shares the tail base level's). 0 when unknown (as GetLevelPlace).
+uint32_t CalculateFaceStride(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat, uint32_t basePitch,
+                             bool packedMips);
+// Bytes of levels [0, levelCount) of one face in a linear (DDS) file.
+uint32_t CalculateLinearChainSize(uint32_t width, uint32_t height, uint32_t levelCount, uint32_t gpuFormat);
 // The bytes the level's blocks take in their block: from first up to end.
 bool CalculateLevelSpan(uint32_t width, uint32_t height, uint32_t mipLevel, uint32_t gpuFormat,
                         const LevelPlace &place, uint32_t &first, uint32_t &end);

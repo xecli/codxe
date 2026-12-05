@@ -41,6 +41,9 @@ const unsigned IMAGE_NAME_CAPACITY = 64; // image asset names (an image override
 const unsigned PATH_CAPACITY = 192;
 const unsigned MAP_CAPACITY = 64;
 const size_t MAX_FILE_BYTES = 4u << 20;   // one loose file
+// One loose cube map .dds (six faces: a 1024x1024 DXT1 sky with its full mip chain is just over 4 MB). Images are read
+// 16 KB at a time and never held whole, so this takes no memory.
+const size_t MAX_CUBE_FILE_BYTES = 8u << 20;
 const size_t MAX_LOADED_BYTES = 8u << 20; // all rawfiles and string tables together
 const unsigned MAX_CELLS = 16384;
 
@@ -721,7 +724,10 @@ void AddImage(const char *asset, const char *path, const char *map, unsigned lim
         Log("image %s refused: the name is longer than %u characters", asset, IMAGE_NAME_CAPACITY - 1u);
         return;
     }
-    if (!ok || size == INVALID_FILE_SIZE || size > MAX_FILE_BYTES || !format::ParseDds(header, sizeof(header), o.info))
+    // (a cube map with all six faces may be larger than any other loose file)
+    const bool parsed = ok && format::ParseDds(header, sizeof(header), o.info);
+    const size_t fileLimit = parsed && o.info.faces == 6u ? MAX_CUBE_FILE_BYTES : MAX_FILE_BYTES;
+    if (!ok || size == INVALID_FILE_SIZE || size > fileLimit || !parsed)
     {
         Log("image %s refused: not a supported .dds (legacy header, DXT1/DXT3/DXT5/ATI2 or A8R8G8B8)", asset);
         return;
@@ -1092,6 +1098,7 @@ bool FileLevelFor(const ImageOverride &o, unsigned width, unsigned height, GPUTE
 // frame thread waits for, every frame, before it writes a replacement.
 const unsigned IMAGE_POOL_ADDRESS = 0x82ADA2C4u, IMAGE_POOL_COUNT = 0x10C0u, STREAM_RECORDS_ADDRESS = 0x82D2CD80u;
 const unsigned char MAPTYPE_2D = 3;
+const unsigned char MAPTYPE_CUBE = 5; // a cube map (skies, reflection probes): six faces, GPUDIMENSION_CUBEMAP
 struct StreamRecord
 {
     struct
@@ -1170,6 +1177,10 @@ struct ImagePlan
     unsigned short recordPages, recordHoleStart, recordHoleEnd, recordTopPages; // the record's fields, for the log
     bool packed; // the texture has a packed mip tail
     bool streamed;
+    // 6 for a cube map, 1 otherwise. A cube's levels hold the six faces one after the other (the place of a level is
+    // its first face's, the next face CalculateFaceStride bytes on); the file holds face after face, each with its
+    // levels, fileFaceBytes apart.
+    unsigned faces, fileFaceBytes;
     // What the blocks belonged to when the plan was made (StillOwned compares it before every band written): the image,
     // its pixels pointer and size, the stream record's top block and page counts, and (frame thread, header) the
     // texture header's two addresses.
@@ -1185,7 +1196,7 @@ bool SamePlan(const ImagePlan &a, const ImagePlan &b)
 {
     return a.gpu == b.gpu && a.width == b.width && a.height == b.height && a.pitch == b.pitch && a.endian == b.endian &&
            a.levels == b.levels && a.fileLevel == b.fileLevel && a.base == b.base && a.mips == b.mips &&
-           a.baseLimit == b.baseLimit && a.mipLimit == b.mipLimit && a.mipEnd == b.mipEnd;
+           a.baseLimit == b.baseLimit && a.mipLimit == b.mipLimit && a.mipEnd == b.mipEnd && a.faces == b.faces;
 }
 
 // True when a texture header's address is this block. The game gives the header the block's virtual address
@@ -1232,8 +1243,31 @@ void NoMipBlock(ImagePlan &plan, unsigned limit)
 // the levels above the packed mip tail, and the tail's levels at their block offsets in it.
 bool PlaceOf(const ImagePlan &plan, unsigned level, image::xenos_texture::LevelPlace &place)
 {
+    if (plan.faces > 1u)
+        return image::xenos_texture::GetLevelPlace(plan.width, plan.height, level, plan.gpu, level ? 0u : plan.pitch,
+                                                   plan.packed, plan.mips != nullptr, plan.faces, place);
     return image::xenos_texture::GetLevelPlace(plan.width, plan.height, level, plan.gpu, level ? 0u : plan.pitch,
                                                plan.packed, plan.mips != nullptr, place);
+}
+
+// A cube map: bytes from one face of the level to the next (0: unknown). Not used for other images.
+unsigned FaceStrideOf(const ImagePlan &plan, unsigned level)
+{
+    return image::xenos_texture::CalculateFaceStride(plan.width, plan.height, level, plan.gpu, level ? 0u : plan.pitch,
+                                                     plan.packed);
+}
+
+// The end of a level's bytes with all its faces: a cube's last face lies (faces - 1) face strides after the first.
+// False when a cube's face stride is not known. Images that are not cubes keep end as it is.
+bool AllFacesEnd(const ImagePlan &plan, unsigned level, unsigned &end)
+{
+    if (plan.faces <= 1u)
+        return true;
+    const unsigned stride = FaceStrideOf(plan, level);
+    if (!stride)
+        return false;
+    end += stride * (plan.faces - 1u);
+    return true;
 }
 
 // Notes what the plan's blocks belong to now (see ImagePlan::owner). header: the frame thread, after the game built
@@ -1313,7 +1347,8 @@ void PlanLevels(ImagePlan &plan, unsigned textureLevels, unsigned fileLevels)
         image::xenos_texture::LevelPlace place;
         unsigned first = 0, end = 0;
         if (!PlaceOf(plan, level, place) ||
-            !image::xenos_texture::CalculateLevelSpan(plan.width, plan.height, level, plan.gpu, place, first, end))
+            !image::xenos_texture::CalculateLevelSpan(plan.width, plan.height, level, plan.gpu, place, first, end) ||
+            !AllFacesEnd(plan, level, end))
         {
             _snprintf_s(plan.note, sizeof(plan.note), _TRUNCATE, "level %u: no layout for format %u", level,
                         static_cast<unsigned>(plan.gpu));
@@ -1389,14 +1424,17 @@ const char *ImagePlaces(const ImageAsset *image, const D3DBaseTexture &texture, 
         if (headerWidth < plan.width || headerHeight < plan.height)
             return "the loaded texture is smaller than the image says";
         plan.base = image::xenos_texture::GetTextureBase(&texture, image->pixels);
-        plan.mips = image::xenos_texture::GetTextureMipBase(&texture, plan.base, plan.width, plan.height, plan.gpu, 1u);
+        // (a cube's smaller levels follow the six faces of its top level)
+        plan.mips =
+            image::xenos_texture::GetTextureMipBase(&texture, plan.base, plan.width, plan.height, plan.gpu, plan.faces);
         // A texture whose top level is in the packed tail has no mip address: its levels share the top level's tile.
         if (!texture.Format.MipAddress && texture.Format.PackedMips &&
             !image::xenos_texture::GetMipTailBaseLevel(plan.width, plan.height))
             plan.mips = nullptr;
         // The texture memory the game gave it (cardMemory), the top level's block first, the smaller levels after it.
         const unsigned card = image->cardMemory > 0 ? static_cast<unsigned>(image->cardMemory) : ~0u;
-        const unsigned baseSize = image::xenos_texture::CalculateBaseSize(&texture, plan.width, plan.height, 1u);
+        const unsigned baseSize =
+            image::xenos_texture::CalculateBaseSize(&texture, plan.width, plan.height, plan.faces);
         plan.baseLimit = card;
         NoMipBlock(plan, card == ~0u ? ~0u : (card > baseSize ? card - baseSize : 0u));
     }
@@ -1408,6 +1446,56 @@ void LogPlanNote(const ImageOverride &o, const ImagePlan &plan)
 {
     PlacesLog("image %s %ux%u: levels %u of %u: %s", o.name, plan.width, plan.height, plan.levels, plan.textureLevels,
               plan.note);
+}
+
+// ---- Cube maps (skies, reflection probes). A cube image takes a cube .dds: DDSCAPS2_CUBEMAP with all six faces, in
+// the order +X -X +Y -Y +Z -Z, each face with its levels, the same size, format and levels as for a 2D image. The
+// console keeps a cube as six faces per level (OpenAssetTools' XenosTexture VisitLevels, D_CUBE; the layout of the
+// mod.ff sky that replaced Dome's on the console): the top level's six faces one tiled slice apart at the base
+// address, then each smaller level's six faces at the mip address, the packed tail's levels in the tail base level's
+// six slices. Face n of the file goes to slice n.
+//
+// Why a cube image cannot take this file (null: it can). A 2D file is never written into a cube.
+const char *CubeFileRefusal(const ImageOverride &o)
+{
+    if (o.info.faces == 6u)
+        return nullptr;
+    return o.info.cube ? "a cube image, and the .dds cube does not have all six faces"
+                       : "a cube image, and the file is not a cube .dds (six faces)";
+}
+
+// The file holds six whole faces of its levels; fileFaceBytes is set (one face's levels).
+bool CubeFileFits(const ImageOverride &o, ImagePlan &plan)
+{
+    plan.fileFaceBytes =
+        image::xenos_texture::CalculateLinearChainSize(o.info.width, o.info.height, o.info.mipCount, plan.gpu);
+    return plan.fileFaceBytes && 128ull + 6ull * plan.fileFaceBytes <= o.size;
+}
+
+// The checks of a cube's layout before its levels are planned (plan: gpu, size, places and packed are set).
+const char *CubeLayoutRefusal(const ImageOverride &o, const D3DBaseTexture &texture, ImagePlan &plan,
+                              unsigned textureLevels)
+{
+    // A cube of 16 texels or less on a side keeps its smaller levels in one packed tail of its own, a layout not
+    // known for cubes here; one level of that size is fine.
+    if (textureLevels > 1u && plan.packed && !image::xenos_texture::GetMipTailBaseLevel(plan.width, plan.height))
+        return "a cube image of 16 texels or less on a side with more than one level (not supported)";
+    if (!CubeFileFits(o, plan))
+        return "a cube image, and the .dds is shorter than six faces of its levels";
+    if (!plan.streamed)
+    {
+        // The image's pixels and the cube's smaller levels where the texture header has them (a streamed image's
+        // header is compared in ImagePlaces).
+        if (texture.Format.BaseAddress &&
+            !HeaderIs(reinterpret_cast<unsigned char *>(static_cast<unsigned>(texture.Format.BaseAddress) << 12u),
+                      plan.base))
+            return "a cube image whose texture header does not start at its pixels";
+        if (plan.mips && texture.Format.MipAddress &&
+            !HeaderIs(reinterpret_cast<unsigned char *>(static_cast<unsigned>(texture.Format.MipAddress) << 12u),
+                      plan.mips))
+            return "a cube image whose smaller levels are not after the six faces of its top level";
+    }
+    return nullptr;
 }
 
 // The checks before a file is written into a loaded image: null with the plan, or why not. wait is set when the
@@ -1425,21 +1513,32 @@ const char *PlanImage(const ImageAsset *image, const ImageOverride &o, ImagePlan
     plan.fileLevel = 0;
     plan.fileStart = 128;
     plan.gpu = static_cast<GPUTEXTUREFORMAT>(streamed ? image->format & 0x3F : texture.Format.DataFormat);
+    plan.faces = 1;
+    plan.fileFaceBytes = 0;
+    // A cube map (a sky): the image says so (streamed: its map type, as its header is built later; else its header).
+    const bool cube = streamed ? image->mapType == MAPTYPE_CUBE : texture.Format.Dimension == GPUDIMENSION_CUBEMAP;
+    if (cube)
+    {
+        const char *const file = CubeFileRefusal(o);
+        if (file)
+            return file;
+        plan.faces = 6;
+    }
     if (streamed)
     {
         if (!record)
             return "a streamed image, and this game's stream records are not the ones this build knows";
-        if (image->mapType != MAPTYPE_2D)
+        if (!cube && image->mapType != MAPTYPE_2D)
             return "not a 2D image";
         wait = true;
         if (!image->pixels)
             return "no stream level is loaded";
-        if (texture.Format.Dimension != GPUDIMENSION_2D ||
+        if (static_cast<GPUDIMENSION>(texture.Format.Dimension) != (cube ? GPUDIMENSION_CUBEMAP : GPUDIMENSION_2D) ||
             static_cast<GPUTEXTUREFORMAT>(texture.Format.DataFormat) != plan.gpu)
             return "the texture header is not set up for this stream level yet";
         wait = false;
     }
-    else if (texture.Format.Dimension != GPUDIMENSION_2D)
+    else if (!cube && texture.Format.Dimension != GPUDIMENSION_2D)
         return "not a 2D image";
     GPUTEXTUREFORMAT wanted;
     if (!GpuFormat(o.info.format, wanted) || wanted != plan.gpu)
@@ -1462,6 +1561,14 @@ const char *PlanImage(const ImageAsset *image, const ImageOverride &o, ImagePlan
     if (!plan.base || !MmIsAddressValid(plan.base))
         return "no texture memory";
     plan.packed = texture.Format.PackedMips != 0;
+    if (cube)
+    {
+        const char *const layout = CubeLayoutRefusal(o, texture, plan,
+                                                     streamed ? static_cast<unsigned>(image->levelCount)
+                                                              : image::xenos_texture::GetTextureLevelCount(&texture));
+        if (layout)
+            return layout;
+    }
     PlanLevels(plan,
                streamed ? static_cast<unsigned>(image->levelCount) : image::xenos_texture::GetTextureLevelCount(&texture),
                o.info.mipCount - plan.fileLevel);
@@ -1593,10 +1700,17 @@ unsigned char g_streamBand[16384]; // the rows of the thread inside the stream h
 const char LARGER[] = "larger than the memory the game holds for this level";
 
 // Tiles the plan's levels from the open file (at the first level's data) into the texture, from <level>, <row> on;
-// both are moved on, level == p.levels when all is written. budget: file bytes this call may read before it
+// both are moved on, level == WriteSteps(p) when all is written. budget: file bytes this call may read before it
 // returns (the frame thread writes a streamed image over several frames). Each level goes to its place (PlaceOf):
 // the top level, the levels above the packed mip tail, and the tail's levels at their offsets in it; PlanLevels has
-// checked that each lies in memory the game holds. Null, or the error; rows written before an error stay.
+// checked that each lies in memory the game holds. A cube map is written face by face, in the file's order: level
+// then counts on through the faces (face level / p.levels, that face's level level % p.levels), and each face's
+// levels go to that face's slices. Null, or the error; rows written before an error stay.
+unsigned WriteSteps(const ImagePlan &p)
+{
+    return p.levels * (p.faces > 1u ? p.faces : 1u);
+}
+
 unsigned char BlockHash(const unsigned char *bytes, unsigned size)
 {
     unsigned h = 2166136261u;
@@ -1609,14 +1723,24 @@ const char *TileFromFile(HANDLE file, const ImagePlan &p, unsigned char *band, u
                          unsigned &row, unsigned budget, ImageOverride *hashes, unsigned readCost)
 {
     const image::xenos_texture::TextureFormatInfo *const info = image::xenos_texture::GetTextureFormatInfo(p.gpu);
+    const unsigned faces = p.faces > 1u ? p.faces : 1u;
     unsigned used = 0;
-    while (level < p.levels && level < 16u)
+    while (level < p.levels * faces && level < 16u * faces)
     {
-        const unsigned rowPitch = image::xenos_texture::CalculateLinearRowPitch(p.width, level, p.gpu);
-        const unsigned linear = image::xenos_texture::CalculateLinearLevelSize(p.width, p.height, level, p.gpu);
+        const unsigned face = level / p.levels, faceLevel = level % p.levels;
+        const unsigned rowPitch = image::xenos_texture::CalculateLinearRowPitch(p.width, faceLevel, p.gpu);
+        const unsigned linear = image::xenos_texture::CalculateLinearLevelSize(p.width, p.height, faceLevel, p.gpu);
         image::xenos_texture::LevelPlace place;
-        if (!rowPitch || !linear || linear % rowPitch || rowPitch > bandBytes || !PlaceOf(p, level, place))
+        if (!rowPitch || !linear || linear % rowPitch || rowPitch > bandBytes || !PlaceOf(p, faceLevel, place))
             return "level layout";
+        if (face)
+        {
+            // A cube's next face: its slice of this level, and its levels in the file (the face's first level here).
+            place.offset += face * FaceStrideOf(p, faceLevel);
+            const unsigned at = p.fileStart + face * p.fileFaceBytes;
+            if (!faceLevel && !row && SetFilePointer(file, static_cast<LONG>(at), nullptr, FILE_BEGIN) != at)
+                return "file not readable";
+        }
         unsigned char *const destination = place.inMips ? p.mips : p.base;
         const unsigned limit = place.inMips ? p.mipEnd : p.baseLimit;
         if (!destination)
@@ -1636,8 +1760,9 @@ const char *TileFromFile(HANDLE file, const ImagePlan &p, unsigned char *band, u
             if (!readOk)
                 return "mip data missing";
             image::xenos_texture::ApplyGpuEndian(band, count * rowPitch, static_cast<GPUENDIAN>(p.endian));
-            const unsigned fileLevel = p.fileLevel + level;
-            if (hashes && info && fileLevel < sizeof(hashes->fileHashFirst))
+            const unsigned fileLevel = p.fileLevel + faceLevel;
+            // (a cube: the first face's blocks, the ones CheckAgainstFile compares)
+            if (hashes && info && !face && fileLevel < sizeof(hashes->fileHashFirst))
             {
                 const unsigned bpb = info->bytesPerBlock;
                 if (row == 0)
@@ -1654,8 +1779,8 @@ const char *TileFromFile(HANDLE file, const ImagePlan &p, unsigned char *band, u
                 return OWNER_LOST;
             if (!GameMemoryHolds(destination, limit))
                 return OUTSIDE_GAME_MEMORY;
-            if (!image::xenos_texture::TileLevelRows(p.width, p.height, level, p.gpu, place, destination, limit, band,
-                                                     count * rowPitch, rowPitch, row, count))
+            if (!image::xenos_texture::TileLevelRows(p.width, p.height, faceLevel, p.gpu, place, destination, limit,
+                                                     band, count * rowPitch, rowPitch, row, count))
                 return LARGER;
             row += count;
             used += count * rowPitch;
@@ -1790,6 +1915,12 @@ void MarkWritten(ImageOverride &o, const ImageKey &key, const ImagePlan &p)
     o.statHeight = static_cast<unsigned short>(p.height);
 }
 
+// The "replaced" lines of a cube map say so ("cube of 6 faces, 1024x1024 ..."); other images' lines are unchanged.
+const char *CubeWords(const ImagePlan &plan)
+{
+    return plan.faces > 1u ? "cube of 6 faces, " : "";
+}
+
 // An image that is not streamed, written on the frame thread in one go: as it registers
 // (OverridesApplyPendingImages), or in the periodic pass when it was loaded another way. Null, or why not.
 const char *ReplaceImage(const ImageAsset *image, ImageOverride &o)
@@ -1817,9 +1948,10 @@ const char *ReplaceImage(const ImageAsset *image, ImageOverride &o)
     }
     unsigned earlier = 0;
     if (ImageLogDue(o, image, nullptr, earlier))
-        Log("image %s replaced: %ux%u format %u levels %u of %u (file level %u of %ux%u; %u repeats not logged)",
-            o.name, plan.width, plan.height, static_cast<unsigned>(plan.gpu), plan.levels, plan.textureLevels,
-            plan.fileLevel, static_cast<unsigned>(o.info.width), static_cast<unsigned>(o.info.height), earlier);
+        Log("image %s replaced: %s%ux%u format %u levels %u of %u (file level %u of %ux%u; %u repeats not logged)",
+            o.name, CubeWords(plan), plan.width, plan.height, static_cast<unsigned>(plan.gpu), plan.levels,
+            plan.textureLevels, plan.fileLevel, static_cast<unsigned>(o.info.width),
+            static_cast<unsigned>(o.info.height), earlier);
     return nullptr;
 }
 
@@ -1870,11 +2002,23 @@ void ServiceImage(ImageOverride &o, const ImageAsset *image)
 // The texture the game is about to set up, from the image and its stream record alone (the header is built later):
 // top level at the record's block, or at the pixels pointer with the smaller levels after it. As PlanImage's, for
 // the stream hook. False when it cannot be written.
+// A streamed cube map (a sky) is written here only as TU24 streams every stock one: one part of one level, the six
+// faces one after the other at the pixels pointer (no block of its own for the top level). Any other streamed cube is
+// written by the frame thread once the game has set its header up.
 bool PlanFromRecord(const ImageAsset *image, const ImageOverride &o, ImagePlan &plan)
 {
     const StreamRecord *const record = StreamRecordOf(image);
-    if (!record || image->mapType != MAPTYPE_2D || !image->pixels || !image->width || !image->height)
+    const bool cube = image->mapType == MAPTYPE_CUBE;
+    if (!record || (image->mapType != MAPTYPE_2D && !cube) || !image->pixels || !image->width || !image->height)
         return false;
+    plan.faces = 1;
+    plan.fileFaceBytes = 0;
+    if (cube)
+    {
+        if (o.info.faces != 6u || image->levelCount != 1 || record->top || image->width <= 16 || image->height <= 16)
+            return false;
+        plan.faces = 6;
+    }
     plan.streamed = true;
     plan.gpu = static_cast<GPUTEXTUREFORMAT>(image->format & 0x3F);
     plan.endian = (static_cast<unsigned>(image->format) >> 6u) & 3u; // the byte order the header will get
@@ -1886,6 +2030,8 @@ bool PlanFromRecord(const ImageAsset *image, const ImageOverride &o, ImagePlan &
     GPUTEXTUREFORMAT wanted;
     if (!GpuFormat(o.info.format, wanted) || wanted != plan.gpu ||
         !FileLevelFor(o, plan.width, plan.height, plan.gpu, plan.fileLevel, plan.fileStart))
+        return false;
+    if (cube && !CubeFileFits(o, plan))
         return false;
     // The header gets the image's level count and a packed mip tail (0x82409B28).
     plan.packed = image->levelCount > 1;
@@ -2299,7 +2445,7 @@ void AdvanceDirect(const ImageAsset *current)
         LogImageRefused(o, image, error, "");
         return;
     }
-    if (j.level < j.plan.levels)
+    if (j.level < WriteSteps(j.plan))
         return;
     EndDirect();
     MarkWritten(o, j.key, j.plan);
@@ -2319,10 +2465,10 @@ void AdvanceDirect(const ImageAsset *current)
     }
     unsigned earlier = 0;
     if (ImageLogDue(o, image, nullptr, earlier))
-        StreamLog("image %s replaced: %ux%u format %u levels %u of %u (file level %u of %ux%u; written on the frame "
+        StreamLog("image %s replaced: %s%ux%u format %u levels %u of %u (file level %u of %ux%u; written on the frame "
                   "thread over %u frames, %u ms; %u repeats not logged)",
-                  o.name, j.plan.width, j.plan.height, static_cast<unsigned>(j.plan.gpu), j.plan.levels,
-                  j.plan.textureLevels, j.plan.fileLevel, static_cast<unsigned>(o.info.width),
+                  o.name, CubeWords(j.plan), j.plan.width, j.plan.height, static_cast<unsigned>(j.plan.gpu),
+                  j.plan.levels, j.plan.textureLevels, j.plan.fileLevel, static_cast<unsigned>(o.info.width),
                   static_cast<unsigned>(o.info.height), j.frames, static_cast<unsigned>(GetTickCount() - j.started),
                   earlier);
 }
@@ -2391,10 +2537,10 @@ void ServiceStreamed(ImageOverride &o, const ImageAsset *image, const ImageKey &
             const unsigned writes = static_cast<unsigned>(InterlockedExchange(&o.hookWrites, 0));
             unsigned earlier = 0;
             if (ImageLogDue(o, image, nullptr, earlier))
-                StreamLog("image %s replaced: %ux%u format %u levels %u of %u (file level %u of %ux%u; in place before "
-                          "the frame, %u stream-path writes since the last line; %u repeats not logged)",
-                          o.name, plan.width, plan.height, static_cast<unsigned>(plan.gpu), plan.levels,
-                          plan.textureLevels, plan.fileLevel, static_cast<unsigned>(o.info.width),
+                StreamLog("image %s replaced: %s%ux%u format %u levels %u of %u (file level %u of %ux%u; in place "
+                          "before the frame, %u stream-path writes since the last line; %u repeats not logged)",
+                          o.name, CubeWords(plan), plan.width, plan.height, static_cast<unsigned>(plan.gpu),
+                          plan.levels, plan.textureLevels, plan.fileLevel, static_cast<unsigned>(o.info.width),
                           static_cast<unsigned>(o.info.height), writes, earlier);
             return;
         }
@@ -2622,9 +2768,11 @@ bool WriteAll(HANDLE file, const void *data, DWORD size)
     return WriteFile(file, data, size, &written, nullptr) && written == size;
 }
 
+// A cube map is dumped as a cube .dds (six faces, each with its levels), the template for a cube replacement.
 const char *DumpImage(const ImageAsset *image, const char *name)
 {
-    if (image->texture.Format.Dimension != GPUDIMENSION_2D)
+    const bool cube = image->texture.Format.Dimension == GPUDIMENSION_CUBEMAP;
+    if (!cube && image->texture.Format.Dimension != GPUDIMENSION_2D)
         return "not a 2D image";
     const GPUTEXTUREFORMAT gpu = static_cast<GPUTEXTUREFORMAT>(image->texture.Format.DataFormat);
     const format::DdsFormat dds = DdsFormatOf(gpu);
@@ -2637,6 +2785,9 @@ const char *DumpImage(const ImageAsset *image, const char *name)
     plan.gpu = gpu;
     plan.width = width;
     plan.height = height;
+    plan.pitch = pitch;
+    plan.packed = image->texture.Format.PackedMips != 0;
+    plan.faces = cube ? 6u : 1u;
     bool wait = false;
     const StreamRecord *const record = StreamRecordOf(image);
     if (image->streaming && (!record || !image->pixels))
@@ -2672,16 +2823,30 @@ const char *DumpImage(const ImageAsset *image, const char *name)
         error = "no temporary memory";
     else if (file == INVALID_HANDLE_VALUE)
         error = "dump file not writable";
-    else if (!format::BuildDds(header, dds, width, height, levels, linear0) || !WriteAll(file, header, sizeof(header)))
+    else if (!format::BuildDds(header, dds, width, height, levels, linear0, cube) ||
+             !WriteAll(file, header, sizeof(header)))
         error = "write failed";
-    for (unsigned level = 0; !error && level < levels; ++level)
+    // Face by face (one face for a 2D image), each face's levels in order.
+    for (unsigned step = 0; !error && step < levels * plan.faces; ++step)
     {
+        const unsigned face = step / levels, level = step % levels;
         const unsigned rowPitch = image::xenos_texture::CalculateLinearRowPitch(width, level, gpu);
         const unsigned linearSize = image::xenos_texture::CalculateLinearLevelSize(width, height, level, gpu);
         const unsigned tiledSize = image::xenos_texture::CalculateTiledLevelSize(width, height, level, gpu, pitch);
         const unsigned char *source =
-            level ? mips + image::xenos_texture::CalculateMipLevelOffset(width, height, level, gpu, 1u) : base;
-        if (!rowPitch || !linearSize || !tiledSize || tiledSize > tiled0 || linearSize > linear0)
+            level ? mips + image::xenos_texture::CalculateMipLevelOffset(width, height, level, gpu, plan.faces) : base;
+        bool faceOk = true;
+        if (cube)
+        {
+            // The face's slice of the level, inside the memory the game holds for the level's block.
+            const unsigned stride = FaceStrideOf(plan, level);
+            const unsigned offset = static_cast<unsigned>(source - (level ? mips : base)) + face * stride;
+            const unsigned held = level ? plan.mipEnd : plan.baseLimit;
+            source += face * stride;
+            faceOk = stride && offset + tiledSize <= held && MmIsAddressValid(const_cast<unsigned char *>(source)) &&
+                     MmIsAddressValid(const_cast<unsigned char *>(source + tiledSize - 1u));
+        }
+        if (!rowPitch || !linearSize || !tiledSize || tiledSize > tiled0 || linearSize > linear0 || !faceOk)
         {
             error = "level layout";
             break;
@@ -2700,8 +2865,8 @@ const char *DumpImage(const ImageAsset *image, const char *name)
     if (linear)
         XPhysicalFree(linear);
     if (!error)
-        Log("imagedump %s: %s (%ux%u format %u levels %u)", name, path, width, height, static_cast<unsigned>(gpu),
-            levels);
+        Log("imagedump %s: %s (%s%ux%u format %u levels %u)", name, path, CubeWords(plan), width, height,
+            static_cast<unsigned>(gpu), levels);
     return error;
 }
 // The plugin stays loaded across title launches and this module is built again for each one. The previous
@@ -3394,8 +3559,9 @@ void OverridesNoteMapImage(const char *map, const char *name, const void *image,
 // entry that holds it). Writing it there would be too early: at that point the texture header is not set up yet (all
 // three images "not a 2D image"); the zone loader fills it afterwards. The image is therefore noted as pending, and
 // the frame thread writes a CoD Xe images-folder or mod image of that name into it on the first frame its texture is
-// a 2D texture (OverridesApplyPendingImages), before the periodic pass, which waits for an idle database. A per-map
-// image of that name keeps it. No heap, no file access.
+// a 2D or cube texture (OverridesApplyPendingImages), before the periodic pass, which waits for an idle database. A
+// streamed image (a sky cube too) is followed from then on instead. A per-map image of that name keeps it. No heap,
+// no file access.
 void OverridesApplyRegisteredImage(const char *name, const void *registered)
 {
     if (!name || !registered || !g_imagesLive)
@@ -4019,7 +4185,10 @@ void OverridesApplyPendingImages()
             o.pending = nullptr;
             continue;
         }
-        if (image->texture.Format.Dimension != GPUDIMENSION_2D || !image->pixels || !MmIsAddressValid(image->pixels))
+        // (a cube map's header says GPUDIMENSION_CUBEMAP once it is set up)
+        if ((image->texture.Format.Dimension != GPUDIMENSION_2D &&
+             image->texture.Format.Dimension != GPUDIMENSION_CUBEMAP) ||
+            !image->pixels || !MmIsAddressValid(image->pixels))
         {
             if (++o.pendingFrames > 1800u)
             {

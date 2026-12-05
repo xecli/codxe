@@ -206,6 +206,13 @@ background and promo panel picture, two small test rooms for mods and bots (`use
 | [docs/features.md](docs/features.md) | Feature overview of all games |
 | [README.upstream.md](README.upstream.md) | The upstream CoD Xe README: the other supported games, their mods and Xenia setup |
 
+## Changes after v0.1.0-beta.1
+
+- **Loose sky replacement** (*pending console test*). `images/<sky image name>.dds` in a mod folder or the images
+  folder now replaces a sky: a cube image, which loose images refused before (`not a 2D image`). The file must be a cube
+  DDS with all six faces and the stock sky's size and format; it counts toward the 32 loose images. `imagedump` writes
+  a sky as a cube DDS. See [Images](docs/iw5.md#mod-folder) and [Images folder](docs/iw5.md#images-folder).
+
 ## Known limits
 
 - At most 16 custom maps are listed.

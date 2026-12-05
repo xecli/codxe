@@ -188,6 +188,24 @@ Mod folder names are at most 42 characters, map folder names at most 31.
   is refused and written to the debug output. Every 60 s the log has a
   summary line per image: writes, refusals, failed checks, and
   "levels N of M" for the last write.
+  - **Skies (cube images).** *Pending console test.* A sky is a cube image:
+    six square faces. `images/<sky image name>.dds` replaces it when the file
+    is a cube DDS (legacy header, `DDSCAPS2_CUBEMAP` with all six faces, in
+    the standard order +X, -X, +Y, -Y, +Z, -Z, each face with its levels) with
+    the stock sky's width, height and format: on the stock maps DXT1 at
+    1024x1024 or 512x512 (one small 32x32 A8R8G8B8 sky surface on Oasis and
+    Erosion). The stock skies have one level; extra levels in the file are
+    not used. A cube file may be up to 8 MB (a 1024x1024 DXT1 cube with its
+    full mip chain is just over 4 MB). Dome's sky is `sky_sp_af_chase_ft`;
+    `imagedump <sky image name>` on a map writes its loaded sky as a cube DDS,
+    the template for its replacement. Every stock sky is streamed in one part; the file is
+    written while the game loads it, before the sky is first shown. A 2D file
+    is never written into a cube image (`refused: a cube image, and the file
+    is not a cube .dds (six faces)`), and a cube image of 16 texels or less
+    on a side with more than one level is refused. A cube file counts toward
+    the 32 loose images like any other (see [Images folder](#images-folder)).
+    The log line for a written sky:
+    `image sky_sp_af_chase_ft replaced: cube of 6 faces, 1024x1024 format 18 levels 1 of 1 (file level 0 of 1024x1024; in place before the frame, 1 stream-path writes since the last line; 0 repeats not logged)`.
   - **Streamed images.** The game loads some images (weapon textures) in
     parts: a small size first, larger sizes when the image is needed close
     up, and smaller ones again later, for instance at every weapon swap. Give
@@ -231,7 +249,8 @@ Mod folder names are at most 42 characters, map folder names at most 31.
   arguments it dumps the images listed in the active mod's `imagedump.txt`
   (one name per line). Names are 1 to 63 characters of letters, digits and
   `_ ~ $ - . ,`. A streamed image is dumped at the size that is loaded at
-  that moment.
+  that moment. A cube image (a sky) is dumped as a cube DDS, six faces.
+  *Pending console test.*
 - **`mod.ff`.** An ordinary fastfile built with OpenAssetTools, loaded once at
   the menu, admitted without a signature like usermap fastfiles.
   - **Materials.** A match holds at most 4704 materials, and the renderer
@@ -392,7 +411,7 @@ order differs (later wins). Two routes, which can be mixed in one mod:
   zone it has loaded and the zone keeps the stock text.
 - **Images.** Through `mod.ff` the whole image is replaced (size and format
   may differ); a loose `images/<name>.dds` replaces only the pixels (same size,
-  format and levels, at most 32 loose images per launch).
+  format and levels, at most 32 loose images per launch, skies included).
 - **Menus.** A stock menu goes into `mod.ff` as the menu list of its file
   (`menulist,ui_mp/scriptmenus/<menu>.menu`). Menus dumped from the stock
   zones hold expressions such as `0 - x + "SWF_POPUP_GLOBAL_Y_OFFSET"`, which
@@ -459,6 +478,9 @@ Files after the 32nd are not used, and each one gets a log line naming the file,
 its folder and "over the 32-image limit". Images built into a mod's `mod.ff`
 have no count limit (40 of 40 loaded on the console); put large image sets
 there instead.
+
+Sky files (cube images) count toward the 32 as well: copy only the skies of
+the maps you want.
 
 ## Weapon packs (test feature)
 
