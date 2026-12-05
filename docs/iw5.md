@@ -66,7 +66,7 @@ active mod folder.
 Map folder names are at most 31 characters; a longer one is not listed and a
 notice names it.
 
-Common mistakes get a notice of their own, at most one per kind per launch,
+*Not yet tested on a console.* Common mistakes get a notice of their own, at most one per kind per launch,
 when the main menu is up (with the Live memory check): a broken `codxe.json`,
 an `active_mod` or `base_mods` folder that does not exist, a `mod.ff` that is
 not an Xbox MW3 fastfile (not loaded), and a usermaps folder missing
@@ -196,7 +196,7 @@ Mod folder names are at most 42 characters, map folder names at most 31.
   is refused and written to the debug output. Every 60 s the log has a
   summary line per image: writes, refusals, failed checks, and
   "levels N of M" for the last write.
-  - **Skies (cube images).** *Pending console test.* A sky is a cube image:
+  - **Skies (cube images).** *Not yet tested on a console.* A sky is a cube image:
     six square faces. `images/<sky image name>.dds` replaces it when the file
     is a cube DDS (legacy header, `DDSCAPS2_CUBEMAP` with all six faces, in
     the standard order +X, -X, +Y, -Y, +Z, -Z, each face with its levels) with
@@ -258,7 +258,7 @@ Mod folder names are at most 42 characters, map folder names at most 31.
   (one name per line). Names are 1 to 63 characters of letters, digits and
   `_ ~ $ - . ,`. A streamed image is dumped at the size that is loaded at
   that moment. A cube image (a sky) is dumped as a cube DDS, six faces.
-  *Pending console test.*
+  *Not yet tested on a console.*
 - **`mod.ff`.** An ordinary fastfile built with OpenAssetTools, loaded once at
   the menu, admitted without a signature like usermap fastfiles.
   - **Materials.** A match holds at most 4704 materials, and the renderer
@@ -273,19 +273,19 @@ Mod folder names are at most 42 characters, map folder names at most 31.
     the budget and which log lines give the numbers.
 - `<script name>.gscbin` (a gsc-tool binary for the Xbox 360) replaces the
   script of that name, or adds it when no zone carries that name, as on
-  Plutonium. Files that are not a gsc-tool binary are refused and written to
+  Plutonium (adding: *not yet tested on a console*). Files that are not a gsc-tool binary are refused and written to
   the debug output.
   - The game keeps script code in a fixed 2 MB memory region (script memory),
     and a script must lie in it. A replacement that is not longer than the
     zone's script is copied over the zone script's own bytecode when the zone
     registers it. The log says `[Usermaps] script <name> served from the mod`.
-  - A longer replacement is copied into script memory of its own. For a map or
+  - *Not yet tested on a console.* A longer replacement is copied into script memory of its own. For a map or
     menu zone this happens when the zone registers the script, and the memory
     goes with the zone. For a zone that stays loaded (`common_mp`, `patch_mp`,
     a `mod.ff`) it happens when the first map of the launch loads, once.
     The log says `[Overrides] script <name> replaced: <n> bytes of bytecode,
     longer than the zone's <n>; placed in script memory ...`.
-  - A script name no loaded zone carries (for example
+  - *Not yet tested on a console.* A script name no loaded zone carries (for example
     `maps/mp/gametypes/cj.gscbin`, which a replaced `war.gscbin` calls) is
     added as a script asset of its own when the first map of the launch loads.
     It stays for the launch. The log says `[Overrides] script <name> added as
@@ -305,7 +305,8 @@ Mod folder names are at most 42 characters, map folder names at most 31.
 A script that replaces no stock script goes into `mod.ff` as a script file
 named `scripts/<name>`. CodXe IW5 runs such scripts at each map start.
 
-A loose `.gscbin` whose name no zone carries is also added (see
+A loose `.gscbin` whose name no zone carries is also added (*not yet tested
+on a console*; see
 [Mod folder](#mod-folder)), but nothing runs it on its own: a stock script
 or one of the mod's scripts must call it, as `war.gscbin` calls
 `maps\mp\gametypes\cj::main()` in the codjumper example.
@@ -386,7 +387,7 @@ bot mod.
   runs later wins, as within one mod.
 - **`openfile`.** A path is looked up in the active mod's folder first, then
   in the base mods in list order; the first folder that has the file is used,
-  for reading and for writing. A file no mod has is made (for writing or
+  for reading and for writing. *Not yet tested on a console:* a file no mod has is made (for writing or
   appending) in the folder of the mod whose script called `openfile`: a script
   from that mod's `mod.ff` or one of its `.gscbin` files. Missing folders such
   as `scriptdata/` are created. So a base mod finds and keeps its data in its
@@ -418,7 +419,7 @@ order differs (later wins). Two routes, which can be mixed in one mod:
 | Route | Replaces | Rule |
 |---|---|---|
 | `mod.ff` asset of the stock name | every asset type except technique sets and rawfiles whose name has no `/` | the game's own asset link, as on PC: a `mod.ff` is loaded at the menu with mode 1, which lets its asset take the place of a loaded asset of that name; zones the game loads later (the map zones, `ui_mp`) do not take it back, except for light defs and impact effects (below) |
-| Loose file in the mod folder | rawfiles (any name), string tables (`.csv`), image pixels (`images/<name>.dds`), scripts (`<name>.gscbin`, stock or new) | CodXe IW5 puts the file into the asset when its zone registers it; a script no zone carries is added at the first map |
+| Loose file in the mod folder | rawfiles (any name), string tables (`.csv`), image pixels (`images/<name>.dds`), scripts (`<name>.gscbin`, stock or new) | CodXe IW5 puts the file into the asset when its zone registers it; a script no zone carries is added at the first map (*not yet tested on a console*) |
 
 - **Order.** Base mods in list order, then the active mod; the later one wins
   in both routes. For `mod.ff` assets this is the game's link: an asset of a
@@ -649,7 +650,7 @@ in the ... list`, a name the game has, a full table.
   Private Match `_gamesettings` lists). A list that does not fit is left as it
   is, and a pack weapon is then reachable there only through a class that
   already has it. Whenever the frontend menus are loaded again (after a
-  match, or going between the Xbox LIVE and Private Match menus) the same
+  match, or going between the Xbox Live and Private Match menus) the same
   blocks are used again, so the lists fill again without taking more memory,
   even when the free title pages have since dropped below the floor; only a
   copy that needs a block beyond those already taken is held to the floor.
@@ -730,6 +731,9 @@ weapon's level reaches the camo's level in `mp/weaponRankTable.csv` for its
 class, as for stock weapons (in Private Match every camo is open). The camo
 names and pictures in the menu are those of the camo rows, the same for every
 weapon; a camo set changes them for all weapons.
+
+Stock pattern names and sizes:
+[Camo patterns on stock guns](https://xecli.github.io/OpenAssetTools/guide/camo-patterns/).
 
 **Camo sets.** `_codxe/games/iw5/camos/<set>/` holds `camos.json` and, per
 camo, the pattern image `weapon_camo_<camo>.dds` (128x128 DXT1, 8 mips, the
@@ -880,9 +884,10 @@ one of three verdicts:
 - `low`: 200 to 279 free. Logged only, no notice. This is the usual figure when
   MW3 is started again without a reboot (about 240): the console keeps about
   80 system pages after the first title exit, a fixed drop that does not grow
-  with more relaunches. Xbox LIVE sign-in and a match worked at 236.
-- `FAILED`: fewer than 200 free, or the start took more than 8. Sign-in failed
-  on the console at 184, and builds that hung had 121 to 166. A notice is shown
+  with more relaunches. Xbox Live sign-in and a match worked at 236.
+- `FAILED`: fewer than 150 free, or the start took more than 8. Sign-in failed
+  on the console at 184 when the start took too much, and builds that hung had
+  121 to 166; sign-ins at 157 and 172 worked. A notice is shown
   once: `system memory is low (<n> pages free). If Xbox LIVE sign-in fails,
   restart the console.`
 
@@ -942,7 +947,7 @@ is recorded in `zone_memory.txt`.
 
 ## Offline unlock
 
-Private Match needs Xbox LIVE, so without it Modern Warfare 3 is played in split
+Private Match needs Xbox Live, so without it Modern Warfare 3 is played in split
 screen and System Link, where the offline profile is level 1: Create-a-Class is
 locked and so are most weapons, attachments, camos, perks and killstreaks (and
 with them the weapon packs and camo sets). `"offline_unlock": true` in
@@ -952,7 +957,7 @@ with them the weapon packs and camo sets). `"offline_unlock": true` in
 **When.** Only while the game's own mode dvars say split screen or System Link,
 as the main menu sets them: `splitscreen 1` or `systemlink 1`, with
 `onlinegame 0` and `xblive_privatematch 0`. With `onlinegame` or
-`xblive_privatematch` set (Xbox LIVE, public or Private Match) nothing changes:
+`xblive_privatematch` set (Xbox Live, public or Private Match) nothing changes:
 Private Match already opens everything itself and public matches keep the
 profile's locks. The mode is read every frame; the script and menu answers check
 the two online flags again on every call.
@@ -1011,7 +1016,7 @@ free of console types.
 
 ## Kill feed
 
-*Pending console test.* The kill feed is the list of kills at the bottom left
+*Not yet tested on a console.* The kill feed is the list of kills at the bottom left
 (`<attacker> [weapon icon] <victim>`). Its look is set in `codxe.json`, in one
 place. Everything here is drawn on your own screen only: nothing is sent to
 other players, and nothing is allocated while you play.
@@ -1171,7 +1176,7 @@ Each list is changed only when the loaded copy is the TU24 one and has no
   `gtnw left out of the server's gametype list: its script is not served (<reason>); a gtnw start is refused in the lobby`,
   and each refused start adds
   `gtnw-start map=<map> script=not served start=refused (the lobby stays; nothing loads)`.
-  (*Pending console test.* Before this change such a start ran as
+  (*Not yet tested on a console.* Before this change such a start ran as
   Free-for-all. The refusal comes from the custom-map start hook; if the
   `custommaps` module is left out, the server still runs Free-for-all for it.)
 - **The map needs a nuke site.** A map needs an entity with the targetname
@@ -1757,7 +1762,7 @@ system pages than the last teardown left shows in one line.
 
 **Known limit.** Starting MW3 again without a reboot leaves less system memory:
 about 80 fewer system pages (about 240 at the main menu instead of about 330,
-the `low` verdict of the [Xbox Live check](#memory)). Xbox LIVE sign-in normally still works; if it
+the `low` verdict of the [Xbox Live check](#memory)). Xbox Live sign-in normally still works; if it
 fails, reboot the console and start MW3 again.
 
 ## Known limits
@@ -1771,7 +1776,8 @@ The README lists the main limits; this is the full list.
   the limit; a start that skips the lobby (a map rotation or a map vote) can still hit the game's error.
 - New scripts in `mod.ff` share 64 scripts and 384 KB of script memory across all loaded mods. Loose `.gscbin`
   scripts that are longer than the stock script, or that no zone carries, are placed in script memory and must leave
-  256 KB of it free; at most 64 loose scripts per launch.
+  256 KB of it free; at most 64 loose scripts per launch. Longer and added loose scripts are *not yet tested on a
+  console*.
 - The other games CoD Xe supports are built from the same source but **were not tested on a console for this
   release**. Please report a problem in another game here, not upstream.
 - Xenia Canary was not tested for this release.
@@ -1800,7 +1806,7 @@ The README lists the main limits; this is the full list.
 - **Install a new `codxe.xex`, then reboot.** CodXe IW5 stays loaded when MW3 exits to Aurora, so a new plugin file is
   used only after a reboot.
 - **Starting MW3 again without a reboot** leaves about 80 fewer system pages (about 240 at the main menu instead of
-  about 330). Xbox LIVE sign-in normally still works; if it fails, reboot the console.
+  about 330). Xbox Live sign-in normally still works; if it fails, reboot the console.
 - **Performance:** hosting a Private Match with 17 bots runs at 60 fps on average, with single frames of 20 to 30 ms
   (during loads, menus and bot joins up to several hundred ms). Replaced player animations in a mod (12 bots playing
   them) add no measurable frame time. Split screen was not measured.
@@ -1809,7 +1815,7 @@ The README lists the main limits; this is the full list.
   private match with other consoles, every console needs CodXe IW5 and the same maps and mods; this was not tested
   for this release. Nothing is downloaded from the host.
 - After a freeze or a crash, reboot the console before starting MW3 again. See
-  [Xbox LIVE and recovery](install.md#xbox-live-and-recovery).
+  [Xbox Live and recovery](install.md#xbox-live-and-recovery).
 
 ## Development
 

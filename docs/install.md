@@ -22,7 +22,7 @@ merge it with the `_codxe` folder there. Its `codxe.json` replaces yours.
 - Title update 24 (TU24) installed. See [Installing title updates](title-updates.md); the file is in
   `title-updates/iw5/TU24`.
 - An Xbox 360 capable of running unsigned code, or Xenia Canary (not tested for this release).
-- Before you sign in to Xbox LIVE with it, read [Xbox LIVE and recovery](#xbox-live-and-recovery).
+- Before you sign in to Xbox Live with it, read [Xbox Live and recovery](#xbox-live-and-recovery).
 
 ## Xbox 360
 
@@ -68,8 +68,7 @@ From an earlier CodXe IW5 or from upstream CoD Xe:
 4. Mods made for upstream CoD Xe as loose `.gscbin` scripts that add new scripts (the first Xbox Bot Warfare port,
    for example): CodXe IW5 adds a `.gscbin` whose name no zone carries when the first map of a launch loads
    ([Mod folder](iw5.md#mod-folder)). This was not yet checked on a console; where a mod has a `mod.ff` version, that
-   one is checked. Upstream's `codjumper` mod: to be confirmed.
-   <!-- TO BE CONFIRMED: the codjumper result of the upgrade console test goes here. -->
+   one is checked. Upstream's `codjumper` mod was not tested with this release.
 5. The Starter Pack replaces `codxe.json`. Back yours up before you copy the pack, and add your lines back afterwards.
 
 ## First run
@@ -130,7 +129,8 @@ Most answers are in `_codxe\games\iw5\codxe.log`: search it for the map or mod n
 
 ### What the notices mean
 
-CodXe IW5 shows a notice for a common mistake instead of ignoring it. Each kind is shown at most once per launch,
+*Not yet tested on a console* (in the source after v0.1.0-beta.1). CodXe IW5 shows a notice for a common mistake
+instead of ignoring it. Each kind is shown at most once per launch,
 when the main menu is up, and has a line in `codxe.log` starting `[codxe][Notice]`; the log line before it says more.
 
 - **"CoD Xe: codxe.json has an error, defaults used".** `codxe.json` is not valid JSON, has an unknown key, or a
@@ -153,11 +153,11 @@ when the main menu is up, and has a line in `codxe.log` starting `[codxe][Notice
 
 When none of this helps, open an issue on [xecli/codxe](https://github.com/xecli/codxe/issues) with both log files.
 
-## Xbox LIVE and recovery
+## Xbox Live and recovery
 
-**Xbox LIVE.** CodXe IW5 is made for Private Match, System Link and split screen. If you sign in to Xbox LIVE with it:
+**Xbox Live.** CodXe IW5 is made for Private Match, System Link and split screen. If you sign in to Xbox Live with it:
 
-- A modified console can be banned from Xbox LIVE at any time. That risk is yours; CodXe IW5 does not change it.
+- A modified console can be banned from Xbox Live at any time. That risk is yours; CodXe IW5 does not change it.
   Never play public matches with it.
 - Signed in, use Private Match only.
 - Weapon packs save classes with weapons the stock game does not know. Before you remove a pack or the plugin, save
@@ -166,7 +166,7 @@ When none of this helps, open an issue on [xecli/codxe](https://github.com/xecli
 What follows keeps the console healthy if you also use it online.
 
 - **Leave MW3 cleanly.** Quit to your dashboard before you turn the console off or reboot it. Turning the console off,
-  or rebooting it from a PC, while MW3 is running can damage the console's avatar update data. The next Xbox LIVE
+  or rebooting it from a PC, while MW3 is running can damage the console's avatar update data. The next Xbox Live
   sign-in then asks for an update or says that features are missing or corrupt.
 - **If MW3 asks for an update at sign-in,** do not accept it inside the game. Back out, quit to the dashboard, and
   install the avatar update for your dashboard version from the dashboard itself. Let it finish without turning the
@@ -174,12 +174,12 @@ What follows keeps the console healthy if you also use it online.
   console has free while MW3 is running, so starting it from the in-game prompt can fail half-way and leave the data
   corrupt.
 - **"system memory is low (n pages free). If Xbox LIVE sign-in fails, restart the console."** CodXe IW5 shows this
-  notice once when the console has so little free system memory at the main menu that an Xbox LIVE sign-in may fail
+  notice once when the console has so little free system memory at the main menu that an Xbox Live sign-in may fail
   (fewer than 150 pages; the log line is `[Memory] Live check FAILED`). If sign-in fails, restart the console and
   start MW3 again ([Memory](iw5.md#memory)).
 - **Starting MW3 again without a reboot** leaves less system memory (the log says `Live check low`, no notice).
   Sign-in normally still works; if it fails, reboot the console.
-- **After a freeze,** reboot before you start MW3 again, and do not sign in to Xbox LIVE until the game has run
+- **After a freeze,** reboot before you start MW3 again, and do not sign in to Xbox Live until the game has run
   normally once.
 
 ## Folder layout

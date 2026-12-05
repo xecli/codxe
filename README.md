@@ -34,7 +34,7 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
 <table>
   <tr>
     <td align="center" width="33%"><a href="docs/images/custom-maps-list.jpg"><img src="docs/images/custom-maps-list.jpg" width="280" alt="Private Match map list with the CUSTOM MAPS row and its preview card"></a><br><sub>The <b>CUSTOM MAPS</b> row in the map list</sub></td>
-    <td align="center" width="33%"><a href="docs/images/xbox-live-menu.jpg"><img src="docs/images/xbox-live-menu.jpg" width="280" alt="Xbox LIVE menu with the CodXe IW5 side panel, custom map count and ticker"></a><br><sub>Xbox LIVE menu: release, custom maps and ticker</sub></td>
+    <td align="center" width="33%"><a href="docs/images/xbox-live-menu.jpg"><img src="docs/images/xbox-live-menu.jpg" width="280" alt="Xbox Live menu with the CodXe IW5 side panel, custom map count and ticker"></a><br><sub>Xbox Live menu: release, custom maps and ticker</sub></td>
     <td align="center" width="33%"><a href="docs/images/private-match-lobby.jpg"><img src="docs/images/private-match-lobby.jpg" width="280" alt="Private Match lobby set to Terminal in Global Thermonuclear War"></a><br><sub>Private Match: Terminal in Global Thermonuclear War</sub></td>
   </tr>
 </table>
@@ -59,11 +59,11 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
 | Game | Call of Duty: Modern Warfare 3 with **title update 24** (TU24); the update is in the release zip ([Installing title updates](docs/title-updates.md)) |
 | Mode | Multiplayer (Private Match, System Link, Split Screen). Single player and Spec Ops are not supported |
 
-### Xbox LIVE
+### Xbox Live
 
-CodXe IW5 is made for Private Match, System Link and Split Screen. If you sign in to Xbox LIVE with it:
+CodXe IW5 is made for Private Match, System Link and Split Screen. If you sign in to Xbox Live with it:
 
-- A modified console can be banned from Xbox LIVE at any time. That risk is yours; CodXe IW5 does not change it.
+- A modified console can be banned from Xbox Live at any time. That risk is yours; CodXe IW5 does not change it.
   Never play public matches with it.
 - Signed in, use Private Match only.
 - Weapon packs save classes with weapons the stock game does not know. Before you remove a pack or the plugin, save
@@ -84,9 +84,12 @@ CodXe IW5 is made for Private Match, System Link and Split Screen. If you sign i
 
 5. Restart the console, then start the game and open multiplayer.
 
+New to modding? [Your first mod](https://xecli.github.io/OpenAssetTools/guide/first-mod/) takes about 15 minutes with the
+Starter Pack.
+
 The release zip is the plugin on its own: no mods, no maps and the stock menu look. The Starter Pack adds the optional
-content (Global Thermonuclear War, the menu fonts, the CodXe IW5 menu theme, a menu background and two test rooms); copy
-its `_codxe` folder over yours. Xenia Canary, options, [upgrading](docs/install.md#upgrading) and
+content (Global Thermonuclear War, the menu fonts, the CodXe IW5 menu theme, a menu background, two test rooms and two
+example mods with source (`cx_hello`, `cx_examples`)); copy its `_codxe` folder over yours. Xenia Canary, options, [upgrading](docs/install.md#upgrading) and
 [removal](docs/install.md#uninstall) are covered in [docs/install.md](docs/install.md).
 
 ## Upstream CoD Xe and CodXe IW5
@@ -95,8 +98,8 @@ Upstream CoD Xe already supports Modern Warfare 3 TU24 multiplayer. CodXe IW5 bu
 
 | Area | Upstream CoD Xe (MW3 TU24) | CodXe IW5 |
 |---|---|---|
-| Scripts | GSC loader for loose compiled scripts | New scripts from a mod's `mod.ff` or loose `.gscbin` files; loose `.gscbin` files replace stock scripts, longer ones too; `replacefunc` and `cmdexec` |
-| GSC functions | Bot control, file functions, client and entity flags | The same; file functions also look in the base mods, and a new file goes to the calling script's mod |
+| Scripts | GSC loader for loose compiled scripts | New scripts from a mod's `mod.ff`; loose `.gscbin` files replace stock scripts of the same or a shorter length; `replacefunc` and `cmdexec`. In the source after v0.1.0-beta.1, *not yet tested on a console*: loose `.gscbin` files that add new scripts or replace with longer ones |
+| GSC functions | Bot control, file functions, client and entity flags | The same; file functions also look in the base mods. In the source after v0.1.0-beta.1, *not yet tested on a console*: a new file goes to the calling script's mod |
 | Mods | One active mod in `_codxe\mods\` | One active mod and up to four base mods in `_codxe\games\iw5\mods\`; rawfiles, string tables, images and `mod.ff` |
 | Custom maps | No | `usermaps` folders, a **CUSTOM MAPS** row with previews, game modes per map |
 | Modes and menus | Rocket jumps | Rocket jumps, Global Thermonuclear War, menu texts, optional menu theme and background |
@@ -163,7 +166,7 @@ games are built from the same source; only Modern Warfare 3 was tested for this 
 | Feature | Details |
 |---|---|
 | Global Thermonuclear War | `gtnw` is offered in **Alternate game modes** (a seventh slot from CodXe IW5's menu zone). The lobby refuses maps without a nuke site; `mapsites.txt` lists them and can be edited. The mode itself is in the Starter Pack; without it the lobby refuses a start in the mode. [Global Thermonuclear War](docs/iw5.md#global-thermonuclear-war) |
-| Menu texts | The Xbox LIVE menu side panel and ticker show the CodXe IW5 release, the number of custom maps and the active mod. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
+| Menu texts | The Xbox Live menu side panel and ticker show the CodXe IW5 release, the number of custom maps and the active mod. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
 | Menu theme | `"menu_theme": "codxe"` recolours every frontend menu; without it the menus keep the stock colours. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
 | Menu background | DDS files in `_codxe/games/iw5/images/` replace menu images. [Images folder](docs/iw5.md#images-folder) |
 | Rocket jumps | CoD4-style rocket jumps (`bg_rocketJump`). [Dvars](docs/iw5.md#bg_rocketjump-bool) |
@@ -191,52 +194,101 @@ games are built from the same source; only Modern Warfare 3 was tested for this 
 A separate zip on the same release with optional content: the Global Thermonuclear War mode (`mods/gtnw`), the CodXe IW5
 menu fonts (`mods/cxfonts`, redrawn menu and HUD fonts with Xbox button icons), the CodXe IW5 menu theme, a menu
 background and promo panel picture, two small test rooms for mods and bots (`usermaps/mp_testroom` and
-`usermaps/mp_testroom2`: Free-for-all, Team Deathmatch and Kill Confirmed), and a `codxe.json` that turns them on. Each part can be removed on its own. See
+`usermaps/mp_testroom2`: Free-for-all, Team Deathmatch and Kill Confirmed), two example mods with their source
+(`mods/cx_hello`, `mods/cx_examples`; off until you add them to `base_mods`), and a `codxe.json` that turns them on. Each part can be removed on its own. See
 [Installation / folder layout](docs/iw5.md#installation--folder-layout).
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [docs/install.md](docs/install.md) | Installation on the Xbox 360 and in Xenia Canary, first run, options, upgrading, troubleshooting, Xbox LIVE and recovery, uninstall |
+| [docs/install.md](docs/install.md) | Installation on the Xbox 360 and in Xenia Canary, first run, options, upgrading, troubleshooting, Xbox Live and recovery, uninstall |
 | [Coming from Plutonium](https://xecli.github.io/OpenAssetTools/guide/from-plutonium/) | What is different from Plutonium on the PC: folders, scripts, mods, maps, files, limits |
-| [docs/iw5.md](docs/iw5.md) | Everything CodXe IW5 does: folder layout, custom maps, menus, mods and what they can replace, images, weapon packs (test feature), memory and the Xbox LIVE check, Global Thermonuclear War, dvars, console commands, GSC functions, log file, title exit and relaunch, developer tools |
+| [docs/iw5.md](docs/iw5.md) | Everything CodXe IW5 does: folder layout, custom maps, menus, mods and what they can replace, images, weapon packs (test feature), memory and the Xbox Live check, Global Thermonuclear War, dvars, console commands, GSC functions, log file, title exit and relaunch, developer tools |
 | [docs/usermaps.md](docs/usermaps.md#iw5-multiplayer) | The custom map package: files, `map.arena`, game modes, preview images, assets a package must not contain |
 | [docs/title-updates.md](docs/title-updates.md) | Installing title updates |
 | [docs/features.md](docs/features.md) | Feature overview of all games |
 | [README.upstream.md](README.upstream.md) | The upstream CoD Xe README: the other supported games, their mods and Xenia setup |
 
-## Changes after v0.1.0-beta.1
+## Not in v0.1.0-beta.1: in the source after the tag
 
-- **Kill feed settings** (*pending console test*). `codxe.json` sets how solid the kill feed is (`killfeed_opacity`,
+These changes are in the source but not in the release zip, and are not tested on a console yet.
+
+- **Kill feed settings** (*not yet tested on a console*). `codxe.json` sets how solid the kill feed is (`killfeed_opacity`,
   `0.0` to `1.0`; **1.0 by default**, so the kill feed is now solid instead of see-through; `"stock"` keeps the game's
   look) and the colour of the names in it (`killfeed_friendly_color`, `killfeed_enemy_color`,
   `killfeed_neutral_color`: a colour name or `"^0"` to `"^7"`, kill feed only). `team_color_friendly` and
   `team_color_enemy` (`"#RRGGBB"`) set the game's team colours, which are global (overhead names too). iPrintLn
   lines share the kill feed's place and get the same opacity. All local drawing. See
   [Kill feed](docs/iw5.md#kill-feed).
-- **Loose sky replacement** (*pending console test*). `images/<sky image name>.dds` in a mod folder or the images
+- **Loose sky replacement** (*not yet tested on a console*). `images/<sky image name>.dds` in a mod folder or the images
   folder now replaces a sky: a cube image, which loose images refused before (`not a 2D image`). The file must be a cube
   DDS with all six faces and the stock sky's size and format; it counts toward the 32 loose images. `imagedump` writes
   a sky as a cube DDS. See [Images](docs/iw5.md#mod-folder) and [Images folder](docs/iw5.md#images-folder).
-- **Global Thermonuclear War without the Starter Pack** (*pending console test*). Symptom: with `mods/gtnw` missing
+- **Global Thermonuclear War without the Starter Pack** (*not yet tested on a console*). Symptom: with `mods/gtnw` missing
   (or its `gtnw.gscbin` refused), picking the mode started a Free-for-all match. Cause: the server's gametype list
   leaves `gtnw` out when its script is not served, and the server runs Free-for-all for a mode not in that list. Fix:
   the lobby now refuses the start before anything loads, with the notification "Global Thermonuclear War: not
   available"; the lobby stays and another mode starts as usual. See
   [Global Thermonuclear War](docs/iw5.md#global-thermonuclear-war).
+- **Loose scripts and new files** (*not yet tested on a console*). A loose `.gscbin` whose name no zone carries is added at the first
+  map, and a loose replacement longer than the stock script is placed in script memory. `openfile` makes a new file
+  in the folder of the calling script's mod. See [Mod folder](docs/iw5.md#mod-folder).
+- **Notices for common mistakes** (*not yet tested on a console*). A broken `codxe.json`, a mod folder that does not exist, a `mod.ff`
+  that is not an Xbox MW3 fastfile or a usermaps folder with a missing file gets a notice at the main menu. See
+  [What the notices mean](docs/install.md#what-the-notices-mean).
 
 ## Known limits
 
-- At most 16 custom maps are listed.
-- A match holds at most 4704 materials, and the largest stock maps use nearly all of them. The material planner refuses
-  a lobby start that would go over the limit.
-- New scripts in `mod.ff` share 64 scripts and 384 KB of script memory across all loaded mods.
+**Game and console**
+
+- MW3 multiplayer with title update 24 only. Other title updates, single player and Spec Ops are not supported.
+- Xenia Canary was not tested for this release.
 - After you install a new `codxe.xex`, reboot the console. The plugin stays loaded when MW3 exits to Aurora.
 - Custom maps and mods were tested on one console. In System Link or a Private Match, every console needs CodXe IW5 and
-  the same maps and mods.
+  the same maps and mods. Nothing is downloaded from the host.
+
+**Xbox Live and memory**
+
+- If fewer than 150 system pages are free at the main menu, CodXe IW5 shows "system memory is low" once: Xbox Live
+  sign-in may fail. Restart the console if it does.
+- Starting MW3 again without a reboot leaves about 80 fewer system pages. Sign-in normally still works.
+
+**Maps and materials**
+
+- At most 16 custom maps are listed. Custom maps cannot be used in a map rotation yet.
+- A match holds at most 4704 materials, and the largest stock maps use nearly all of them. The material planner refuses
+  a lobby start that would go over the limit; a map rotation or a map vote can still hit the game's error.
+
+**Mods**
+
+- At most four base mods, plus the active mod. Each `mod.ff` counts toward the game's 32 loaded zones and takes at
+  least 64 KB of script memory for the whole launch.
+- Mods, weapon packs and CodXe IW5's own menu zone are loaded into the game's zone memory, which has about 70 MB free
+  at the menu. A weapon pack is refused unless 48 MB stay free for the map.
+- **At most 32 loose images per launch**, counted across all mods, the images folder and the per-map folders together.
+  Files after the 32nd are not used (the log says so). A loose image must have the same size and format as the image
+  it replaces. Images inside a `mod.ff` have no count limit.
+- New scripts in `mod.ff` (under `scripts/`) share 64 scripts and 384 KB of script memory across all loaded mods. Over
+  that limit, the mod whose scripts do not fit is not run.
+- Loose `.gscbin` scripts: at most 64 per launch. A longer replacement or a script no zone carries must leave 256 KB of
+  the game's 2 MB script memory free. Adding new loose scripts and loading longer replacements is new after
+  v0.1.0-beta.1 and *not yet tested on a console*.
+- Technique sets cannot be replaced. Rawfiles without a `/` in their name (such as `default_mp.cfg`) work only as loose
+  files, not in `mod.ff`.
+- Not supported yet: `autoexec.cfg` or `mod.cfg`, loose translation files, per-map config files and scripts.
 - Weapon packs and camo sets are test features ([Weapon packs](docs/iw5.md#weapon-packs-test-feature),
-  [Camos](docs/iw5.md#camos)).
+  [Camos](docs/iw5.md#camos)). The items under
+  [Not in v0.1.0-beta.1](#not-in-v010-beta1-in-the-source-after-the-tag) are not tested on a console yet either.
+- Asset types that have no console test yet are listed on the
+  [Status](https://xecli.github.io/OpenAssetTools/status/) page.
+
+**Tools you need**
+
+- Building CodXe IW5 from source needs Visual Studio 2010 and the Xbox 360 SDK. The SDK is not included. The release
+  zip needs neither.
+- A mod with new sounds needs `xma2encode` from the Xbox 360 SDK to encode them. It is not included and is not a
+  public download.
 
 The full list, with the killstreak, performance and recovery notes, is in
 [docs/iw5.md](docs/iw5.md#known-limits).
