@@ -34,8 +34,11 @@ class Config : public Module
     static std::string ResolveModPathIn(const char *mod, const char *relativePath);
     // A file of the mods: the active mod's when it has one, else that of the first base mod (in list order) that
     // has it. When no mod has the file, the path in the active mod (in the first base mod when no mod is active).
-    // supplier receives the name of the mod the path is in.
-    static std::string ResolveModFile(const char *relativePath, const char **supplier = nullptr);
+    // supplier receives the name of the mod the path is in. newFileMod: for a file no mod has, the mod it is made in
+    // instead (when it names one of the mods that are read; IW5's openfile gives the mod of the calling script).
+    // found receives whether a mod has the file.
+    static std::string ResolveModFile(const char *relativePath, const char **supplier = nullptr,
+                                      const char *newFileMod = nullptr, bool *found = nullptr);
     static std::string ResolveDataPath(const char *relativePath);
     // "menu_theme" in codxe.json: the name of a menu look, or empty for the stock look. IW5 knows "codxe".
     static const char *GetMenuTheme();

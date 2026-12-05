@@ -13,6 +13,7 @@
 #include "usermaps.h"
 #include "weapon_packs.h"
 #include "camo_set.h"
+#include "asset_pools.h"
 
 namespace iw5
 {
@@ -307,8 +308,25 @@ struct ScriptOverride
     unsigned char *backup;
     ScriptAsset *zone[SCRIPT_ZONES];
     ScriptAsset stock[SCRIPT_ZONES];
+    // A script longer than the zone's: its bytecode copied into the game's script memory for zone k (the zone's own
+    // bytecode is left as it is), or null when the mod's bytecode was copied over the zone's.
+    unsigned char *placed[SCRIPT_ZONES];
+    unsigned char mod; // the mod that supplies the file (its place in g_mods), NO_MOD for the gtnw folder
+    // A longer script for a script of a zone that stays loaded (code, common, patch, mod zones): the asset the game
+    // kept for it (stockPool: its own fields), given the mod's script at the first map script of the launch.
+    ScriptAsset *pool;
+    ScriptAsset stockPool;
+    unsigned char *poolPlaced;
+    // A script no loaded zone carries, added as a script asset of its own: the asset the game keeps (its name,
+    // buffer and bytecode are in the game's script memory, so it never points at plugin memory).
+    ScriptAsset *added;
+    unsigned char *addedBytecode;
 };
+const unsigned char NO_MOD = 0xFF;
 ScriptOverride g_scripts[MAX_SCRIPTS];
+// Longer and new scripts in the game's script memory (defined with OverridesServeScript).
+void ResetScriptPlacement();
+void CheckScriptMemoryCode();
 unsigned g_scriptServed = 0;
 unsigned g_scriptCheckLines = 0; // lines OverridesScriptCheck has logged this launch
 // Global Thermonuclear War, the one mode this module adds. It ships as the mod folder mods\gtnw, its files at their
@@ -771,6 +789,7 @@ bool AddScript(const char *asset, const char *path)
     o.asset.buffer = reinterpret_cast<const char *>(data + 16);
     o.asset.bytecode = bytecode + pad;
     o.seen = -1;
+    o.mod = static_cast<unsigned char>(g_readingMod);
     o.backup = static_cast<unsigned char *>(malloc(info.bytecodeLen * SCRIPT_ZONES));
     for (unsigned k = 0; k < SCRIPT_ZONES; ++k)
         o.zone[k] = nullptr;
@@ -1002,7 +1021,10 @@ void ReadBaseGtnwScript()
         Log("gtnw script: read from its old place %s; its place is now %s", path, MODE_SCRIPT_FILE);
     }
     if (AddScript(GtnwScriptName, path))
+    {
+        g_scripts[g_scriptServed - 1].mod = NO_MOD; // the mode's folder is not one of the mods that are read
         Log("gtnw script: %s served at registration (the nuke ends the match)", path);
+    }
 }
 #endif
 
@@ -2890,6 +2912,7 @@ void ResetForLaunch()
     }
     std::memset(g_scripts, 0, sizeof(g_scripts));
     g_scriptServed = 0;
+    ResetScriptPlacement();
     std::memset(g_rawfiles, 0, sizeof(g_rawfiles));
     std::memset(g_tables, 0, sizeof(g_tables));
     std::memset(g_images, 0, sizeof(g_images));
@@ -3325,6 +3348,8 @@ Overrides::Overrides()
 #if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
     ReadBaseGtnwScript();
 #endif
+    if (g_scriptServed)
+        CheckScriptMemoryCode();
     ReadMapSites();
     InstallGtnwSiteCheck();
     CamoSetRead();
@@ -3509,14 +3534,29 @@ Overrides::~Overrides()
         for (unsigned k = 0; k < SCRIPT_ZONES; ++k)
         {
             ScriptAsset *z = o.zone[k];
-            if (z && MmIsAddressValid(z) && z->buffer == o.asset.buffer && z->bytecode &&
-                MmIsAddressValid(z->bytecode))
+            if (!z || !MmIsAddressValid(z) || z->buffer != o.asset.buffer || !z->bytecode ||
+                !MmIsAddressValid(z->bytecode))
+                continue;
+            if (o.placed[k])
             {
+                // The zone's own bytecode was not written; its fields are enough.
+                if (z->bytecode != o.placed[k])
+                    continue;
+            }
+            else
                 std::memcpy(z->bytecode, o.backup + k * static_cast<size_t>(o.asset.bytecodeLen),
                             static_cast<size_t>(o.asset.bytecodeLen));
-                *z = o.stock[k];
-                ++restored;
-            }
+            *z = o.stock[k];
+            ++restored;
+        }
+        // A kept asset that took the mod's script at the first map script gets its own fields back. An added script
+        // asset stays: its name, buffer and bytecode are in the game's script memory.
+        ScriptAsset *const pool = o.pool;
+        if (pool && o.poolPlaced && MmIsAddressValid(pool) && pool->bytecode == o.poolPlaced &&
+            pool->buffer == o.asset.buffer)
+        {
+            *pool = o.stockPool;
+            ++restored;
         }
     }
     if (restored)
@@ -3583,14 +3623,199 @@ void OverridesApplyRegisteredImage(const char *name, const void *registered)
         return;
     }
 }
+namespace
+{
+// How TU24 keeps script code (read from its code):
+//
+//   The script memory is a 2 MB block managed like the zone memory: at 0x8388CEB8 the address of the block, then two
+//   stacks of 0x10C bytes (name, allocation count, position, 32 allocations). 0x82333808 answers that address and
+//   the size 0x200000. The bottom stack's position is at 0x8388CEC4 and grows up, the top stack's at 0x8388CFD0 and
+//   grows down, both as offsets into the block. A zone takes its script block from one stack when its load starts
+//   (0x821EDA60, block type 2: alignment 0x1000, protection 4, memory 3): zones loaded with flags 1, 8 or 0x10 (code,
+//   common, patch, and the mods' and weapon packs' zones) from the bottom, all others (maps, menus) from the top.
+//   0x821F364C writes that choice to 0x8292CD8C before the zone's allocations. No TU24 load call frees a bottom
+//   zone, so memory taken from the bottom stays for the launch.
+//
+//   PMem_Alloc (0x823335F0: size, alignment, protection, memory) takes memory 3 from the stack 0x8292CD8C names
+//   (0x821EFC90 reads it on the database thread), commits the pages and moves the position. When the two positions
+//   would cross, it ends the game with an error, so the room is checked here first.
+//
+//   The script machine keeps every code position as an offset from the block and refuses an offset of 2 MB or more
+//   (0x822B1880): script bytecode must lie inside this memory.
+//
+//   The asset registration (0x821EF3F0) gives a new entry the zone index at 0x82A3BA24 (the zone that is loading) and
+//   takes it from the free list at 0x82891F74 (0x821EE410); an empty list ends the game with an error.
+struct ScriptCodeCheck
+{
+    uint32_t address;
+    uint32_t words[8];
+    unsigned count;
+};
+const ScriptCodeCheck SCRIPT_MEMORY_CODE[] = {
+    // PMem_Alloc: mflr r12; bl __savegprlr; stwu r1, -0xA0(r1); mr r25, r3; mr r29, r4; mr r23, r5; mr r31, r6;
+    // cmpwi cr6, r6, 3
+    {0x823335F0, {0x7D8802A6, 0x48224CD1, 0x9421FF60, 0x7C791B78, 0x7C9D2378, 0x7CB72B78, 0x7CDF3378, 0x2F060003}, 8},
+    // its stack on the database thread: bl 0x821EFC90
+    {0x82333670, {0x4BEBC621}, 1},
+    // stack = memory + 4 + 0x10C * choice, its position at + 8; the top stack's position at memory + 0x118
+    {0x82333684, {0x1D63010C, 0x7D6BF214, 0x3D400000, 0x3B6B0004, 0x6158FFFF, 0x395DFFFF, 0x816B000C, 0x2B030000}, 8},
+    {0x823336B0, {0x813E0118}, 1},
+    // 0x821EFC90: lis r11, 0x8293; lwz r3, -0x3274(r11) (0x8292CD8C); blr
+    {0x821EFC90, {0x3D608293, 0x806BCD8C, 0x4E800020}, 3},
+    // 0x82333808: the size 0x200000 and the block at 0x8388CEB8
+    {0x82333808, {0x3D608389, 0x3D400020, 0x91430000, 0x806BCEB8, 0x4E800020}, 5},
+    // the zone load writes the stack choice: lis r29, 0x8293; mr r3, r30; stw r11, -0x3274(r29)
+    {0x821F364C, {0x3FA08293, 0x7FC3F378, 0x917DCD8C}, 3},
+    // the registration's zone index: lis r11, 0x82A4; lis r9, 0x825A; addi r29, r11, -0x45DC (0x82A3BA24)
+    {0x821EF4D4, {0x3D6082A4, 0x3D20825A, 0x3BABBA24}, 3},
+    // the entry allocation's free list: lis r29, 0x8289; ...; lwz r31, 0x1F74(r29)
+    {0x821EE410, {0x7D8802A6, 0x48369EC5, 0x9421FF80, 0x3FA08289, 0x7C7E1B78, 0x7C9C2378, 0x83FD1F74, 0x2B1F0000}, 8},
+};
+typedef void *(*ScriptMemoryAlloc_t)(unsigned size, unsigned alignment, unsigned protection, unsigned memory);
+const ScriptMemoryAlloc_t ScriptMemoryAlloc = reinterpret_cast<ScriptMemoryAlloc_t>(0x823335F0);
+const uint32_t *const SCRIPT_MEMORY_BLOCK = reinterpret_cast<const uint32_t *>(0x8388CEB8);
+const volatile uint32_t *const SCRIPT_MEMORY_BOTTOM = reinterpret_cast<const volatile uint32_t *>(0x8388CEC4);
+const volatile uint32_t *const SCRIPT_MEMORY_TOP = reinterpret_cast<const volatile uint32_t *>(0x8388CFD0);
+volatile int *const ZONE_ALLOC_STACK = reinterpret_cast<volatile int *>(0x8292CD8C);
+volatile int *const LOADING_ZONE_INDEX = reinterpret_cast<volatile int *>(0x82A3BA24);
+const volatile uint32_t *const ASSET_ENTRY_FREE = reinterpret_cast<const volatile uint32_t *>(0x82891F74);
+const uint32_t SCRIPT_MEMORY_SIZE = 0x200000;
+const unsigned SCRIPT_ALIGNMENT = 32;  // the zone loader aligns each script's bytecode
+const unsigned SCRIPT_PROTECTION = 4;  // the zones' script blocks
+const unsigned SCRIPT_MEMORY_TYPE = 3; // PMem_Alloc's script memory
+const uint32_t PAGE_SLACK = 0x10000;   // PMem_Alloc may move to the next 64 KB page when the protection differs
+// What must stay free after a placement: for a script kept for the launch (bottom), the rest of this map's zones and
+// larger maps later (a match on a stock map leaves about 512 KB free); for a script placed with a map zone, that
+// map's later zones only.
+const uint32_t RESERVE_FOR_LAUNCH = 256 * 1024;
+const uint32_t RESERVE_FOR_ZONE = 128 * 1024;
+const char MAP_SCRIPT_PREFIX[] = "maps/mp/mp_";
+
+bool g_scriptMemoryChecked = false; // SCRIPT_MEMORY_CODE matched (constructor)
+// The first map script of the launch has registered: the zones that stay are all loaded by then.
+volatile LONG g_mapScriptSeen = 0;
+int g_stayingZone = 0;          // the index of a zone loaded from the bottom (it stays for the launch), or 0
+uint32_t g_launchPlacedEnd = 0; // the end of the script memory taken for the launch (offset), or 0
+bool g_launchPlacedFreedLogged = false;
+// Scripts a mod's zone registered (any name), for openfile's question which mod a script belongs to.
+struct ModZoneScript
+{
+    const ScriptAsset *asset;
+    const unsigned char *bytecode;
+    int length;
+    unsigned char mod;
+};
+const unsigned MAX_MOD_ZONE_SCRIPTS = 128;
+ModZoneScript g_modZoneScripts[MAX_MOD_ZONE_SCRIPTS];
+volatile LONG g_modZoneScriptCount = 0;
+
+bool IsMapScript(const char *name)
+{
+    for (unsigned i = 0; MAP_SCRIPT_PREFIX[i]; ++i)
+    {
+        char c = name[i];
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+        if (c == '\\')
+            c = '/';
+        if (c != MAP_SCRIPT_PREFIX[i])
+            return false;
+    }
+    return true;
+}
+
+// Takes size bytes of the game's script memory: from the bottom (kept for the launch) when launch is set, else from
+// the stack of the zone that is loading (given back with it). Null, with the reason, when the memory does not hold
+// it with reserve bytes left over. freeAfter receives what stays free. Database thread, inside the asset
+// registration (the zone loader takes no script memory there); no heap.
+unsigned char *TakeScriptMemory(unsigned size, bool launch, uint32_t &freeAfter, const char *&reason)
+{
+    freeAfter = 0;
+    reason = nullptr;
+    if (!g_scriptMemoryChecked)
+    {
+        reason = "the script memory code is not the TU24 code";
+        return nullptr;
+    }
+    const uint32_t bottom = *SCRIPT_MEMORY_BOTTOM, top = *SCRIPT_MEMORY_TOP;
+    const bool fromBottom = launch || *ZONE_ALLOC_STACK == 0;
+    if (!*SCRIPT_MEMORY_BLOCK || top > SCRIPT_MEMORY_SIZE || bottom > top || size == 0 || size > top - bottom)
+    {
+        reason = "the script memory does not read as expected";
+        return nullptr;
+    }
+    const uint32_t start =
+        fromBottom ? (bottom + SCRIPT_ALIGNMENT - 1) & ~(SCRIPT_ALIGNMENT - 1) : (top - size) & ~(SCRIPT_ALIGNMENT - 1);
+    const uint32_t used = fromBottom ? start + size - bottom : top - start;
+    const uint32_t reserve = launch ? RESERVE_FOR_LAUNCH : RESERVE_FOR_ZONE;
+    if (start < bottom || start + size > top || top - bottom < used + PAGE_SLACK + reserve)
+    {
+        freeAfter = top - bottom > used ? top - bottom - used : 0;
+        reason = "the script memory would keep less free than a map needs";
+        return nullptr;
+    }
+    const int stack = *ZONE_ALLOC_STACK;
+    if (launch)
+        *ZONE_ALLOC_STACK = 0;
+    unsigned char *const memory =
+        static_cast<unsigned char *>(ScriptMemoryAlloc(size, SCRIPT_ALIGNMENT, SCRIPT_PROTECTION, SCRIPT_MEMORY_TYPE));
+    *ZONE_ALLOC_STACK = stack;
+    const uint32_t block = *SCRIPT_MEMORY_BLOCK;
+    const uint32_t at = reinterpret_cast<uint32_t>(memory);
+    if (!memory || at < block || at - block >= SCRIPT_MEMORY_SIZE || size > SCRIPT_MEMORY_SIZE - (at - block))
+    {
+        reason = "the game's allocation did not answer inside the script memory";
+        return nullptr;
+    }
+    freeAfter = *SCRIPT_MEMORY_TOP - *SCRIPT_MEMORY_BOTTOM;
+    if (fromBottom && at - block + size > g_launchPlacedEnd)
+        g_launchPlacedEnd = at - block + size;
+    return memory;
+}
+
+bool ScriptCodeExpected()
+{
+    for (unsigned i = 0; i < ARRAYSIZE(SCRIPT_MEMORY_CODE); ++i)
+    {
+        const uint32_t *const code = reinterpret_cast<const uint32_t *>(SCRIPT_MEMORY_CODE[i].address);
+        for (unsigned k = 0; k < SCRIPT_MEMORY_CODE[i].count; ++k)
+            if (code[k] != SCRIPT_MEMORY_CODE[i].words[k])
+            {
+                Log("scripts: unexpected code at %08X; longer .gscbin scripts and added ones are refused",
+                    static_cast<unsigned>(SCRIPT_MEMORY_CODE[i].address));
+                return false;
+            }
+    }
+    return true;
+}
+void CheckScriptMemoryCode()
+{
+    g_scriptMemoryChecked = ScriptCodeExpected();
+}
+
+void ResetScriptPlacement()
+{
+    InterlockedExchange(&g_mapScriptSeen, 0);
+    g_stayingZone = 0;
+    g_launchPlacedEnd = 0;
+    g_launchPlacedFreedLogged = false;
+    InterlockedExchange(&g_modZoneScriptCount, 0);
+    std::memset(g_modZoneScripts, 0, sizeof(g_modZoneScripts));
+}
+} // namespace
+
 // The TU24 script loader (0x822C0358) registers each function label at its address in the ScriptFile's bytecode,
 // and labels are kept as offsets from the script code region (base 0x8388CEB8, 0x200000 bytes, set at 0x822B2138;
 // conversion 0x822BF3B8) where the zone loader places script bytecode. Handing the game the mod's own
 // ScriptFile, whose bytecode lies in plugin memory outside that region: every served script loaded but its labels did
 // not resolve ("Could not find label in script 'maps/mp/gametypes/war'" for any served war, unchanged or not). The
 // mod's bytecode is now copied over the zone script's own bytecode, inside the region, and the zone's ScriptFile takes
-// the mod's buffer and lengths; a mod bytecode longer than the zone's would overwrite the next script, so it is
-// refused. The bytes overwritten are kept for teardown. No heap.
+// the mod's buffer and lengths. The bytes overwritten are kept for teardown. No heap.
+// A mod bytecode longer than the zone's would overwrite the next script. It is copied into script memory of its own
+// instead (TakeScriptMemory) and the zone's ScriptFile points at that copy: for a map or menu zone the memory comes
+// from that zone's stack and goes with the zone; for a zone that stays loaded it is taken at the first map script of
+// the launch (OverridesScriptsBeforeLink), when every zone that stays is in and the room can be judged, and the asset
+// the game keeps is noted for that (OverridesScriptLinked).
 bool OverridesServeScript(const char *name, void *zoneScript)
 {
     ScriptAsset *z = static_cast<ScriptAsset *>(zoneScript);
@@ -3604,10 +3829,21 @@ bool OverridesServeScript(const char *name, void *zoneScript)
         if (z->buffer == o.asset.buffer)
             return true; // this zone script already carries the mod's script
         const int length = o.asset.bytecodeLen;
-        if (!z->bytecode || length <= 0 || length > z->bytecodeLen || !o.backup)
+        if (!z->bytecode || length <= 0 || !o.backup)
         {
-            Log("script %s refused: the mod's bytecode is %d bytes, the zone's is %d (it may not be longer)", name,
-                length, z->bytecodeLen);
+            Log("script %s refused: the zone's script has no bytecode", name);
+            return false;
+        }
+        const bool longer = length > z->bytecodeLen;
+        if (longer && *ZONE_ALLOC_STACK == 0 && !g_mapScriptSeen)
+        {
+            // A zone that stays: the copy is made at the first map script (the asset the game keeps is noted after
+            // this registration).
+            o.pool = nullptr;
+            o.poolPlaced = nullptr;
+            Log("script %s: the mod's bytecode is %d bytes, the zone's %d; it is placed in script memory at the first "
+                "map",
+                name, length, z->bytecodeLen);
             return false;
         }
         // Each zone script that carries the mod's script keeps its own backup, so teardown puts every one back. A
@@ -3628,15 +3864,249 @@ bool OverridesServeScript(const char *name, void *zoneScript)
             Log("script %s refused: %u loaded zones already carry the mod's script", name, SCRIPT_ZONES);
             return false;
         }
+        unsigned char *placed = nullptr;
+        if (longer)
+        {
+            uint32_t freeAfter = 0;
+            const char *reason = nullptr;
+            placed = TakeScriptMemory(static_cast<unsigned>(length), false, freeAfter, reason);
+            if (!placed)
+            {
+                Log("script %s refused: the mod's bytecode is %d bytes, the zone's %d, and %s (%u bytes free)", name,
+                    length, z->bytecodeLen, reason, static_cast<unsigned>(freeAfter));
+                return false;
+            }
+            std::memcpy(placed, o.asset.bytecode, static_cast<size_t>(length));
+            Log("script %s replaced: %d bytes of bytecode, longer than the zone's %d; placed in script memory with "
+                "its zone (%u bytes free)",
+                name, length, z->bytecodeLen, static_cast<unsigned>(freeAfter));
+        }
         o.zone[slot] = z;
         o.stock[slot] = *z;
-        std::memcpy(o.backup + slot * static_cast<size_t>(length), z->bytecode, static_cast<size_t>(length));
-        std::memcpy(z->bytecode, o.asset.bytecode, static_cast<size_t>(length));
+        o.placed[slot] = placed;
+        if (!placed)
+        {
+            std::memcpy(o.backup + slot * static_cast<size_t>(length), z->bytecode, static_cast<size_t>(length));
+            std::memcpy(z->bytecode, o.asset.bytecode, static_cast<size_t>(length));
+        }
+        else
+            z->bytecode = placed;
         z->buffer = o.asset.buffer;
         z->compressedLen = o.asset.compressedLen;
         z->len = o.asset.len;
         z->bytecodeLen = length;
         __sync();
+        return true;
+    }
+    return false;
+}
+
+// After a script's registration (database thread): notes the zone index of a zone that stays, the asset kept for a
+// longer script that waits for the first map, and a mod zone's script for openfile. No heap.
+void OverridesScriptLinked(const char *name, void *kept, bool loaded, int mod)
+{
+    ScriptAsset *const asset = static_cast<ScriptAsset *>(kept);
+    if (!name || !asset || !g_serveReady)
+        return;
+    if (*ZONE_ALLOC_STACK == 0 && *LOADING_ZONE_INDEX > 0)
+        g_stayingZone = *LOADING_ZONE_INDEX;
+    if (g_launchPlacedEnd && *SCRIPT_MEMORY_BOTTOM < g_launchPlacedEnd && !g_launchPlacedFreedLogged)
+    {
+        // Not expected (no TU24 load call frees a bottom zone): the memory of the placed scripts can be reused.
+        g_launchPlacedFreedLogged = true;
+        Log("scripts: script memory under the placed scripts was given back (bottom %u, placed up to %u)",
+            static_cast<unsigned>(*SCRIPT_MEMORY_BOTTOM), static_cast<unsigned>(g_launchPlacedEnd));
+    }
+    if (mod >= 0 && asset->bytecode && asset->bytecodeLen > 0)
+    {
+        const LONG count = g_modZoneScriptCount;
+        if (count < static_cast<LONG>(MAX_MOD_ZONE_SCRIPTS))
+        {
+            ModZoneScript &s = g_modZoneScripts[count];
+            s.asset = asset;
+            s.bytecode = asset->bytecode;
+            s.length = asset->bytecodeLen;
+            s.mod = static_cast<unsigned char>(mod);
+            __sync();
+            InterlockedExchange(&g_modZoneScriptCount, count + 1); // the entry is complete before it is counted
+        }
+    }
+    if (!loaded || *ZONE_ALLOC_STACK != 0 || g_mapScriptSeen)
+        return;
+    for (unsigned i = 0; i < g_scriptServed; ++i)
+    {
+        ScriptOverride &o = g_scripts[i];
+        if (SameNameNoCase(o.name, name) && o.asset.bytecodeLen > asset->bytecodeLen && asset->buffer != o.asset.buffer)
+        {
+            o.pool = asset;
+            o.stockPool = *asset;
+            o.poolPlaced = nullptr;
+        }
+    }
+}
+
+namespace
+{
+// A longer script for a zone that stays: its copy in script memory, given to the asset the game kept.
+void PlaceKeptScript(ScriptOverride &o)
+{
+    ScriptAsset *const pool = o.pool;
+    if (!pool || o.poolPlaced)
+        return;
+    if (!MmIsAddressValid(pool) || pool->buffer != o.stockPool.buffer || pool->bytecode != o.stockPool.bytecode)
+    {
+        Log("script %s not placed: its zone's asset changed after it registered", o.name);
+        return;
+    }
+    const int length = o.asset.bytecodeLen;
+    uint32_t freeAfter = 0;
+    const char *reason = nullptr;
+    unsigned char *const placed = TakeScriptMemory(static_cast<unsigned>(length), true, freeAfter, reason);
+    if (!placed)
+    {
+        Log("script %s refused: the mod's bytecode is %d bytes, the zone's %d, and %s (%u bytes free)", o.name, length,
+            pool->bytecodeLen, reason, static_cast<unsigned>(freeAfter));
+        return;
+    }
+    std::memcpy(placed, o.asset.bytecode, static_cast<size_t>(length));
+    o.poolPlaced = placed;
+    pool->bytecode = placed;
+    pool->buffer = o.asset.buffer;
+    pool->compressedLen = o.asset.compressedLen;
+    pool->len = o.asset.len;
+    pool->bytecodeLen = length;
+    __sync();
+    Log("script %s replaced: %d bytes of bytecode, longer than the zone's %d; placed in script memory for the launch "
+        "(%u bytes free)",
+        o.name, length, o.stockPool.bytecodeLen, static_cast<unsigned>(freeAfter));
+}
+
+// A script no loaded zone carries: its bytecode, compressed source and name copied into script memory kept for the
+// launch, registered with the game's own registration as a script asset of a zone that stays.
+void AddNewScript(ScriptOverride &o, OverrideLinkScript link, OverrideScriptLoaded find)
+{
+    if (find(o.name))
+    {
+        // A loaded zone carries it, and it was not served into that zone (refused above, or the zone came before
+        // the registration hook).
+        Log("script %s not added: a loaded zone carries a script of that name", o.name);
+        return;
+    }
+    if (!g_stayingZone)
+    {
+        Log("script %s not added: no zone that stays loaded has registered a script", o.name);
+        return;
+    }
+    unsigned used = 0, limit = 0;
+    if (!*ASSET_ENTRY_FREE || (AssetPoolUsage(TYPE_SCRIPTFILE, used, limit) && used + 1 >= limit))
+    {
+        Log("script %s not added: the game's script asset pool is full (%u of %u)", o.name, used, limit);
+        return;
+    }
+    const unsigned bytecode = (static_cast<unsigned>(o.asset.bytecodeLen) + 3u) & ~3u;
+    const unsigned source = static_cast<unsigned>(o.asset.compressedLen);
+    const unsigned name = static_cast<unsigned>(std::strlen(o.name)) + 1u;
+    uint32_t freeAfter = 0;
+    const char *reason = nullptr;
+    unsigned char *const memory = TakeScriptMemory(bytecode + source + name, true, freeAfter, reason);
+    if (!memory)
+    {
+        Log("script %s not added: %s (%u bytes free; it needs %u)", o.name, reason, static_cast<unsigned>(freeAfter),
+            bytecode + source + name);
+        return;
+    }
+    std::memcpy(memory, o.asset.bytecode, static_cast<size_t>(o.asset.bytecodeLen));
+    std::memcpy(memory + bytecode, o.asset.buffer, source);
+    std::memcpy(memory + bytecode + source, o.name, name);
+    ScriptAsset asset;
+    asset.name = reinterpret_cast<const char *>(memory + bytecode + source);
+    asset.compressedLen = o.asset.compressedLen;
+    asset.len = o.asset.len;
+    asset.bytecodeLen = o.asset.bytecodeLen;
+    asset.buffer = reinterpret_cast<const char *>(memory + bytecode);
+    asset.bytecode = memory;
+    __sync();
+    // The entry belongs to a zone that stays, as its memory does: the map zone that is loading goes at the next map.
+    const int zone = *LOADING_ZONE_INDEX;
+    *LOADING_ZONE_INDEX = g_stayingZone;
+    ScriptAsset *const kept = static_cast<ScriptAsset *>(link(&asset));
+    *LOADING_ZONE_INDEX = zone;
+    if (!kept)
+    {
+        Log("script %s not added: the game's registration did not keep it", o.name);
+        return;
+    }
+    o.added = kept;
+    o.addedBytecode = memory;
+    Log("script %s added as a script asset of its own: %d bytes of bytecode, %u bytes of script memory (%u bytes "
+        "free)",
+        o.name, o.asset.bytecodeLen, bytecode + source + name, static_cast<unsigned>(freeAfter));
+}
+} // namespace
+
+void OverridesScriptsBeforeLink(const char *name, OverrideLinkScript link, OverrideScriptLoaded find)
+{
+    if (g_mapScriptSeen || !name || !link || !find || !g_serveReady || !IsMapScript(name))
+        return;
+    InterlockedExchange(&g_mapScriptSeen, 1);
+    for (unsigned i = 0; i < g_scriptServed; ++i)
+    {
+        ScriptOverride &o = g_scripts[i];
+        if (o.pool)
+        {
+            PlaceKeptScript(o);
+            continue;
+        }
+        bool served = false;
+        for (unsigned k = 0; k < SCRIPT_ZONES; ++k)
+            served = served || o.zone[k] != nullptr;
+        if (!served && !IsMapScript(o.name))
+            AddNewScript(o, link, find);
+    }
+}
+
+bool OverridesScriptOwner(const void *pos, unsigned &mod, const char *&script)
+{
+    const unsigned char *const at = static_cast<const unsigned char *>(pos);
+    if (!at || !g_serveReady)
+        return false;
+    for (unsigned i = 0; i < g_scriptServed; ++i)
+    {
+        const ScriptOverride &o = g_scripts[i];
+        if (o.mod == NO_MOD)
+            continue;
+        const unsigned char *starts[SCRIPT_ZONES + 2];
+        unsigned count = 0;
+        for (unsigned k = 0; k < SCRIPT_ZONES; ++k)
+        {
+            const ScriptAsset *const z = o.zone[k];
+            if (z && MmIsAddressValid(const_cast<ScriptAsset *>(z)) && z->buffer == o.asset.buffer)
+                starts[count++] = z->bytecode;
+        }
+        if (o.poolPlaced)
+            starts[count++] = o.poolPlaced;
+        if (o.addedBytecode)
+            starts[count++] = o.addedBytecode;
+        for (unsigned k = 0; k < count; ++k)
+            if (starts[k] && at >= starts[k] && at < starts[k] + o.asset.bytecodeLen)
+            {
+                mod = o.mod;
+                script = o.name;
+                return true;
+            }
+    }
+    const LONG count = g_modZoneScriptCount;
+    for (LONG i = 0; i < count; ++i)
+    {
+        const ModZoneScript &s = g_modZoneScripts[i];
+        if (at < s.bytecode || at >= s.bytecode + s.length)
+            continue;
+        const ScriptAsset *const asset = s.asset;
+        if (!MmIsAddressValid(const_cast<ScriptAsset *>(asset)) || asset->bytecode != s.bytecode || !asset->name ||
+            !MmIsAddressValid(const_cast<char *>(asset->name)))
+            continue;
+        mod = s.mod;
+        script = asset->name;
         return true;
     }
     return false;

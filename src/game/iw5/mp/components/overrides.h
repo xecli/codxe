@@ -48,8 +48,28 @@ void OverridesNoteMapImage(const char *map, const char *name, const void *image,
 // The mod's .gscbin replacement for the script asset <name>, or null. The usermaps asset
 // registration hook gives it to the game in place of the zone's script of that name. Database thread: no heap.
 // Copies the winning mod's .gscbin for <name> into the zone script <zoneScript> (its bytecode into the zone's
-// script memory, its buffer and lengths into the zone's ScriptFile). False when there is none or it does not fit.
+// script memory, its buffer and lengths into the zone's ScriptFile). A bytecode longer than the zone's is copied into
+// script memory of its own: with a map or menu zone at once, for a zone that stays loaded at the first map script
+// (OverridesScriptsBeforeLink). False when there is none, it waits for the first map, or it does not fit.
 bool OverridesServeScript(const char *name, void *zoneScript);
+// The game's registration of one more script asset (the usermaps hook calls the game's routine): the asset the
+// game keeps, or null.
+typedef void *(*OverrideLinkScript)(void *asset);
+// Whether a loaded zone carries a script asset of that name (the game's entry lookup).
+typedef bool (*OverrideScriptLoaded)(const char *name);
+// Before the registration of the script <name> (database thread, inside the asset registration). At the first map
+// script of the launch (maps/mp/mp_...), when every zone that stays loaded is in: a longer .gscbin waiting for a
+// zone that stays is placed in script memory kept for the launch, and every .gscbin whose name no loaded zone
+// carries (map scripts left out) is copied there and added as a script asset of its own with <link>, so the game's
+// script loader finds it. One log line per script. No heap.
+void OverridesScriptsBeforeLink(const char *name, OverrideLinkScript link, OverrideScriptLoaded find);
+// After the registration of the script <name>: <kept> is the asset the game keeps, <loaded> whether the returned
+// entry holds it, <mod> the mod whose mod.ff is loading (OverridesModOfZone) or -1. Database thread; no heap.
+void OverridesScriptLinked(const char *name, void *kept, bool loaded, int mod);
+// The mod whose script holds the code position <pos> (a .gscbin served, placed or added from that mod, or a
+// script of that mod's mod.ff): its place in the list of mods (OverridesModNameAt) and the script's name. False
+// when no mod's script holds it. Any thread; no heap.
+bool OverridesScriptOwner(const void *pos, unsigned &mod, const char *&script);
 // A rawfile (type 0x24) or string table (0x26) as it registers: when a mod (base or active) has a file for
 // <name>, the zone's asset <zoneAsset> takes the mod's data (prepared when the mod folder was read) before the game's
 // registration routine runs, so a file the game reads while its zone still loads is the mod's. True when it carries

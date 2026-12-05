@@ -696,27 +696,43 @@ std::string Config::ResolveModPathIn(const char *mod, const char *relativePath)
     return filesystem::JoinPath(directory.c_str(), relativePath);
 }
 
-std::string Config::ResolveModFile(const char *relativePath, const char **supplier)
+std::string Config::ResolveModFile(const char *relativePath, const char **supplier, const char *newFileMod, bool *found)
 {
     if (supplier)
         *supplier = "";
+    if (found)
+        *found = false;
     const unsigned count = GetModCount();
     if (!relativePath || !*relativePath || !count)
         return std::string();
 
     // Highest priority first: the active mod (the last of the mods that are read), then the base mods in list
-    // order. With one mod there is nothing to choose, and no file is looked for.
+    // order. With one mod there is nothing to choose, and no file is looked for unless the caller asks.
     const char *const first = active_mod[0] ? active_mod : base_mods[0];
     const char *chosen = first;
-    if (count > 1 && !filesystem::FileExists(ResolveModPathIn(first, relativePath).c_str()))
+    bool has = false;
+    if (count > 1 || found)
     {
-        for (unsigned i = active_mod[0] ? 0u : 1u; i < base_mod_count; ++i)
+        has = filesystem::FileExists(ResolveModPathIn(first, relativePath).c_str());
+        for (unsigned i = active_mod[0] ? 0u : 1u; !has && i < base_mod_count; ++i)
             if (filesystem::FileExists(ResolveModPathIn(base_mods[i], relativePath).c_str()))
             {
                 chosen = base_mods[i];
+                has = true;
+            }
+    }
+    // A file no mod has goes to the mod the caller names, when that is one of the mods that are read.
+    if (!has && (count > 1 || found) && newFileMod && *newFileMod)
+    {
+        for (unsigned i = 0; i < count; ++i)
+            if (_stricmp(GetMod(i), newFileMod) == 0)
+            {
+                chosen = GetMod(i);
                 break;
             }
     }
+    if (found)
+        *found = has;
     if (supplier)
         *supplier = chosen;
     return ResolveModPathIn(chosen, relativePath);

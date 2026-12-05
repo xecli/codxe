@@ -264,20 +264,43 @@ Mod folder names are at most 42 characters, map folder names at most 31.
     [`cx_material_planner`](#cx_material_planner-bool) for how CodXe IW5 checks
     the budget and which log lines give the numbers.
 - `<script name>.gscbin` (a gsc-tool binary for the Xbox 360) replaces the
-  script of that name. The custom maps build hands it to the game when a zone
-  registers that script, so it replaces scripts the game's zones carry; a
-  script name no zone carries is not added. Files that are not a gsc-tool
-  binary are refused and written to the debug output.
-  - The game keeps script code in a fixed memory region, so the mod's bytecode
-    is copied over the zone script's own bytecode.
-  - It may not be longer than the script it replaces. A longer one is refused
-    (`script <name> refused: the mod's bytecode is ... bytes`). Strings and
-    other buffer data may grow.
+  script of that name, or adds it when no zone carries that name, as on
+  Plutonium. Files that are not a gsc-tool binary are refused and written to
+  the debug output.
+  - The game keeps script code in a fixed 2 MB memory region (script memory),
+    and a script must lie in it. A replacement that is not longer than the
+    zone's script is copied over the zone script's own bytecode when the zone
+    registers it. The log says `[Usermaps] script <name> served from the mod`.
+  - A longer replacement is copied into script memory of its own. For a map or
+    menu zone this happens when the zone registers the script, and the memory
+    goes with the zone. For a zone that stays loaded (`common_mp`, `patch_mp`,
+    a `mod.ff`) it happens when the first map of the launch loads, once.
+    The log says `[Overrides] script <name> replaced: <n> bytes of bytecode,
+    longer than the zone's <n>; placed in script memory ...`.
+  - A script name no loaded zone carries (for example
+    `maps/mp/gametypes/cj.gscbin`, which a replaced `war.gscbin` calls) is
+    added as a script asset of its own when the first map of the launch loads.
+    It stays for the launch. The log says `[Overrides] script <name> added as
+    a script asset of its own: <n> bytes of bytecode, <n> bytes of script
+    memory (<n> bytes free)`. The game's script loader then finds it like a
+    stock script: another script can call it or include it.
+  - Names under `maps/mp/mp_` are map scripts. They are never added; such a
+    file replaces the map's script when that map loads.
+  - Longer and added scripts must leave 256 KB of script memory free (128 KB
+    for a script placed with a map zone), so that maps still load. Otherwise
+    the script is refused, and the log says why and how much is free. Only the
+    bytecode counts for a replacement; an added script also takes its
+    compressed source and name.
 
 ### New scripts
 
 A script that replaces no stock script goes into `mod.ff` as a script file
-named `scripts/<name>`.
+named `scripts/<name>`. CodXe IW5 runs such scripts at each map start.
+
+A loose `.gscbin` whose name no zone carries is also added (see
+[Mod folder](#mod-folder)), but nothing runs it on its own: a stock script
+or one of the mod's scripts must call it, as `war.gscbin` calls
+`maps\mp\gametypes\cj::main()` in the codjumper example.
 
 - **Build.** Compile the `.gsc` with gsc-tool for the Xbox 360
   (`gsc-tool -m comp -g iw5 -s xb2`), put the `.gscbin` at
@@ -355,12 +378,19 @@ bot mod.
   runs later wins, as within one mod.
 - **`openfile`.** A path is looked up in the active mod's folder first, then
   in the base mods in list order; the first folder that has the file is used,
-  for reading and for writing. A file no mod has is opened (and, for writing,
-  made) in the active mod's folder, or in the first base mod's when no mod is
-  active. So a base mod finds the data in its own `scriptdata/`, and the
-  active mod can put a file of the same path in front of it. The log says
-  `[GSC] openfile <path> (<mode>): the file of base mod <name>` for the first
-  64 such opens.
+  for reading and for writing. A file no mod has is made (for writing or
+  appending) in the folder of the mod whose script called `openfile`: a script
+  from that mod's `mod.ff` or one of its `.gscbin` files. Missing folders such
+  as `scriptdata/` are created. So a base mod finds and keeps its data in its
+  own `scriptdata/`, and the active mod can put a file of the same path in
+  front of it. When the calling script belongs to no mod (a stock script), the
+  file goes to the active mod's folder, or to the first base mod's when no mod
+  is active. The log says `[GSC] openfile <path> (<mode>): the file of base mod
+  <name>` for a file a base mod has, `[GSC] openfile <path> (<mode>): a new
+  file in mod <name>, the mod of script <script>` for a file made in the
+  calling script's mod, and `... a new file in mod <name>; the mod of the
+  calling script is not known` for the fallback; together at most 64 lines per
+  launch.
 - **Log.** `base mod 1 of 1: <name>` at the start; `base mod folder <path>:
   files=... modff=1` for each base mod next to the active mod's `mod folder`
   line; `zone mod_base1 is mod.ff of base mod <name>`; `script scripts/<name>
@@ -380,7 +410,7 @@ order differs (later wins). Two routes, which can be mixed in one mod:
 | Route | Replaces | Rule |
 |---|---|---|
 | `mod.ff` asset of the stock name | every asset type except technique sets and rawfiles whose name has no `/` | the game's own asset link, as on PC: a `mod.ff` is loaded at the menu with mode 1, which lets its asset take the place of a loaded asset of that name; zones the game loads later (the map zones, `ui_mp`) do not take it back, except for light defs and impact effects (below) |
-| Loose file in the mod folder | rawfiles (any name), string tables (`.csv`), image pixels (`images/<name>.dds`), stock scripts (`<name>.gscbin`) | CodXe IW5 puts the file into the asset when its zone registers it |
+| Loose file in the mod folder | rawfiles (any name), string tables (`.csv`), image pixels (`images/<name>.dds`), scripts (`<name>.gscbin`, stock or new) | CodXe IW5 puts the file into the asset when its zone registers it; a script no zone carries is added at the first map |
 
 - **Order.** Base mods in list order, then the active mod; the later one wins
   in both routes. For `mod.ff` assets this is the game's link: an asset of a
@@ -399,12 +429,13 @@ order differs (later wins). Two routes, which can be mixed in one mod:
 - **Where this is in TU24.** Zone load `0x821F30A8` (the mode it is given is
   kept while the zone links; modes 2 and 3 count as 0); asset link
   `0x821EF3F0`; the check of type and name `0x821EF038`.
-- **Stock scripts.** A loose `.gscbin` is copied over the zone script and may
-  not be longer than it. A longer script goes into `mod.ff` under the stock
-  name (`scriptfile,maps/mp/gametypes/war`, or the number of a numbered
-  script, for example `scriptfile,317` for `maps/mp/killstreaks/_remotemortar`):
-  there it is a script asset of its own, with no length limit. A change to
-  one function can also be made with `replacefunc` from a new script.
+- **Stock scripts.** A loose `.gscbin` replaces the zone script; a longer one
+  is placed in script memory of its own (see [Mod folder](#mod-folder)). A
+  script can also go into `mod.ff` under the stock name
+  (`scriptfile,maps/mp/gametypes/war`, or the number of a numbered script, for
+  example `scriptfile,317` for `maps/mp/killstreaks/_remotemortar`): there it
+  is a script asset of its own. A change to one function can also be made with
+  `replacefunc` from a new script.
 - **Localized strings in `mod.ff`.** OpenAssetTools reads a zone's strings
   from `<language>/localizedstrings/<zone>.str`, so the file must be named
   `mod.str`; with any other name the Linker takes the entry from the stock
@@ -1509,7 +1540,8 @@ Opens a file in the active mod folder
 (`_codxe/games/iw5/mods/<active mod>/<path>`); keep such files under
 `scriptdata/`, which the [mod folder](#mod-folder) scan leaves alone.
 With [base mods](#base-mods) the file is looked up in the active mod's folder
-first and then in each base mod's.
+first and then in each base mod's. A file no mod has is made in the folder of
+the mod whose script called `openfile` (see [base mods](#base-mods)).
 `<mode>` is `"read"`, `"write"` or `"append"`; writing creates missing
 directories. Returns a handle, or 0 when the file cannot be opened, the mode is
 invalid or all 8 handles are in use. Files still open are closed when the script
@@ -1716,8 +1748,9 @@ The README lists the main limits; this is the full list.
 - **A match holds at most 4704 materials** (the game's own limit), and the largest stock maps use nearly all of them.
   On those maps mods can add only a few dozen materials. The material planner refuses a lobby start that would go over
   the limit; a start that skips the lobby (a map rotation or a map vote) can still hit the game's error.
-- New scripts in `mod.ff` share 64 scripts and 384 KB of script memory across all loaded mods; a mod's script
-  replacement may not be longer than the stock script it replaces.
+- New scripts in `mod.ff` share 64 scripts and 384 KB of script memory across all loaded mods. Loose `.gscbin`
+  scripts that are longer than the stock script, or that no zone carries, are placed in script memory and must leave
+  256 KB of it free; at most 64 loose scripts per launch.
 - The other games CoD Xe supports are built from the same source but **were not tested on a console for this
   release**. Please report a problem in another game here, not upstream.
 - Xenia Canary was not tested for this release.

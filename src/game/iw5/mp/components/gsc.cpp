@@ -6,6 +6,7 @@
 #include "script_replace.h"
 #include "common/gsc_registry.h"
 #include "common/script_files.h"
+#include "overrides.h"
 
 namespace iw5
 {
@@ -47,6 +48,67 @@ void CloseAllScriptFiles()
 const unsigned MAX_BASE_FILE_LINES = 64;
 unsigned g_baseFileLines = 0;
 
+// The code position of the script whose call is running the builtin now. The TU24 script machine (0x822C0950, r27 =
+// 0x83452C00 from 0x822C09BC and 0x822C09F8) stores its read position as the first word of the current function
+// frame (the frame at 0x83452C0C) right before it calls a builtin function (0x822C2208: stw r29, 0(r10)) or a
+// builtin method (0x822C2548: stw r29, 0(r11)). Null when that code is not the TU24 code.
+struct CallerCodeCheck
+{
+    uint32_t address;
+    uint32_t words[8];
+    unsigned count;
+};
+const CallerCodeCheck CALLER_CODE[] = {
+    {0x822C09BC, {0x3D408345}, 1}, // lis r10, 0x8345
+    {0x822C09F8, {0x3B6A2C00}, 1}, // addi r27, r10, 0x2C00
+    // lwz r10, 0xC(r27); slwi r11, r11, 2; lwz r9, 0x8C(r1); add r8, r11, r9; stw r29, 0(r10)
+    {0x822C21F8, {0x815B000C, 0x556B103A, 0x8121008C, 0x7D0B4A14, 0x93AA0000}, 5},
+    // lwz r11, 0xC(r27); addi r10, r28, -0x8000; lwz r9, 0x88(r1); mr r3, r30; slwi r8, r10, 2; stw r29, 0(r11)
+    {0x822C2534, {0x817B000C, 0x395C8000, 0x81210088, 0x7FC3F378, 0x5548103A, 0x93AB0000}, 6},
+};
+const uint32_t *const SCRIPT_FUNCTION_FRAME = reinterpret_cast<const uint32_t *>(0x83452C0C);
+int g_callerCode = -1; // -1 not checked yet this launch, 0 unexpected code, 1 the TU24 code
+
+const void *CallerCodePos()
+{
+    if (g_callerCode < 0)
+    {
+        g_callerCode = 1;
+        for (unsigned i = 0; i < ARRAYSIZE(CALLER_CODE) && g_callerCode; ++i)
+        {
+            const uint32_t *const code = reinterpret_cast<const uint32_t *>(CALLER_CODE[i].address);
+            for (unsigned k = 0; k < CALLER_CODE[i].count; ++k)
+                if (code[k] != CALLER_CODE[i].words[k])
+                {
+                    codxe_log::Print("[codxe][IW5][GSC] unexpected code at %08X; openfile does not know the calling "
+                                     "script\n",
+                                     static_cast<unsigned>(CALLER_CODE[i].address));
+                    g_callerCode = 0;
+                    break;
+                }
+        }
+    }
+    if (!g_callerCode)
+        return nullptr;
+    const uint32_t frame = *SCRIPT_FUNCTION_FRAME;
+    if (!frame || !MmIsAddressValid(reinterpret_cast<void *>(frame)))
+        return nullptr;
+    return *reinterpret_cast<const void *const *>(frame);
+}
+
+// The mod whose script called the builtin running now (a .gscbin or a mod.ff script of that mod), or null; script
+// receives the script's name.
+const char *CallerMod(const char *&script)
+{
+    script = "";
+    unsigned mod = 0;
+    const void *const pos = CallerCodePos();
+    if (!pos || !OverridesScriptOwner(pos, mod, script))
+        return nullptr;
+    const char *const name = OverridesModNameAt(mod);
+    return name && name[0] ? name : nullptr;
+}
+
 void GScr_OpenFile()
 {
     if (Scr_GetNumParam() != 2)
@@ -71,18 +133,36 @@ void GScr_OpenFile()
         return;
     }
 
-    // The active mod's file when it has one, else the first base mod's that has it; a file no mod has is opened
-    // (and, for writing, made) in the active mod. Without base mods this is the active mod's folder, as before.
+    // The active mod's file when it has one, else the first base mod's that has it. A file no mod has is opened
+    // (and, for writing, made) in the folder of the mod whose script called openfile; when that mod is not known,
+    // in the active mod's (the first base mod's when no mod is active). Without base mods this is the active mod's
+    // folder, as before.
     const char *filename = Scr_GetString(0);
     const char *supplier = "";
-    const std::string path =
-        Config::GetBaseModCount() ? Config::ResolveModFile(filename, &supplier) : Config::ResolveModPath(filename);
-    if (supplier[0] && _stricmp(supplier, Config::GetActiveMod()) != 0 && g_baseFileLines < MAX_BASE_FILE_LINES)
+    const bool creating = file_mode[0] == 'w' || file_mode[0] == 'a';
+    const char *script = "";
+    const char *const caller = Config::GetBaseModCount() ? CallerMod(script) : nullptr;
+    bool found = true;
+    const std::string path = Config::GetBaseModCount() ? Config::ResolveModFile(filename, &supplier, caller, &found)
+                                                       : Config::ResolveModPath(filename);
+    if (found && supplier[0] && _stricmp(supplier, Config::GetActiveMod()) != 0 &&
+        g_baseFileLines < MAX_BASE_FILE_LINES)
     {
         ++g_baseFileLines;
         codxe_log::Print("[codxe][IW5][GSC] openfile %s (%s): the file of base mod %s\n", filename, mode, supplier);
     }
-    if (file_mode[0] == 'w' || file_mode[0] == 'a')
+    else if (!found && creating && supplier[0] && g_baseFileLines < MAX_BASE_FILE_LINES)
+    {
+        ++g_baseFileLines;
+        if (caller && _stricmp(caller, supplier) == 0)
+            codxe_log::Print("[codxe][IW5][GSC] openfile %s (%s): a new file in mod %s, the mod of script %s\n",
+                             filename, mode, supplier, script);
+        else
+            codxe_log::Print("[codxe][IW5][GSC] openfile %s (%s): a new file in mod %s; the mod of the calling script "
+                             "is not known\n",
+                             filename, mode, supplier);
+    }
+    if (creating)
         filesystem::CreateParentDirectories(path.c_str());
 
     int handle = script_files::Open(path.c_str(), file_mode);
@@ -413,6 +493,7 @@ void PlayerCmd_GetViewmodel_Hook(scr_entref_t entref)
 GSC::GSC()
 {
     g_baseFileLines = 0;
+    g_callerCode = -1;
     Scr_GetFunction_Detour = Detour(Scr_GetFunction, Scr_GetFunction_Hook);
     Scr_GetFunction_Detour.Install();
 

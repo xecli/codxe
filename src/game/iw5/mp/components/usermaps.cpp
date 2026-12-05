@@ -493,6 +493,22 @@ const char *AssetTypeLabel(XAssetType type)
 
 XAssetEntry *LinkKeepingGlobalAssets(XAssetType type, XAssetHeader *header);
 
+// One more script asset through the game's registration (overrides.cpp adds a mod's new script with it, inside this
+// hook, with the database lock held): the asset the game keeps, or null.
+void *LinkModScript(void *asset)
+{
+    XAssetHeader header;
+    header.data = asset;
+    XAssetEntry *const entry =
+        DB_LinkXAssetEntry_Detour.GetOriginal<DB_LinkXAssetEntry_t>()(ASSET_TYPE_SCRIPTFILE, &header);
+    return entry && entry->asset.header.data == header.data ? header.data : nullptr;
+}
+
+bool ScriptAssetLoaded(const char *name)
+{
+    return DB_FindXAssetEntry(ASSET_TYPE_SCRIPTFILE, name) != nullptr;
+}
+
 XAssetEntry *DB_LinkXAssetEntry_Hook(XAssetType type, XAssetHeader *header)
 {
     const auto original = DB_LinkXAssetEntry_Detour.GetOriginal<DB_LinkXAssetEntry_t>();
@@ -504,12 +520,21 @@ XAssetEntry *DB_LinkXAssetEntry_Hook(XAssetType type, XAssetHeader *header)
         script.type = type;
         script.header = *header;
         const char *scriptName = DB_GetXAssetName(&script);
-        if (scriptName && scriptName[0] != ',' && OverridesServeScript(scriptName, header->data))
+        const bool named = scriptName && scriptName[0] != ',';
+        // At the first map script of the launch the mods' .gscbin files whose names no loaded zone carries are added
+        // as script assets of their own, before this script registers (overrides.cpp).
+        if (named)
+            OverridesScriptsBeforeLink(scriptName, LinkModScript, ScriptAssetLoaded);
+        if (named && OverridesServeScript(scriptName, header->data))
             codxe_log::Print("[codxe][IW5][Usermaps] script %s served from the mod\n", scriptName);
         XAssetEntry *const scriptEntry = original(type, header);
         // A script a mod's own zone registers under scripts/ is noted with the asset the game keeps and the mod it
-        // came from; the mod scripts module loads it at each map start (mod_scripts.cpp).
-        const int scriptMod = scriptName && scriptName[0] != ',' && header->data ? LoadingModZone() : -1;
+        // came from; the mod scripts module loads it at each map start (mod_scripts.cpp). Every script is also
+        // reported to the overrides module (a mod zone's for openfile, a zone that stays for longer .gscbin files).
+        const int scriptMod = named && header->data ? LoadingModZone() : -1;
+        if (named && header->data)
+            OverridesScriptLinked(scriptName, header->data,
+                                  scriptEntry && scriptEntry->asset.header.data == header->data, scriptMod);
         if (scriptMod >= 0)
             ModScriptsNoteZoneScript(scriptName, header->data,
                                      scriptEntry && scriptEntry->asset.header.data == header->data,

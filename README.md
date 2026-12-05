@@ -95,8 +95,8 @@ Upstream CoD Xe already supports Modern Warfare 3 TU24 multiplayer. CodXe IW5 bu
 
 | Area | Upstream CoD Xe (MW3 TU24) | CodXe IW5 |
 |---|---|---|
-| Scripts | GSC loader for loose compiled scripts | New scripts from a mod's `mod.ff`; loose `.gscbin` files replace stock scripts; `replacefunc` and `cmdexec` |
-| GSC functions | Bot control, file functions, client and entity flags | The same; file functions also look in the base mods |
+| Scripts | GSC loader for loose compiled scripts | New scripts from a mod's `mod.ff` or loose `.gscbin` files; loose `.gscbin` files replace stock scripts, longer ones too; `replacefunc` and `cmdexec` |
+| GSC functions | Bot control, file functions, client and entity flags | The same; file functions also look in the base mods, and a new file goes to the calling script's mod |
 | Mods | One active mod in `_codxe\mods\` | One active mod and up to four base mods in `_codxe\games\iw5\mods\`; rawfiles, string tables, images and `mod.ff` |
 | Custom maps | No | `usermaps` folders, a **CUSTOM MAPS** row with previews, game modes per map |
 | Modes and menus | Rocket jumps | Rocket jumps, Global Thermonuclear War, menu texts, optional menu theme and background |
