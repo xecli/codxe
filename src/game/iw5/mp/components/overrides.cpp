@@ -33,12 +33,20 @@ const int TYPE_LOCALIZE = 0x19;
 
 const unsigned MAX_RAWFILES = 64;
 const unsigned MAX_STRING_TABLES = 32;
-const unsigned MAX_IMAGES = 32;  // loose files of the mods, the images folder and the maps
+// Loose image files of the mods (every base mod and the active one), the images folder and the maps, together. Each
+// found file takes a small record (ImageFile, its strings in g_imageText); the per-image write state (ImageOverride)
+// is taken only for the files found, in title memory with the image cache (OverridesImageCacheFill), or in
+// IMAGE_STATES_FALLBACK fixed records when the cache is not taken.
+const unsigned MAX_IMAGES = 256;
 const unsigned CAMO_IMAGES = 24; // kept for a camo set's patterns and menu swatches (13 camos less gold, 2 each)
+const unsigned MAX_IMAGE_FILES = MAX_IMAGES + CAMO_IMAGES;
+const unsigned IMAGE_STATES_FALLBACK = 32;
+const unsigned IMAGE_TEXT_BYTES = 24u << 10; // the files' names, folders and maps
+const unsigned IMAGE_NAME_SLOTS = 512;       // the name lookup (open addressing, a power of two over MAX_IMAGE_FILES)
 const unsigned MAX_SCRIPTS = 64;
 const unsigned SCRIPT_ZONES = 2; // loaded zones that can carry one replaced script at a time
 const unsigned NAME_CAPACITY = 96;
-const unsigned IMAGE_NAME_CAPACITY = 64; // image asset names (an image override slot: 56 of them in the image)
+const unsigned IMAGE_NAME_CAPACITY = 64; // image asset names
 const unsigned PATH_CAPACITY = 192;
 const unsigned MAP_CAPACITY = 64;
 const size_t MAX_FILE_BYTES = 4u << 20;   // one loose file
@@ -200,14 +208,13 @@ struct ImageKey
 
 struct ImageOverride
 {
-    char name[IMAGE_NAME_CAPACITY];
-    char path[PATH_CAPACITY];
+    // From the file's record (ImageFile): the asset name, the file as folder + leaf (PathOf), the map (empty for a mod's
+    // or a folder's image).
+    const char *name, *folder, *leaf;
     format::DdsInfo info;
     unsigned size;
-    // The whole file in the image cache (OverridesImageCacheFill; null: read from the file at each write), and
-    // whether the fill takes it (it fits the budget).
+    // The whole file in the image cache (OverridesImageCacheFill; null: read from the file at each write).
     const unsigned char *volatile cache;
-    bool cacheWanted;
     // A streamed image (weapon textures) is loaded at a smaller size first and at its full size later. What the file
     // was last written into, or refused for: the loaded size and texture memory, so a change of either is written
     // again; and some of the written texels (appliedAt: null when nothing is compared), so a texture the game filled
@@ -288,7 +295,7 @@ struct ImageOverride
     unsigned char fileHashFirst[14], fileHashLast[14];
     unsigned short fileHashKnown;
     volatile LONG hookWriteSerial;
-    char map[MAP_CAPACITY];          // The usermaps folder of a per-map image; empty for the mod's
+    const char *map;                 // The usermaps folder of a per-map image; empty for the mod's
     const void *volatile registered; // the image a zone of that map registered (database thread)
     bool base;                       // From the CoD Xe images folder (always on, no mod needed)
     // The image of that name as it registered, while its texture is not set up yet (the registration runs
@@ -454,7 +461,25 @@ const char *g_gametypeListState = "not run";
 
 RawOverride g_rawfiles[MAX_RAWFILES];
 TableOverride g_tables[MAX_STRING_TABLES];
-ImageOverride g_images[MAX_IMAGES + CAMO_IMAGES];
+// A loose image file as the constructor found it (constructor only; read afterwards). Its strings are in g_imageText.
+struct ImageFile
+{
+    const char *name, *folder, *leaf, *map;
+    format::DdsInfo info;
+    unsigned size;
+    bool base, expAdjust, cacheWanted;
+};
+ImageFile g_imageFiles[MAX_IMAGE_FILES];
+unsigned g_imageFileCount = 0;
+char g_imageText[IMAGE_TEXT_BYTES];
+unsigned g_imageTextUsed = 0;
+// Index + 1 of each file record by its name's hash (0: empty slot); names that differ only in case or slash
+// direction hash alike (SameNameNoCase).
+unsigned short g_imageNameSlots[IMAGE_NAME_SLOTS];
+// The write states: g_imageCount of them at g_images (the image cache's title memory, or g_imageFallback), in the
+// order of the file records.
+ImageOverride g_imageFallback[IMAGE_STATES_FALLBACK];
+ImageOverride *g_images = g_imageFallback;
 unsigned g_rawfileCount = 0, g_tableCount = 0, g_imageCount = 0, g_fileCount = 0, g_logLines = 0, g_scriptCount = 0;
 unsigned g_leftAlone = 0; // notes and script data in the mod folder: not overrides
 char g_modFastfile[PATH_CAPACITY] = {};
@@ -737,9 +762,83 @@ void AddStringTable(const char *asset, const char *path)
     o.columns = static_cast<int>(columns);
 }
 
+unsigned ImageNameHash(const char *name)
+{
+    unsigned h = 2166136261u;
+    for (; *name; ++name)
+    {
+        char c = *name;
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+        if (c == '\\')
+            c = '/';
+        h = (h ^ static_cast<unsigned char>(c)) * 16777619u;
+    }
+    return h;
+}
+
+// The file records named name, one per call: cursor starts at 0; the next index, or -1 when there are no more. Any
+// thread (the records do not change after the constructor).
+int NextImageNamed(const char *name, unsigned &cursor)
+{
+    if (!name)
+        return -1;
+    const unsigned mask = IMAGE_NAME_SLOTS - 1u, start = ImageNameHash(name) & mask;
+    for (; cursor < IMAGE_NAME_SLOTS; ++cursor)
+    {
+        const unsigned short slot = g_imageNameSlots[(start + cursor) & mask];
+        if (!slot)
+            break;
+        if (SameNameNoCase(g_imageFiles[slot - 1u].name, name))
+        {
+            ++cursor;
+            return static_cast<int>(slot - 1u);
+        }
+    }
+    cursor = IMAGE_NAME_SLOTS;
+    return -1;
+}
+
+// The write state of file record index, or null when it has none (more files than fallback records).
+ImageOverride *ImageStateOf(int index)
+{
+    return index >= 0 && static_cast<unsigned>(index) < g_imageCount ? &g_images[index] : nullptr;
+}
+
+// A string kept in g_imageText (null when it is full).
+const char *KeepImageText(const char *text, size_t length)
+{
+    if (length + 1u > IMAGE_TEXT_BYTES - g_imageTextUsed)
+        return nullptr;
+    char *const kept = g_imageText + g_imageTextUsed;
+    std::memcpy(kept, text, length);
+    kept[length] = 0;
+    g_imageTextUsed += static_cast<unsigned>(length + 1u);
+    return kept;
+}
+
+// The folder part of a path, with its separator, kept once for all the files in it.
+const char *KeepImageFolder(const char *path, size_t length)
+{
+    for (unsigned i = g_imageFileCount; i-- > 0;)
+    {
+        const char *const folder = g_imageFiles[i].folder;
+        if (folder && std::strlen(folder) == length && !std::strncmp(folder, path, length))
+            return folder;
+    }
+    return KeepImageText(path, length);
+}
+
+// The full path of an image's file (folder + leaf) into out (PATH_CAPACITY bytes).
+const char *PathOf(const ImageOverride &o, char *out)
+{
+    _snprintf_s(out, PATH_CAPACITY, _TRUNCATE, "%s%s", o.folder ? o.folder : "", o.leaf ? o.leaf : "");
+    return out;
+}
+
 void AddImage(const char *asset, const char *path, const char *map, unsigned limit = MAX_IMAGES)
 {
-    if (g_imageCount >= limit)
+    if (g_imageFileCount >= limit)
     {
         // One line per file left out, naming the folder it was read from (the file is not opened).
         const char *slash = std::strrchr(path, '\\');
@@ -756,7 +855,7 @@ void AddImage(const char *asset, const char *path, const char *map, unsigned lim
     const DWORD size = GetFileSize(file, nullptr);
     const bool ok = ReadFile(file, header, sizeof(header), &read, nullptr) && read == sizeof(header);
     CloseHandle(file);
-    ImageOverride &o = g_images[g_imageCount];
+    ImageFile &o = g_imageFiles[g_imageFileCount];
     if (std::strlen(asset) >= IMAGE_NAME_CAPACITY)
     {
         Log("image %s refused: the name is longer than %u characters", asset, IMAGE_NAME_CAPACITY - 1u);
@@ -770,14 +869,57 @@ void AddImage(const char *asset, const char *path, const char *map, unsigned lim
         Log("image %s refused: not a supported .dds (legacy header, DXT1/DXT3/DXT5/ATI2 or A8R8G8B8)", asset);
         return;
     }
-    Copy(o.name, sizeof(o.name), asset);
-    Copy(o.path, sizeof(o.path), path);
+    const char *const back = std::strrchr(path, '\\'), *const forward = std::strrchr(path, '/');
+    const char *const slash = back > forward ? back : forward;
+    const size_t folderLength = slash ? static_cast<size_t>(slash - path) + 1u : 0u;
+    const char *const name = KeepImageText(asset, std::strlen(asset));
+    const char *const folder = KeepImageFolder(path, folderLength);
+    const char *const leaf = KeepImageText(path + folderLength, std::strlen(path + folderLength));
+    const char *const mapText = map && map[0] ? KeepImageText(map, std::strlen(map)) : "";
+    if (!name || !folder || !leaf || !mapText || std::strlen(path) >= PATH_CAPACITY)
+    {
+        Log("image %s refused: the image file names take more than %u KB together (or the path is too long)", asset,
+            IMAGE_TEXT_BYTES >> 10);
+        return;
+    }
+    o.name = name;
+    o.folder = folder;
+    o.leaf = leaf;
+    o.map = mapText;
     o.size = size;
-    o.applied = nullptr;
-    Copy(o.map, sizeof(o.map), map);
-    o.registered = nullptr;
-    o.base = false;
-    ++g_imageCount;
+    o.base = o.expAdjust = o.cacheWanted = false;
+    const unsigned mask = IMAGE_NAME_SLOTS - 1u;
+    unsigned at = ImageNameHash(name) & mask;
+    while (g_imageNameSlots[at])
+        at = (at + 1u) & mask; // MAX_IMAGE_FILES < IMAGE_NAME_SLOTS: a free slot is always found
+    g_imageNameSlots[at] = static_cast<unsigned short>(g_imageFileCount + 1u);
+    ++g_imageFileCount;
+}
+
+// The write states for the file records, in their order, at states (capacity of them, cleared here); g_images and
+// g_imageCount from then on. The constructor's end (the fallback records) and the image cache's fill (title memory).
+unsigned MaterializeImages(ImageOverride *states, unsigned capacity)
+{
+    std::memset(states, 0, capacity * sizeof(ImageOverride));
+    const unsigned count = g_imageFileCount < capacity ? g_imageFileCount : capacity;
+    for (unsigned i = 0; i < count; ++i)
+    {
+        const ImageFile &f = g_imageFiles[i];
+        ImageOverride &o = states[i];
+        o.name = f.name;
+        o.folder = f.folder;
+        o.leaf = f.leaf;
+        o.map = f.map;
+        o.info = f.info;
+        o.size = f.size;
+        o.base = f.base;
+        o.expBits = f.expAdjust ? 1u : 0u; // EXP_WANTED
+    }
+    __sync();
+    g_images = states;
+    g_imageCount = count;
+    __sync();
+    return count;
 }
 
 // A .gscbin replacement, read whole (constructor only: heap). Bytecode is kept 4-byte aligned.
@@ -832,10 +974,13 @@ bool SuppliedBefore(format::FileKind kind, const char *asset)
     switch (kind)
     {
     case format::FILE_IMAGE:
-        for (unsigned i = 0; i < g_imageCount; ++i)
-            if (!g_images[i].map[0] && !g_images[i].base && SameNameNoCase(g_images[i].name, asset))
+    {
+        unsigned cursor = 0;
+        for (int i = NextImageNamed(asset, cursor); i >= 0; i = NextImageNamed(asset, cursor))
+            if (!g_imageFiles[i].map[0] && !g_imageFiles[i].base)
                 return true;
         return false;
+    }
     case format::FILE_SCRIPT:
         for (unsigned i = 0; i < g_scriptServed; ++i)
             if (SameNameNoCase(g_scripts[i].name, asset))
@@ -988,9 +1133,9 @@ unsigned ReadMapImages()
             const std::string relative = std::string("images/") + file.cFileName;
             if (format::ClassifyModFile(relative.c_str(), asset, sizeof(asset)) != format::FILE_IMAGE)
                 continue;
-            const unsigned before = g_imageCount;
+            const unsigned before = g_imageFileCount;
             AddImage(asset, filesystem::JoinPath(images.c_str(), file.cFileName).c_str(), folder.cFileName);
-            if (g_imageCount != before)
+            if (g_imageFileCount != before)
             {
                 ++count;
                 Log("map %s image %s read", folder.cFileName, asset);
@@ -1021,18 +1166,19 @@ unsigned ReadBaseImages()
         if (format::ClassifyModFile(relative.c_str(), asset, sizeof(asset)) != format::FILE_IMAGE)
             continue;
         bool modCarries = false;
-        for (unsigned i = 0; i < g_imageCount && !modCarries; ++i)
-            modCarries = !g_images[i].map[0] && SameNameNoCase(g_images[i].name, asset);
+        unsigned cursor = 0;
+        for (int i = NextImageNamed(asset, cursor); i >= 0 && !modCarries; i = NextImageNamed(asset, cursor))
+            modCarries = !g_imageFiles[i].map[0];
         if (modCarries)
         {
             Log("image %s: the active mod's file is used, not the images folder's", asset);
             continue;
         }
-        const unsigned before = g_imageCount;
+        const unsigned before = g_imageFileCount;
         AddImage(asset, filesystem::JoinPath(BASE_IMAGES, file.cFileName).c_str(), "");
-        if (g_imageCount != before)
+        if (g_imageFileCount != before)
         {
-            g_images[before].base = true;
+            g_imageFiles[before].base = true;
             ++count;
         }
     } while (FindNextFileA(files, &file));
@@ -2023,7 +2169,9 @@ bool OpenAtLevel(const ImageOverride &o, const ImagePlan &plan, ImageSource &s, 
     if (s.data)
         return SeekSource(s, plan.fileStart);
     const LONGLONG openStart = CostNow();
-    s.file = CreateFileA(o.path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    char path[PATH_CAPACITY];
+    s.file = CreateFileA(PathOf(o, path), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                         nullptr);
     const bool ok = s.file != INVALID_HANDLE_VALUE && SeekSource(s, plan.fileStart);
     CostAdd(readCost, openStart);
     if (!ok)
@@ -2545,16 +2693,48 @@ typedef int (*SetStreamPart_t)(ImageAsset *, int);
 Detour SetStreamPart_Detour;
 const unsigned SetStreamPartCode[6] = {0x548B1838u, 0x7D6B1A14u, 0x394B004Cu, 0x814B0050u, 0x554936BEu, 0x99230046u};
 
+// The watched images (watch set) as indices, rebuilt by the frame thread whenever it may have changed a watch
+// (RebuildWatchList): the stream and header hooks look at these few instead of every image. Two lists, the frame thread
+// fills the one not in use and then switches; every hook still compares the image's watch, so an index the list holds a
+// frame longer than its watch, or one read while the list changed, only costs a comparison.
+struct WatchList
+{
+    volatile LONG count;
+    unsigned short index[MAX_IMAGE_FILES];
+};
+WatchList g_watchLists[2];
+WatchList *volatile g_watchList = &g_watchLists[0];
+
+void RebuildWatchList()
+{
+    WatchList &next = g_watchList == &g_watchLists[0] ? g_watchLists[1] : g_watchLists[0];
+    LONG count = 0;
+    for (unsigned i = 0; i < g_imageCount && count < static_cast<LONG>(MAX_IMAGE_FILES); ++i)
+        if (g_images[i].watch)
+            next.index[count++] = static_cast<unsigned short>(i);
+    next.count = count;
+    __sync();
+    g_watchList = &next;
+    __sync();
+}
+
 int SetStreamPart_Hook(ImageAsset *image, int part)
 {
     InterlockedIncrement(&g_imageInside);
     if (g_imagesLive)
-        for (unsigned i = 0; i < g_imageCount; ++i)
-            if (g_images[i].watch == image)
+    {
+        const WatchList &list = *g_watchList;
+        const LONG count = list.count;
+        for (LONG k = 0; k < count && k < static_cast<LONG>(MAX_IMAGE_FILES); ++k)
+        {
+            const unsigned i = list.index[k];
+            if (i < g_imageCount && g_images[i].watch == image)
             {
                 g_images[i].partThread = GetCurrentThreadId();
                 InterlockedIncrement(&g_images[i].loads);
             }
+        }
+    }
     InterlockedDecrement(&g_imageInside);
     return SetStreamPart_Detour.GetOriginal<SetStreamPart_t>()(image, part);
 }
@@ -2565,9 +2745,12 @@ int StreamFlush_Hook(int value)
     if (g_imagesLive && InterlockedCompareExchange(&g_streamHookBusy, 1, 0) == 0)
     {
         const CostScope cost(COST_HOOK);
-        for (unsigned i = 0; i < g_imageCount; ++i)
+        const WatchList &list = *g_watchList;
+        const LONG count = list.count;
+        for (LONG k = 0; k < count && k < static_cast<LONG>(MAX_IMAGE_FILES); ++k)
         {
-            const ImageAsset *const image = static_cast<const ImageAsset *>(g_images[i].watch);
+            const unsigned i = list.index[k];
+            const ImageAsset *const image = i < g_imageCount ? static_cast<const ImageAsset *>(g_images[i].watch) : nullptr;
             if (image)
                 WriteAtStreamFlush(g_images[i], image);
         }
@@ -2631,12 +2814,19 @@ int HeaderBuild_Hook(ImageAsset *image)
     InterlockedIncrement(&g_imageInside);
     const int result = HeaderBuild_Detour.GetOriginal<HeaderBuild_t>()(image);
     if (g_imagesLive && image)
-        for (unsigned i = 0; i < g_imageCount; ++i)
-            if ((g_images[i].expBits & EXP_WANTED) && g_images[i].watch == image)
+    {
+        const WatchList &list = *g_watchList;
+        const LONG count = list.count;
+        for (LONG k = 0; k < count && k < static_cast<LONG>(MAX_IMAGE_FILES); ++k)
+        {
+            const unsigned i = list.index[k];
+            if (i < g_imageCount && (g_images[i].expBits & EXP_WANTED) && g_images[i].watch == image)
             {
                 PutExpAdjust(g_images[i], image);
                 break;
             }
+        }
+    }
     InterlockedDecrement(&g_imageInside);
     return result;
 }
@@ -2984,35 +3174,41 @@ __int64 OverridesCostNow()
 
 namespace
 {
-unsigned CachedBytesOf(const ImageOverride &o)
+unsigned CachedBytesOf(unsigned size)
 {
-    return (o.size + IMAGE_CACHE_ALIGN - 1u) & ~(IMAGE_CACHE_ALIGN - 1u);
+    return (size + IMAGE_CACHE_ALIGN - 1u) & ~(IMAGE_CACHE_ALIGN - 1u);
+}
+
+// The write states of every file found, at the arena's start.
+unsigned StateBytes()
+{
+    return CachedBytesOf(g_imageFileCount * static_cast<unsigned>(sizeof(ImageOverride)));
 }
 } // namespace
 
 // The title's start-up thread (custom maps PMem_Init hook), once per title, after the constructor read the folders:
-// the bytes the image files want in the image cache, within IMAGE_CACHE_MAX_BYTES. The mods' and the images folder's
-// files are taken first (they are used on every map), then the per-map ones; a file that does not fit is left out
-// (read from the file as before), and a smaller one after it may still fit. 0 when the module is off or has no
-// images.
+// the bytes the image cache wants: the write states of every file found (sizeof(ImageOverride) each), then the files,
+// within IMAGE_CACHE_MAX_BYTES. The mods' and the images folder's files are taken first (they are used on every map),
+// then the per-map ones; a file that does not fit is left out (read from the file as before), and a smaller one after
+// it may still fit. 0 when the module is off or has no images.
 unsigned OverridesImageCacheWanted()
 {
     const ImageGate gate;
-    if (!gate.live || !g_imageCount)
+    if (!gate.live || !g_imageFileCount)
         return 0;
     unsigned total = 0;
     for (unsigned pass = 0; pass < 2u; ++pass)
-        for (unsigned i = 0; i < g_imageCount; ++i)
+        for (unsigned i = 0; i < g_imageFileCount; ++i)
         {
-            ImageOverride &o = g_images[i];
-            if ((o.map[0] != 0) != (pass == 1u) || !o.size)
+            ImageFile &f = g_imageFiles[i];
+            if ((f.map[0] != 0) != (pass == 1u) || !f.size)
                 continue;
-            const unsigned bytes = CachedBytesOf(o);
-            o.cacheWanted = bytes <= IMAGE_CACHE_MAX_BYTES - total;
-            if (o.cacheWanted)
+            const unsigned bytes = CachedBytesOf(f.size);
+            f.cacheWanted = bytes <= IMAGE_CACHE_MAX_BYTES - total;
+            if (f.cacheWanted)
                 total += bytes;
         }
-    return total;
+    return StateBytes() + total;
 }
 
 // Same thread, right after: each wanted file read whole into arena (title memory the hook took, bytes long; null when
@@ -3022,14 +3218,21 @@ unsigned OverridesImageCacheWanted()
 void OverridesImageCacheFill(unsigned char *arena, unsigned bytes, const char *refused)
 {
     const ImageGate gate;
-    if (!gate.live || !g_imageCount)
+    if (!gate.live || !g_imageFileCount)
         return;
-    if (!arena)
+    const unsigned states = StateBytes();
+    if (!arena || bytes < states)
     {
-        Log("image cache not taken (%s): the %u image file(s) are read from the hard drive at each write",
-            refused ? refused : "no pool hook", g_imageCount);
+        Log("image cache not taken (%s): the %u image file(s) are read from the hard drive at each write; %u of %u "
+            "have write states",
+            refused ? refused : "too small", g_imageFileCount, g_imageCount, g_imageFileCount);
         return;
     }
+    // Every file gets its write state here (nothing has used the fallback records yet: the title has not started its
+    // frames or its streaming); the files follow the states.
+    MaterializeImages(reinterpret_cast<ImageOverride *>(arena), g_imageFileCount);
+    arena += states;
+    bytes -= states;
     const DWORD started = GetTickCount();
     unsigned at = 0, cached = 0, failed = 0, left = 0;
     for (unsigned pass = 0; pass < 2u; ++pass)
@@ -3038,8 +3241,8 @@ void OverridesImageCacheFill(unsigned char *arena, unsigned bytes, const char *r
             ImageOverride &o = g_images[i];
             if ((o.map[0] != 0) != (pass == 1u))
                 continue;
-            const unsigned need = CachedBytesOf(o);
-            if (!o.cacheWanted || need > bytes - at)
+            const unsigned need = CachedBytesOf(o.size);
+            if (!g_imageFiles[i].cacheWanted || need > bytes - at)
             {
                 ++left;
                 PlacesLog("image %s not cached (%u KB, over the %u MB budget): read from the hard drive at each write",
@@ -3048,7 +3251,8 @@ void OverridesImageCacheFill(unsigned char *arena, unsigned bytes, const char *r
             }
             const LONGLONG fileStart = CostNow();
             unsigned char *const data = arena + at;
-            HANDLE file = CreateFileA(o.path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+            char path[PATH_CAPACITY];
+            HANDLE file = CreateFileA(PathOf(o, path), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                                       FILE_ATTRIBUTE_NORMAL, nullptr);
             DWORD read = 0;
             bool ok = file != INVALID_HANDLE_VALUE && GetFileSize(file, nullptr) == o.size &&
@@ -3075,8 +3279,9 @@ void OverridesImageCacheFill(unsigned char *arena, unsigned bytes, const char *r
         }
     const unsigned ms = static_cast<unsigned>(GetTickCount() - started);
     Log("image cache: %u of %u file(s) in memory, %u KB of %u KB title memory at %08X, read in %u ms (%u left to the "
-        "hard drive, %u unreadable); stream changes copy from it",
-        cached, g_imageCount, at / 1024u, bytes / 1024u, reinterpret_cast<unsigned>(arena), ms, left, failed);
+        "hard drive, %u unreadable); stream changes copy from it; %u write states, %u bytes each",
+        cached, g_imageCount, at / 1024u, bytes / 1024u, reinterpret_cast<unsigned>(arena), ms, left, failed,
+        g_imageCount, static_cast<unsigned>(sizeof(ImageOverride)));
 }
 
 namespace
@@ -3086,6 +3291,7 @@ void WatchStreamedImages()
 {
     LogImageSummaries();
     OverridesCostReport();
+    RebuildWatchList(); // the watches set or ended since the last frame
     for (unsigned i = 0; i < g_imageCount; ++i)
     {
         ImageOverride &o = g_images[i];
@@ -3324,7 +3530,14 @@ void ResetForLaunch()
     ResetScriptPlacement();
     std::memset(g_rawfiles, 0, sizeof(g_rawfiles));
     std::memset(g_tables, 0, sizeof(g_tables));
-    std::memset(g_images, 0, sizeof(g_images));
+    // The image records and states (a state array in title memory was the earlier title's).
+    std::memset(g_imageFiles, 0, sizeof(g_imageFiles));
+    std::memset(g_imageNameSlots, 0, sizeof(g_imageNameSlots));
+    std::memset(g_imageFallback, 0, sizeof(g_imageFallback));
+    std::memset(g_watchLists, 0, sizeof(g_watchLists));
+    g_watchList = &g_watchLists[0];
+    g_images = g_imageFallback;
+    g_imageFileCount = g_imageTextUsed = 0;
     g_rawfileCount = g_tableCount = g_imageCount = g_fileCount = g_logLines = g_scriptCount = 0;
     g_leftAlone = 0;
     g_modFastfile[0] = g_modName[0] = g_dumpList[0] = '\0';
@@ -3384,18 +3597,18 @@ void ResetForLaunch()
 // left free: the CAMO_IMAGES over the loose files' 32, and the loose records the mods and folders did not use.
 bool OverridesAddCamoImage(const char *asset, const char *path, bool expAdjust)
 {
-    for (unsigned i = 0; i < g_imageCount; ++i)
-        if (SameNameNoCase(g_images[i].name, asset))
-        {
-            Log("image %s: the mod's or the images folder's file is used, not the camo set's", asset);
-            return false;
-        }
-    const unsigned before = g_imageCount;
-    AddImage(asset, path, "", MAX_IMAGES + CAMO_IMAGES);
-    if (g_imageCount == before)
+    unsigned cursor = 0;
+    if (NextImageNamed(asset, cursor) >= 0)
+    {
+        Log("image %s: the mod's or the images folder's file is used, not the camo set's", asset);
         return false;
-    g_images[before].base = true;
-    g_images[before].expBits = expAdjust ? EXP_WANTED : 0;
+    }
+    const unsigned before = g_imageFileCount;
+    AddImage(asset, path, "", MAX_IMAGE_FILES);
+    if (g_imageFileCount == before)
+        return false;
+    g_imageFiles[before].base = true;
+    g_imageFiles[before].expAdjust = expAdjust;
     g_expImages += expAdjust ? 1u : 0u;
     return true;
 }
@@ -3716,7 +3929,7 @@ Overrides::Overrides()
         g_readingMod = k;
         g_hiddenFiles = 0;
         const std::string root = filesystem::JoinPath(MOD_DIR, mod.name); // <mods>\<mod>
-        const unsigned files = g_fileCount, rawfiles = g_rawfileCount, tables = g_tableCount, images = g_imageCount;
+        const unsigned files = g_fileCount, rawfiles = g_rawfileCount, tables = g_tableCount, images = g_imageFileCount;
         const unsigned leftAlone = g_leftAlone;
         if (mod.active)
         {
@@ -3737,7 +3950,7 @@ Overrides::Overrides()
         ReadModFolder(root, std::string());
         Log("%s %s: files=%u rawfiles=%u stringtables=%u images=%u modff=%u",
             mod.active ? "mod folder" : "base mod folder", root.c_str(), g_fileCount - files, g_rawfileCount - rawfiles,
-            g_tableCount - tables, g_imageCount - images, mod.fastfile[0] ? 1u : 0u);
+            g_tableCount - tables, g_imageFileCount - images, mod.fastfile[0] ? 1u : 0u);
         if (g_hiddenFiles)
             Log("base mod %s: %u file(s) not used, a mod that comes after it has them too", mod.name, g_hiddenFiles);
         if (g_leftAlone - leftAlone)
@@ -3774,6 +3987,12 @@ Overrides::Overrides()
     // Images take no memory: a file is tiled from a 16 KB row buffer straight into the texture. (This constructor
     // runs on a system thread, so a block taken here comes out of the system pool, which the dashboard, the guide and
     // Xbox Live sign-in share; the title pool is not this thread's to take from.)
+    // Write states for the files found: the fallback records for now; the image cache's fill (PMem_Init, title start)
+    // gives every file one in title memory when it takes the cache.
+    if (MaterializeImages(g_imageFallback, IMAGE_STATES_FALLBACK) < g_imageFileCount)
+        Log("images: %u file(s) found; %u have write states until the image cache is taken at title start (without "
+            "it the rest are not used)",
+            g_imageFileCount, g_imageCount);
     InstallStreamHook();
     if (g_streamHooked)
         InstallPoolRangeHook();
@@ -3899,11 +4118,14 @@ Overrides::~Overrides()
         Sleep(10);
     if (!g_imageInside)
         EndDirect();
-    for (unsigned i = 0; i < g_imageCount; ++i)
+    // (states in title memory are not touched here: at a title exit that memory can be gone; the next launch's
+    // constructor starts from the fallback records)
+    for (unsigned i = 0; g_images == g_imageFallback && i < g_imageCount; ++i)
     {
         g_images[i].watch = nullptr;
         g_images[i].pending = nullptr;
     }
+    std::memset(g_watchLists, 0, sizeof(g_watchLists));
     codxe_log::Print("[codxe][IW5][Overrides] teardown: images stopped (waited %u ms, inside %d)\n", imageWait * 10u,
                      static_cast<int>(g_imageInside));
     InterlockedExchange(&g_serveReady, 0);
@@ -3994,9 +4216,14 @@ namespace
 {
 bool MapImageCovers(const ImageAsset *asset)
 {
-    for (unsigned i = 0; i < g_imageCount; ++i)
-        if (g_images[i].map[0] && g_images[i].registered == asset)
+    const char *const name = asset && asset->name ? asset->name : nullptr;
+    unsigned cursor = 0;
+    for (int i = NextImageNamed(name, cursor); i >= 0; i = NextImageNamed(name, cursor))
+    {
+        const ImageOverride *const o = ImageStateOf(i);
+        if (o && o->map[0] && o->registered == asset)
             return true;
+    }
     return false;
 }
 } // namespace
@@ -4004,10 +4231,14 @@ bool MapImageCovers(const ImageAsset *asset)
 // hook-path begin (usermaps.cpp's asset registration hook calls this; check-usermaps-hook-alloc.py)
 void OverridesNoteMapImage(const char *map, const char *name, const void *image, bool loaded)
 {
-    for (unsigned i = 0; i < g_imageCount; ++i)
+    unsigned cursor = 0;
+    for (int i = NextImageNamed(name, cursor); i >= 0; i = NextImageNamed(name, cursor))
     {
-        ImageOverride &o = g_images[i];
-        if (o.map[0] && SameNameNoCase(o.map, map) && SameNameNoCase(o.name, name))
+        ImageOverride *const state = ImageStateOf(i);
+        if (!state)
+            continue;
+        ImageOverride &o = *state;
+        if (o.map[0] && SameNameNoCase(o.map, map))
         {
             // An image of the same name loaded earlier from another zone stays the loaded one; the file is not
             // written into either.
@@ -4031,14 +4262,20 @@ void OverridesApplyRegisteredImage(const char *name, const void *registered)
 {
     if (!name || !registered || !g_imagesLive)
         return;
-    for (unsigned i = 0; i < g_imageCount; ++i)
-        if (g_images[i].map[0] && g_images[i].registered == registered)
-            return;
-    for (unsigned i = 0; i < g_imageCount; ++i)
+    unsigned cursor = 0;
+    for (int i = NextImageNamed(name, cursor); i >= 0; i = NextImageNamed(name, cursor))
     {
-        ImageOverride &o = g_images[i];
-        if (o.map[0] || !SameNameNoCase(o.name, name))
+        const ImageOverride *const o = ImageStateOf(i);
+        if (o && o->map[0] && o->registered == registered)
+            return;
+    }
+    cursor = 0;
+    for (int i = NextImageNamed(name, cursor); i >= 0; i = NextImageNamed(name, cursor))
+    {
+        ImageOverride *const state = ImageStateOf(i);
+        if (!state || state->map[0])
             continue;
+        ImageOverride &o = *state;
         o.pendingTick = GetTickCount();
         o.pendingFrames = 0;
         o.pending = registered;
@@ -5459,6 +5696,7 @@ void ApplyImages(OverrideFindAsset find, void *user, bool baseOnly)
         // Nothing to do while it is written or refused already and still the same loaded image and texture memory.
         ServiceImage(o, asset);
     }
+    RebuildWatchList(); // the stream hook follows the images watched from here on
 }
 } // namespace
 

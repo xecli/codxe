@@ -223,7 +223,7 @@ These changes are in the source but not in the release zip, and are not tested o
   [Kill feed](docs/iw5.md#kill-feed).
 - **Loose sky replacement** (*not yet tested on a console*). `images/<sky image name>.dds` in a mod folder or the images
   folder now replaces a sky: a cube image, which loose images refused before (`not a 2D image`). The file must be a cube
-  DDS with all six faces and the stock sky's size and format; it counts toward the 32 loose images. `imagedump` writes
+  DDS with all six faces and the stock sky's size and format; it counts toward the 256 loose images. `imagedump` writes
   a sky as a cube DDS. See [Images](docs/iw5.md#mod-folder) and [Images folder](docs/iw5.md#images-folder).
 - **Global Thermonuclear War without the Starter Pack** (*not yet tested on a console*). Symptom: with `mods/gtnw` missing
   (or its `gtnw.gscbin` refused), picking the mode started a Free-for-all match. Cause: the server's gametype list
@@ -266,8 +266,10 @@ These changes are in the source but not in the release zip, and are not tested o
   least 64 KB of script memory for the whole launch.
 - Mods, weapon packs and CodXe IW5's own menu zone are loaded into the game's zone memory, which has about 70 MB free
   at the menu. A weapon pack is refused unless 48 MB stay free for the map.
-- **At most 32 loose images per launch**, counted across all mods, the images folder and the per-map folders together.
-  Files after the 32nd are not used (the log says so). A loose image must have the same size and format as the image
+- **At most 256 loose images per launch**, counted across all mods, the images folder and the per-map folders
+  together. Files after the 256th are not used (the log says so). Each image's write state is taken from title
+  memory with the image cache at title start (about 370 bytes per file found); in the rare launch where the
+  cache cannot be taken, only the first 32 are used (the log says so). A loose image must have the same size and format as the image
   it replaces. Images inside a `mod.ff` have no count limit.
 - New scripts in `mod.ff` (under `scripts/`) share 64 scripts and 384 KB of script memory across all loaded mods. Over
   that limit, the mod whose scripts do not fit is not run.

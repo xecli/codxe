@@ -211,7 +211,7 @@ Mod folder names are at most 42 characters, map folder names at most 31.
     is never written into a cube image (`refused: a cube image, and the file
     is not a cube .dds (six faces)`), and a cube image of 16 texels or less
     on a side with more than one level is refused. A cube file counts toward
-    the 32 loose images like any other (see [Images folder](#images-folder)).
+    the 256 loose images like any other (see [Images folder](#images-folder)).
     The log line for a written sky:
     `image sky_sp_af_chase_ft replaced: cube of 6 faces, 1024x1024 format 18 levels 1 of 1 (file level 0 of 1024x1024; in place before the frame, 1 stream-path writes since the last line; 0 repeats not logged)`.
   - **Streamed images.** The game loads some images (weapon textures) in
@@ -470,7 +470,7 @@ order differs (later wins). Two routes, which can be mixed in one mod:
   zone it has loaded and the zone keeps the stock text.
 - **Images.** Through `mod.ff` the whole image is replaced (size and format
   may differ); a loose `images/<name>.dds` replaces only the pixels (same size,
-  format and levels, at most 32 loose images per launch, skies included).
+  format and levels, at most 256 loose images per launch, skies included).
 - **Menus.** A stock menu goes into `mod.ff` as the menu list of its file
   (`menulist,ui_mp/scriptmenus/<menu>.menu`). Menus dumped from the stock
   zones hold expressions such as `0 - x + "SWF_POPUP_GLOBAL_Y_OFFSET"`, which
@@ -537,8 +537,12 @@ the order they are read:
 3. the images folder (`_codxe/games/iw5/images/`);
 4. the per-map folders (`usermaps/<map>/images/`).
 
-Files after the 32nd are not used, and each one gets a log line naming the file,
-its folder and "over the 32-image limit". Images built into a mod's `mod.ff`
+Files after the 256th are not used, and each one gets a log line naming the file,
+its folder and "over the 256-image limit". Each file found takes a 48-byte record in
+the plugin and, at title start, a write state of about 370 bytes in title memory
+(taken with the image cache, never from the system pool). When the image cache
+cannot be taken, 32 fixed write states are used and files after the 32nd are
+left out (`images: <n> file(s) found; 32 have write states ...`). Images built into a mod's `mod.ff`
 have no count limit (40 of 40 loaded on the console); put large image sets
 there instead.
 
@@ -780,7 +784,7 @@ behind the class's weapon):
   of the same 13 camos.
 - The set's pictures go through the image replacement. The patterns and
   swatches (24 for 12 camos) have records of their own (they do not count
-  toward the 32 loose images); the Create-a-Class bands take loose-image
+  toward the 256 loose images); the Create-a-Class bands take loose-image
   records the mods, the images folder and the maps left free, and a band
   without one keeps MW3's picture (`camo row <n> (<camo>): Create-a-Class
   picture not used`). A mod or the images folder carrying the same image wins.
