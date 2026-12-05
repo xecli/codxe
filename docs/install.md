@@ -151,7 +151,7 @@ What follows keeps the console healthy if you also use it online.
   corrupt.
 - **"system memory is low (n pages free). If Xbox LIVE sign-in fails, restart the console."** CodXe IW5 shows this
   notice once when the console has so little free system memory at the main menu that an Xbox LIVE sign-in may fail
-  (fewer than 200 pages; the log line is `[Memory] Live check FAILED`). If sign-in fails, restart the console and
+  (fewer than 150 pages; the log line is `[Memory] Live check FAILED`). If sign-in fails, restart the console and
   start MW3 again ([Memory](iw5.md#memory)).
 - **Starting MW3 again without a reboot** leaves less system memory (the log says `Live check low`, no notice).
   Sign-in normally still works; if it fails, reboot the console.

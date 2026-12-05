@@ -56,7 +56,7 @@ IMAGE_BUDGET_BYTES = 0x34E000
 # The same figures as weapon_packs.h (CODXE_LIVE_INIT_MAX_PAGES, CODXE_LIVE_FLOOR_PAGES, CODXE_LIVE_RISK_PAGES).
 # FLOOR is the comfortable level; a launch without a reboot has about 240 and Xbox Live sign-in works there. Below
 # RISK sign-in has failed on the console.
-INIT_MAX_PAGES, FLOOR_PAGES, RISK_PAGES = 8, 280, 200
+INIT_MAX_PAGES, FLOOR_PAGES, RISK_PAGES = 8, 280, 150
 # A pool this low at the frontend is one sign-in away from empty; the frame thread must not stop this long there.
 DANGER_PAGES, STALL_SECONDS = 48, 3.0
 

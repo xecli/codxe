@@ -18,6 +18,11 @@ unsigned Config::weapons_keep_free_mb = 48;
 char Config::camo_set[64] = {};
 char Config::camos[16][64] = {};
 unsigned Config::camo_count = 0;
+Config::Setting Config::killfeed_setting[Config::KILLFEED_KEY_COUNT] = {};
+char Config::killfeed_text[Config::KILLFEED_KEY_COUNT][24] = {};
+float Config::killfeed_opacity = 1.0f;
+char Config::killfeed_code[Config::KILLFEED_KEY_COUNT] = {};
+unsigned char Config::team_color[Config::KILLFEED_KEY_COUNT][3] = {};
 bool Config::dump_rawfile = false;
 bool Config::dump_map_ents = false;
 bool Config::offline_unlock = false;
@@ -198,6 +203,7 @@ Config::~Config()
     weapons_keep_free_mb = 48;
     camo_set[0] = '\0';
     camo_count = 0;
+    ResetKillfeed();
     menu_theme[0] = '\0';
     dump_rawfile = false;
     dump_map_ents = false;
@@ -241,6 +247,156 @@ void Config::AddListEntry(const char *key, const WCHAR *name, char (*list)[LIST_
         return;
     }
     strcpy_s(list[count++], text);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Kill feed and team colour keys
+// ---------------------------------------------------------------------------------------------------------------
+namespace
+{
+const char *const KILLFEED_KEY_NAMES[Config::KILLFEED_KEY_COUNT] = {
+    "killfeed_opacity",   "killfeed_friendly_color", "killfeed_enemy_color", "killfeed_neutral_color",
+    "team_color_friendly", "team_color_enemy",
+};
+const wchar_t *const KILLFEED_KEY_WNAMES[Config::KILLFEED_KEY_COUNT] = {
+    L"killfeed_opacity",   L"killfeed_friendly_color", L"killfeed_enemy_color", L"killfeed_neutral_color",
+    L"team_color_friendly", L"team_color_enemy",
+};
+
+// The game's fixed colour codes ^0 to ^7, by name.
+const wchar_t *const COLOR_NAMES[8] = {L"black", L"red", L"green", L"yellow", L"blue", L"cyan", L"magenta", L"white"};
+
+int HexDigit(wchar_t c)
+{
+    if (c >= L'0' && c <= L'9')
+        return c - L'0';
+    if (c >= L'a' && c <= L'f')
+        return c - L'a' + 10;
+    if (c >= L'A' && c <= L'F')
+        return c - L'A' + 10;
+    return -1;
+}
+} // namespace
+
+void Config::ResetKillfeed()
+{
+    for (unsigned i = 0; i < KILLFEED_KEY_COUNT; ++i)
+    {
+        killfeed_setting[i] = SETTING_UNSET;
+        killfeed_text[i][0] = '\0';
+        killfeed_code[i] = 0;
+        team_color[i][0] = team_color[i][1] = team_color[i][2] = 0;
+    }
+    killfeed_opacity = 1.0f;
+}
+
+// One of the kill feed keys (false: another key). The value is checked here; a bad one is noted for the log, which
+// the IW5 module writes once the log is open.
+bool Config::ReadKillfeedKey(const wchar_t *key, int token, const wchar_t *text)
+{
+    unsigned k = 0;
+    while (k < KILLFEED_KEY_COUNT && wcscmp(key, KILLFEED_KEY_WNAMES[k]) != 0)
+        ++k;
+    if (k >= KILLFEED_KEY_COUNT)
+        return false;
+
+    // The value as written, for the log: the text of a string or number, else the kind of value.
+    const char *kind = token == config_json::TOKEN_TRUE         ? "true"
+                       : token == config_json::TOKEN_FALSE      ? "false"
+                       : token == config_json::TOKEN_NULL       ? "null"
+                       : token == config_json::TOKEN_BEGIN_ARRAY  ? "a list"
+                       : token == config_json::TOKEN_BEGIN_OBJECT ? "an object"
+                                                                  : nullptr;
+    if (kind)
+        strcpy_s(killfeed_text[k], kind);
+    else
+        wcstombs_s(nullptr, killfeed_text[k], ARRAYSIZE(killfeed_text[k]), text, _TRUNCATE);
+
+    Setting setting = SETTING_BAD;
+    if (token == config_json::TOKEN_STRING && _wcsicmp(text, L"stock") == 0)
+        setting = SETTING_STOCK;
+    else if (k == KILLFEED_OPACITY)
+    {
+        if (token == config_json::TOKEN_NUMBER && text[0])
+        {
+            wchar_t *end = nullptr;
+            const double value = wcstod(text, &end);
+            if (end && *end == L'\0' && value >= 0.0 && value <= 1.0)
+            {
+                killfeed_opacity = static_cast<float>(value);
+                setting = SETTING_SET;
+            }
+        }
+    }
+    else if (k == TEAM_COLOR_FRIENDLY || k == TEAM_COLOR_ENEMY)
+    {
+        // "#RRGGBB" only: the game forces the alpha of the team colours to 1.
+        if (token == config_json::TOKEN_STRING && wcslen(text) == 7 && text[0] == L'#')
+        {
+            int digits[6] = {};
+            bool ok = true;
+            for (unsigned i = 0; i < 6; ++i)
+                ok = ok && (digits[i] = HexDigit(text[1 + i])) >= 0;
+            if (ok)
+            {
+                for (unsigned i = 0; i < 3; ++i)
+                    team_color[k][i] = static_cast<unsigned char>(digits[2 * i] * 16 + digits[2 * i + 1]);
+                setting = SETTING_SET;
+            }
+        }
+    }
+    else if (token == config_json::TOKEN_STRING)
+    {
+        // A colour name, or "^0" to "^7".
+        if (text[0] == L'^' && text[1] >= L'0' && text[1] <= L'7' && text[2] == L'\0')
+            killfeed_code[k] = static_cast<char>(text[1]);
+        else
+            for (unsigned i = 0; i < ARRAYSIZE(COLOR_NAMES); ++i)
+                if (_wcsicmp(text, COLOR_NAMES[i]) == 0)
+                    killfeed_code[k] = static_cast<char>('0' + i);
+        if (killfeed_code[k])
+            setting = SETTING_SET;
+    }
+    killfeed_setting[k] = setting;
+    if (setting != SETTING_SET)
+    {
+        killfeed_code[k] = 0;
+        if (k == KILLFEED_OPACITY)
+            killfeed_opacity = 1.0f;
+    }
+    DbgPrint("[codxe][Config] %s: %s%s\n", KILLFEED_KEY_NAMES[k], killfeed_text[k],
+             setting == SETTING_BAD ? " (not valid, stock kept)" : "");
+    return true;
+}
+
+const char *Config::GetKillfeedKeyName(unsigned key)
+{
+    return key < KILLFEED_KEY_COUNT ? KILLFEED_KEY_NAMES[key] : "";
+}
+
+Config::Setting Config::GetKillfeedSetting(unsigned key)
+{
+    return key < KILLFEED_KEY_COUNT ? killfeed_setting[key] : SETTING_UNSET;
+}
+
+const char *Config::GetKillfeedText(unsigned key)
+{
+    return key < KILLFEED_KEY_COUNT ? killfeed_text[key] : "";
+}
+
+float Config::GetKillfeedOpacity()
+{
+    return killfeed_opacity;
+}
+
+char Config::GetKillfeedColorCode(unsigned key)
+{
+    return key < KILLFEED_KEY_COUNT && killfeed_setting[key] == SETTING_SET ? killfeed_code[key] : 0;
+}
+
+const unsigned char *Config::GetTeamColor(unsigned key)
+{
+    return key < KILLFEED_KEY_COUNT ? team_color[key] : team_color[0];
 }
 
 unsigned Config::GetWeaponsKeepFreeMb()
@@ -356,6 +512,7 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
     camo_set[0] = '\0';
     camo_count = 0;
     offline_unlock = false;
+    ResetKillfeed();
     HJSONREADER hJsonReader = XJSONCreateReader();
     if (!hJsonReader)
         return false;
@@ -417,6 +574,10 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
                 dump_map_ents = (token == config_json::TOKEN_TRUE);
             else if (wcscmp(key, L"offline_unlock") == 0)
                 offline_unlock = (token == config_json::TOKEN_TRUE);
+            else if (ReadKillfeedKey(key, token, text))
+            {
+                // a kill feed or team colour key (checked and noted there)
+            }
             else if (!config_json::IsReservedKey(key))
             {
                 DbgPrint("[codxe][Config] WARNING: Ignoring unknown property: %ls\n", key);

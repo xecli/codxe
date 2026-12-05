@@ -443,11 +443,15 @@ file or key keeps the default.
 | `camos` | none | the camo set per camo row (`"mw3"` or a set name), in camoTable order; wins over `camo_set` |
 | `menu_theme` | `""` | `"codxe"` turns on the menu theme ([Menu texts and look](#menu-texts-and-look)) |
 | `offline_unlock` | `false` | incomplete: `true` makes Create-a-Class usable in split screen and System Link, without writing stats; camos and attachments stay locked ([Offline unlock](#offline-unlock)) |
+| `killfeed_opacity` | `1.0` | how solid the kill feed (and iPrintLn) lines are, `0.0` to `1.0`, or `"stock"` ([Kill feed](#kill-feed)) |
+| `killfeed_friendly_color`, `killfeed_enemy_color`, `killfeed_neutral_color` | `"stock"` | the colour of names in the kill feed only: a colour name or `"^0"` to `"^7"` ([Kill feed](#kill-feed)) |
+| `team_color_friendly`, `team_color_enemy` | not set | `"#RRGGBB"`: the team colours, global (overhead names too) ([Kill feed](#kill-feed)) |
 
 `codxe.log` says what reading the file found, before the `active mod:` line:
 `codxe.json: read, <n> key(s)`, `not found (or empty), defaults`, `not valid
 JSON (...)` with where it stopped, and `unknown key <k> ignored` for each key
-no game reads (at most five are listed).
+no game reads (at most five are listed). A kill feed key with a value that is
+not valid gets `codxe.json: <key> "<value>" ignored, stock`.
 
 `dump_rawfile` and `dump_map_ents`, read by some of the other games, have no
 effect in Modern Warfare 3. To get a Modern Warfare 3 map's entities or scripts,
@@ -844,7 +848,7 @@ one of three verdicts:
   restart the console.`
 
 The verdict is one line, `[Memory] Live check ok: <n> system pages free at the
-main menu (floor 280, risk below 200), CodXe took <n> at start (limit 8),
+main menu (floor 280, risk below 150), CodXe took <n> at start (limit 8),
 lowest <n>`, written when the frontend zones are in or 30 s after the first
 frame, whichever comes first. The memory guard gives blocks to title threads
 only, so nothing can be taken from the system pool by mistake.
@@ -965,6 +969,108 @@ isitemunlocked (`0x822DDFC8`) and the script method getplayerdata
 found by matching the debug build 452 (with its linker map) to TU24.
 `offline_unlock_format.h` holds the mode rule and the weaponRankTable reading,
 free of console types.
+
+## Kill feed
+
+*Pending console test.* The kill feed is the list of kills at the bottom left
+(`<attacker> [weapon icon] <victim>`). Its look is set in `codxe.json`, in one
+place. Everything here is drawn on your own screen only: nothing is sent to
+other players, and nothing is allocated while you play.
+
+| Key | Values | Default | What it changes |
+|---|---|---|---|
+| `killfeed_opacity` | a number from `0.0` (invisible) to `1.0` (solid), or `"stock"` | `1.0` | how see-through the kill feed lines are once faded in |
+| `killfeed_friendly_color` | `"stock"`, a colour name or `"^0"` to `"^7"` | `"stock"` | the names of your team in the kill feed (stock: the friendly team colour) |
+| `killfeed_enemy_color` | the same | `"stock"` | the names of the other team in the kill feed (stock: the enemy team colour) |
+| `killfeed_neutral_color` | the same | `"stock"` | names with no team: Free-for-all (and spectators); stock is white |
+| `team_color_friendly` | `"#RRGGBB"` | not set (stock) | the friendly team colour, `cg_TeamColor_MyTeam`: **global**, see below |
+| `team_color_enemy` | `"#RRGGBB"` | not set (stock) | the enemy team colour, `cg_TeamColor_EnemyTeam`: **global**, see below |
+
+Colour names and the game's colour codes:
+
+| Name | Code | Name | Code |
+|---|---|---|---|
+| `black` | `^0` | `blue` | `^4` |
+| `red` | `^1` | `cyan` | `^5` |
+| `green` | `^2` | `magenta` | `^6` |
+| `yellow` | `^3` | `white` | `^7` |
+
+Example: solid kill feed, enemies red and your team cyan in the feed only:
+
+```json
+{
+  "killfeed_opacity": 1.0,
+  "killfeed_enemy_color": "red",
+  "killfeed_friendly_color": "^5"
+}
+```
+
+Example: the game's own kill feed, as without CodXe IW5:
+
+```json
+{ "killfeed_opacity": "stock" }
+```
+
+Example: any shade, for every team-coloured thing (see below):
+
+```json
+{ "team_color_friendly": "#00C0FF", "team_color_enemy": "#FF2020" }
+```
+
+- **Opacity.** The lines still fade in when they appear and fade out when they
+  go; the setting is how solid they are in between. `1.0` is on by default.
+  The kill feed shares its place on the screen (game message window 0) with
+  `iPrintLn` messages, for example the messages Bot Warfare prints, so **those
+  lines get the same opacity**. `iPrintLnBold` (the centre text), subtitles and
+  chat are not changed.
+- **Kill feed colours** change only the names in the kill feed. Overhead names,
+  the scoreboard and the minimap keep their colours. Only the eight colours of
+  the game's colour codes can be used here. A clan tag stays yellow. The kill
+  feed has no other text: the weapon icon keeps its own colours.
+- **Team colours** (`team_color_friendly`, `team_color_enemy`) take any
+  `#RRGGBB` shade, but they are **global**: they change the team colour
+  for the overhead names and team-coloured text as well as the kill feed.
+  The scoreboard and the minimap keep their own colours (seen on a console).
+  A kill feed
+  colour key, when set, wins in the kill feed. CodXe IW5 writes the dvar only
+  while it holds the game's default, so a value you set yourself (console or
+  mod) is left alone. The colour-blind option has its own colours for
+  overhead names; the kill feed does not use them.
+- **A value that is not valid** (for example `"killfeed_opacity": 2` or
+  `"killfeed_enemy_color": "orange"`) keeps the stock look for that key; the log
+  says so.
+
+**Log.** At start `codxe.log` has one line for each kill feed key that is set
+(the opacity line also without the key):
+
+```text
+[codxe][IW5] kill feed opacity: 1.00 (default)
+[codxe][IW5] kill feed opacity: 0.50 (codxe.json killfeed_opacity)
+[codxe][IW5] kill feed opacity: stock (codxe.json killfeed_opacity)
+[codxe][IW5] kill feed enemy colour: red ^1 (codxe.json killfeed_enemy_color)
+[codxe][IW5] kill feed friendly colour: cyan ^5 (codxe.json killfeed_friendly_color)
+[codxe][IW5] team colour enemy: #FF2020 (codxe.json team_color_enemy; cg_TeamColor_EnemyTeam, global)
+[codxe][IW5] codxe.json: killfeed_enemy_color "orange" ignored, stock
+```
+
+The first time the kill feed is drawn:
+`kill feed: stock window alpha <a>, drawn at <b> (window 0: kill feed and iPrintLn)`
+(the game's own value, then the one used). When a team colour is written:
+`team colour: cg_TeamColor_EnemyTeam set to #FF2020`, or
+`team colour: <dvar> was changed by the user, left alone`. If the game's code is
+not the TU24 code the change was written for, the log says
+`kill feed: <routine> at <address> is not the TU24 code (...), left stock` and
+that part stays stock.
+
+**Code.** `killfeed.cpp`. Opacity: `Item_GameMsgWindow_Paint` (`0x823084A0`)
+is hooked; for window 0 the menu item's colour alpha is replaced for the call
+and put back after it (a hidden item stays hidden). Kill feed colours: the
+routine that picks a name's colour code for the kill feed (`0x8213A798`, called
+only from `CG_Obituary`) is hooked and its answer (`^8` my team, `^9` enemy, `^7`
+no team) is replaced by the code set; the hook is installed only when a colour
+key is set. Team colours: the two colour dvars are written directly from the
+frame, like `cx_host_smooth`. Each routine's first words are checked before it is
+hooked. `modules_off.txt` can leave the whole module out (`killfeed`).
 
 ## Global Thermonuclear War
 
@@ -1662,7 +1768,7 @@ and one-line status messages are always printed.
 
 `_codxe/games/iw5/modules_off.txt` lists modules to leave out of the next
 launch, one per line or separated by spaces: `events`, `branding`, `patches`,
-`pm`, `gsc`, `bots`, `usermaps`, `overrides`, `newscripts`, `offlineunlock`, `custommaps`. It is for bisecting
+`pm`, `killfeed`, `gsc`, `bots`, `usermaps`, `overrides`, `newscripts`, `offlineunlock`, `custommaps`. It is for bisecting
 a problem; a missing file leaves everything on.
 
 ##### Command mailbox

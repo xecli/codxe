@@ -208,6 +208,13 @@ background and promo panel picture, two small test rooms for mods and bots (`use
 
 ## Changes after v0.1.0-beta.1
 
+- **Kill feed settings** (*pending console test*). `codxe.json` sets how solid the kill feed is (`killfeed_opacity`,
+  `0.0` to `1.0`; **1.0 by default**, so the kill feed is now solid instead of see-through; `"stock"` keeps the game's
+  look) and the colour of the names in it (`killfeed_friendly_color`, `killfeed_enemy_color`,
+  `killfeed_neutral_color`: a colour name or `"^0"` to `"^7"`, kill feed only). `team_color_friendly` and
+  `team_color_enemy` (`"#RRGGBB"`) set the game's team colours, which are global (overhead names too). iPrintLn
+  lines share the kill feed's place and get the same opacity. All local drawing. See
+  [Kill feed](docs/iw5.md#kill-feed).
 - **Loose sky replacement** (*pending console test*). `images/<sky image name>.dds` in a mod folder or the images
   folder now replaces a sky: a cube image, which loose images refused before (`not a 2D image`). The file must be a cube
   DDS with all six faces and the stock sky's size and format; it counts toward the 32 loose images. `imagedump` writes

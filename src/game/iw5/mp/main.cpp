@@ -14,6 +14,7 @@
 #include "components/overrides.h"
 #include "components/mod_scripts.h"
 #include "components/offline_unlock.h"
+#include "components/killfeed.h"
 #include "components/weapon_packs.h"
 #if defined(IW5_NORMAL_FILE_RUNTIME_PROFILE)
 #include "components/custom_maps.h"
@@ -337,6 +338,9 @@ IW5_MP_Plugin::IW5_MP_Plugin()
     RegisterModule(new DevTools());
     if (ModuleOn("patches"))
         RegisterModule(new patches());
+    // codxe.json kill feed opacity (on by default: 1.0), kill feed name colours and team colours; local drawing only.
+    if (ModuleOn("killfeed"))
+        RegisterModule(new Killfeed());
     if (ModuleOn("pm"))
         RegisterModule(new PlayerMovement());
     if (ModuleOn("gsc"))

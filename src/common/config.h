@@ -57,6 +57,37 @@ class Config : public Module
     static unsigned GetCamoCount();
     static const char *GetCamo(unsigned index);
 
+    // Kill feed and team colours (IW5, docs/iw5.md "Kill feed"): "killfeed_opacity" (0.0 to 1.0 or "stock"; 1.0 when
+    // absent), "killfeed_friendly_color", "killfeed_enemy_color", "killfeed_neutral_color" ("stock", a colour name or
+    // "^0" to "^7"), "team_color_friendly", "team_color_enemy" ("#RRGGBB"). A bad value keeps the stock behaviour.
+    enum KillfeedKey
+    {
+        KILLFEED_OPACITY,
+        KILLFEED_FRIENDLY_COLOR,
+        KILLFEED_ENEMY_COLOR,
+        KILLFEED_NEUTRAL_COLOR,
+        TEAM_COLOR_FRIENDLY,
+        TEAM_COLOR_ENEMY,
+        KILLFEED_KEY_COUNT
+    };
+    enum Setting
+    {
+        SETTING_UNSET, // not in codxe.json
+        SETTING_SET,   // a valid value
+        SETTING_STOCK, // "stock"
+        SETTING_BAD    // a value that is not valid: stock kept
+    };
+    static const char *GetKillfeedKeyName(unsigned key);
+    static Setting GetKillfeedSetting(unsigned key);
+    // The value as written in codxe.json (set or bad), at most 23 characters.
+    static const char *GetKillfeedText(unsigned key);
+    // killfeed_opacity: the value when set, 1.0 when absent (the default); not used when "stock" or bad.
+    static float GetKillfeedOpacity();
+    // The kill feed colours: the colour code digit ('0' to '7') when set.
+    static char GetKillfeedColorCode(unsigned key);
+    // The team colours: red, green, blue (0 to 255) when set.
+    static const unsigned char *GetTeamColor(unsigned key);
+
     // What reading codxe.json found, for the game's log (which opens after the file is read): the first line is
     // "codxe.json: read, <n> keys", "... not found ...", or "... not valid JSON ..."; then one line per unknown key.
     static unsigned GetReportCount();
@@ -80,6 +111,14 @@ class Config : public Module
     static char camo_set[64];
     static char camos[16][64];
     static unsigned camo_count;
+    static Setting killfeed_setting[KILLFEED_KEY_COUNT];
+    static char killfeed_text[KILLFEED_KEY_COUNT][24];
+    static float killfeed_opacity;
+    static char killfeed_code[KILLFEED_KEY_COUNT];
+    static unsigned char team_color[KILLFEED_KEY_COUNT][3];
+
+    static void ResetKillfeed();
+    static bool ReadKillfeedKey(const wchar_t *key, int token, const wchar_t *text);
 
     static void AddBaseMod(const WCHAR *name);
     static void AddListEntry(const char *key, const WCHAR *name, char (*list)[LIST_TEXT], unsigned &count,

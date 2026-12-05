@@ -264,6 +264,11 @@
         <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
         <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       </ClCompile>
+      <ClCompile Include="src\game\iw5\mp\components\killfeed.cpp">
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <AdditionalIncludeDirectories>$(ProjectDir)src\game\iw5\mp\components\custom_maps;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      </ClCompile>
       <ClCompile Include="src\game\iw5\mp\components\camo_set.cpp">
         <PrecompiledHeader>NotUsing</PrecompiledHeader>
         <PreprocessorDefinitions>$(IW5CustomMapsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
