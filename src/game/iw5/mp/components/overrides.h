@@ -100,11 +100,22 @@ enum
     COST_FRAME_FILE,  // their file opens and reads
     COST_CHECK,       // the frame thread's checks against the file's hashes
     COST_SCALE,       // the camo set's scale pass
+    COST_CACHE,       // rows copied from the image cache (either thread), instead of read from the file
+    COST_FILL,        // the image cache's fill at title start, one per file
     COST_KINDS
 };
 __int64 OverridesCostNow();
 void OverridesCostAdd(unsigned kind, __int64 since);
 void OverridesCostReport();
+// The image cache: each loose image file read once into title memory, so a stream level change (stream hook) and a
+// frame-thread write copy the file's levels from memory instead of reading the hard drive, which the game's own
+// streaming keeps busy in a match (single reads took up to 160 ms there and stalled the game). The custom maps
+// PMem_Init hook (the title's start-up thread, once per title, after the Overrides constructor) asks how many bytes
+// the files want (0: none, or the module is off), takes that much from the top of the game's pool, below the page
+// arena, and hands it over (null and why when it was not taken); the fill reads the files into it there. A file
+// over the budget, or every file when there is no cache, is read from the hard drive as before.
+unsigned OverridesImageCacheWanted();
+void OverridesImageCacheFill(unsigned char *arena, unsigned bytes, const char *refused);
 // Diagnostic: logs, on each change, whether the loaded script entry of each served .gscbin name carries the mod's
 // bytecode. Frame thread, database idle (the caller's lookup); no heap.
 void OverridesScriptCheck(OverrideFindAsset find, void *user);

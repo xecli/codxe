@@ -176,6 +176,75 @@ bool TakePickerPageArena()
                      static_cast<unsigned>(KeGetCurrentProcessType()));
     return true;
 }
+// The image cache (Overrides: the loose image files read once, so a stream level change copies them from memory
+// instead of reading the hard drive while the game streams): title memory taken right below the page arena, in the
+// same PMem_Init hook, the same way (data writes only: the spare-memory range that ends at the pool's high end is cut
+// short and the high end lowered; with no page arena, the one range is split as TakePickerPageArena splits it). Whole
+// 64 KB pages. Never freed: it goes with the title. Null and why when it is not taken; the images are then read from
+// the hard drive as before.
+unsigned char *TakePickerImageCache(std::uint32_t bytes, const char *&refused)
+{
+    bytes = (bytes + 0xFFFFu) & ~0xFFFFu;
+    const bool arena = PickerPageStorage != 0;
+    std::uint32_t buf = 0, count = 0, low = 0, high = 0, script = 0, blocks = 0, ranges = 0, r0[2] = {0u, 0u},
+                  r1[2] = {0u, 0u}, busy[4] = {1u, 1u, 1u, 1u};
+    const bool read = Word(PickerPoolAddress, buf) && Word(PickerPoolAddress + 0x114u, count) &&
+                      Word(PickerPoolAddress + 0x0Cu, low) && Word(PickerPoolAddress + 0x118u, high) &&
+                      Word(PickerScriptPoolAddress, script) && Word(PickerSpareBlockCount, blocks) &&
+                      Word(PickerSpareRangeCount, ranges) && Word(PickerSpareRanges, r0[0]) &&
+                      Word(PickerSpareRanges + 4u, r0[1]) && Word(PickerSpareRanges + 8u, r1[0]) &&
+                      Word(PickerSpareRanges + 12u, r1[1]) && Word(PickerSparePending[0], busy[0]) &&
+                      Word(PickerSparePending[1], busy[1]) && Word(PickerSparePending[2], busy[2]) &&
+                      Word(PickerSparePending[3], busy[3]);
+    const std::uint32_t expectedHigh = arena ? PickerPoolSize - PickerPageArenaBytes : PickerPoolSize;
+    // With the page arena: [buf, buf + high) and [buf + pool size, buf + lent). Without it: [buf, buf + lent).
+    const bool list = !blocks && r0[0] == buf &&
+                      (arena ? ranges == 2u && r0[1] == buf + high && r1[0] == buf + PickerPoolSize &&
+                                   r1[1] == buf + PickerPoolLentBytes
+                             : ranges == 1u && r0[1] == buf + PickerPoolLentBytes);
+    refused = !bytes                                                       ? "no bytes wanted"
+              : !read                                                      ? "the pool does not read"
+              : !buf                                                       ? "the pool is not set up"
+              : script != buf + PickerPoolSize                             ? "not the stock pool size"
+              : count || high != expectedHigh                              ? "the pool's high end is in use"
+              : low > high || high - low < bytes                           ? "the pool is full"
+              : !Exact(PickerPoolTakeAddress, PickerPoolTakeWords, 16u)    ? "not the stock pool code"
+              : !list                                                      ? "the spare-memory list is not as expected"
+              : busy[0] || busy[1] || busy[2] || busy[3]                   ? "the spare-memory allocator is busy"
+                                                                           : 0;
+    if (refused)
+    {
+        codxe_log::Print("[codxe][IW5][CustomMaps] image cache not taken: %s (%u KB wanted, high %08X, %u "
+                         "allocation(s), %u range(s))\n",
+                         refused, static_cast<unsigned>(bytes / 1024u), static_cast<unsigned>(high),
+                         static_cast<unsigned>(count), static_cast<unsigned>(ranges));
+        return 0;
+    }
+    PickerPool &pool = *reinterpret_cast<PickerPool *>(PickerPoolAddress);
+    const std::uint32_t pos = high - bytes, begin = buf + pos, end = buf + high;
+    volatile std::uint32_t *const range = reinterpret_cast<volatile std::uint32_t *>(PickerSpareRanges);
+    if (arena)
+        range[1] = begin; // [buf, begin); the page arena's range after it stays as it is
+    else
+    {
+        range[2] = end;
+        range[3] = r0[1];
+        range[1] = begin;
+        *reinterpret_cast<volatile std::uint32_t *>(PickerSpareRangeCount) = 2u;
+    }
+    *reinterpret_cast<volatile std::uint32_t *>(PickerSpareFreeBytes) -= bytes;
+    *reinterpret_cast<volatile std::uint32_t *>(PickerSpareLentBytes) -= bytes;
+    pool.prim[1].pos = pos;
+    __sync();
+    // Read by the CPU only (the files are copied out of it into textures): cached, like the page arena.
+    XPhysicalProtect(reinterpret_cast<void *>(begin), bytes, PAGE_READWRITE);
+    codxe_log::Print("[codxe][IW5][CustomMaps] image cache: %u KB of title memory from the top of the game's pool at "
+                     "%08X (pool high end %08X -> %08X, %u KB free in it)\n",
+                     static_cast<unsigned>(bytes / 1024u), static_cast<unsigned>(begin), static_cast<unsigned>(high),
+                     static_cast<unsigned>(pos), static_cast<unsigned>((pos - low) / 1024u));
+    codxe_log::FlushNow(1500);
+    return reinterpret_cast<unsigned char *>(begin);
+}
 BridgePage *PickerPageBridge = 0;
 // Memory this module owns: inside its image or inside the page arena (a kernel block outside the image).
 // Published pages live in the arena.

@@ -2,6 +2,7 @@
 #include "custom_maps.h"
 #include "asset_pools.h"
 #include "devtools.h"
+#include "overrides.h"
 #include "common/log.h"
 
 #include <cstdarg>
@@ -73,6 +74,7 @@ bool InitializeStandaloneProfile();
 unsigned char *HeldPageArena();
 void RestoreTitleWrites();
 bool TakePageArena();
+unsigned char *TakeImageCacheArena(std::uint32_t bytes, const char *&refused);
 void StandaloneFrame(int localClient);
 void StandaloneStart(int localClient);
 unsigned StandalonePartyStartCustom();
@@ -201,6 +203,16 @@ void PMemInit_Hook()
     }
     EntryInside inside;
     iw5_normal_file::TakePageArena();
+    // The image cache right below the page arena (Overrides: the loose image files, read here once so stream level
+    // changes copy them from memory). Only when the overrides module has image files; else nothing is taken.
+    const std::uint32_t wanted = (::iw5::mp::OverridesImageCacheWanted() + 0xFFFFu) & ~0xFFFFu;
+    if (wanted)
+    {
+        const char *refused = 0;
+        unsigned char *const cache = iw5_normal_file::TakeImageCacheArena(wanted, refused);
+        ::iw5::mp::OverridesImageCacheFill(cache, cache ? wanted : 0u, refused);
+        codxe_log::FlushNow(1500);
+    }
     codxe_log::Print("[codxe][IW5][CustomMaps] arena step 6: PMem_Init hook leaves; the title goes on\n");
     codxe_log::FlushNow(1500);
 }

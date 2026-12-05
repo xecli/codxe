@@ -46,6 +46,11 @@ const size_t MAX_FILE_BYTES = 4u << 20;   // one loose file
 // 16 KB at a time and never held whole, so this takes no memory.
 const size_t MAX_CUBE_FILE_BYTES = 8u << 20;
 const size_t MAX_LOADED_BYTES = 8u << 20; // all rawfiles and string tables together
+// The image cache's budget (OverridesImageCacheWanted): title memory from the top of the game's pool, never the
+// system pool. The game's pool had 66 MB free at the frontend and 164 MB in a match with the 26-image reskin mod
+// (14 MB of files) in run 78; a file that would go over the budget is read from the hard drive as before.
+const unsigned IMAGE_CACHE_MAX_BYTES = 16u << 20;
+const unsigned IMAGE_CACHE_ALIGN = 128u; // each file's bytes start on a 128-byte line
 const unsigned MAX_CELLS = 16384;
 
 // The engine's asset layouts (Xbox 360 TU24; the same as the development build's type records).
@@ -199,6 +204,10 @@ struct ImageOverride
     char path[PATH_CAPACITY];
     format::DdsInfo info;
     unsigned size;
+    // The whole file in the image cache (OverridesImageCacheFill; null: read from the file at each write), and
+    // whether the fill takes it (it fits the budget).
+    const unsigned char *volatile cache;
+    bool cacheWanted;
     // A streamed image (weapon textures) is loaded at a smaller size first and at its full size later. What the file
     // was last written into, or refused for: the loaded size and texture memory, so a change of either is written
     // again; and some of the written texels (appliedAt: null when nothing is compared), so a texture the game filled
@@ -1753,9 +1762,10 @@ void LogImageRefused(ImageOverride &o, const ImageAsset *image, const char *refu
             static_cast<unsigned>(o.info.mipCount), earlier);
 }
 
-// A file is written into a texture straight from the file: a few rows of blocks are read into a 16 KB buffer and
-// tiled to their place in the texture's memory. No block of memory is taken for images, at start or later, and there
-// is no worker thread. (A block taken by the module's constructor comes out of the system pool, which the
+// A file is written into a texture a few rows of blocks at a time: they are copied into a 16 KB buffer (from the image
+// cache, else read from the file) and tiled to their place in the texture's memory. The only memory taken for images
+// is the image cache (title memory, OverridesImageCacheFill); there is no worker thread. (A block taken by the
+// module's constructor comes out of the system pool, which the
 // dashboard and Xbox Live sign-in share; one taken on a game thread comes out of the title pool, where the game
 // leaves well under 1 MB.)
 unsigned char g_band[16384];       // the frame thread's rows
@@ -1782,8 +1792,67 @@ unsigned char BlockHash(const unsigned char *bytes, unsigned size)
     return static_cast<unsigned char>(h ^ (h >> 8) ^ (h >> 16) ^ (h >> 24));
 }
 
-const char *TileFromFile(HANDLE file, const ImagePlan &p, unsigned char *band, unsigned bandBytes, unsigned &level,
-                         unsigned &row, unsigned budget, ImageOverride *hashes, unsigned readCost)
+// Where a write takes the file's bytes from: the image cache (data: the whole file) or the open file. The stream hook
+// and the frame thread read the hard drive only for a file the cache does not hold: in a match the game's own
+// streaming keeps the drive busy, and single 16 KB reads took up to 160 ms there (run 78), on the stream thread
+// inside the hook or on the frame thread.
+struct ImageSource
+{
+    HANDLE file;               // INVALID_HANDLE_VALUE when the bytes come from the cache (or nothing is open)
+    const unsigned char *data; // the file's bytes in the image cache, or null
+    unsigned size, at;         // the cached file's size and the read position in it
+};
+
+void CloseSource(ImageSource &s)
+{
+    if (!s.data && s.file && s.file != INVALID_HANDLE_VALUE)
+        CloseHandle(s.file);
+    s.file = INVALID_HANDLE_VALUE;
+    s.data = nullptr;
+}
+
+bool SeekSource(ImageSource &s, unsigned offset)
+{
+    if (s.data)
+    {
+        if (offset > s.size)
+            return false;
+        s.at = offset;
+        return true;
+    }
+    return SetFilePointer(s.file, static_cast<LONG>(offset), nullptr, FILE_BEGIN) == offset;
+}
+
+bool SkipSource(ImageSource &s, unsigned bytes)
+{
+    if (s.data)
+        return bytes <= s.size - s.at && SeekSource(s, s.at + bytes);
+    return SetFilePointer(s.file, static_cast<LONG>(bytes), nullptr, FILE_CURRENT) != INVALID_SET_FILE_POINTER;
+}
+
+// bytes into out: a copy from the cache (timed as COST_CACHE), or a read of the file (timed as readCost).
+bool ReadSource(ImageSource &s, unsigned char *out, unsigned bytes, unsigned readCost)
+{
+    const LONGLONG start = CostNow();
+    if (s.data)
+    {
+        const bool fits = s.at <= s.size && bytes <= s.size - s.at;
+        if (fits)
+        {
+            std::memcpy(out, s.data + s.at, bytes);
+            s.at += bytes;
+        }
+        CostAdd(COST_CACHE, start);
+        return fits;
+    }
+    DWORD read = 0;
+    const bool ok = ReadFile(s.file, out, bytes, &read, nullptr) && read == bytes;
+    CostAdd(readCost, start);
+    return ok;
+}
+
+const char *TileFromFile(ImageSource &src, const ImagePlan &p, unsigned char *band, unsigned bandBytes,
+                         unsigned &level, unsigned &row, unsigned budget, ImageOverride *hashes, unsigned readCost)
 {
     const image::xenos_texture::TextureFormatInfo *const info = image::xenos_texture::GetTextureFormatInfo(p.gpu);
     const unsigned faces = p.faces > 1u ? p.faces : 1u;
@@ -1801,7 +1870,7 @@ const char *TileFromFile(HANDLE file, const ImagePlan &p, unsigned char *band, u
             // A cube's next face: its slice of this level, and its levels in the file (the face's first level here).
             place.offset += face * FaceStrideOf(p, faceLevel);
             const unsigned at = p.fileStart + face * p.fileFaceBytes;
-            if (!faceLevel && !row && SetFilePointer(file, static_cast<LONG>(at), nullptr, FILE_BEGIN) != at)
+            if (!faceLevel && !row && !SeekSource(src, at))
                 return "file not readable";
         }
         unsigned char *const destination = place.inMips ? p.mips : p.base;
@@ -1816,11 +1885,7 @@ const char *TileFromFile(HANDLE file, const ImagePlan &p, unsigned char *band, u
             if (!g_imagesLive)
                 return "stopped";
             const unsigned count = rows - row < rowsPerRead ? rows - row : rowsPerRead;
-            DWORD read = 0;
-            const LONGLONG readStart = CostNow();
-            const bool readOk = ReadFile(file, band, count * rowPitch, &read, nullptr) && read == count * rowPitch;
-            CostAdd(readCost, readStart);
-            if (!readOk)
+            if (!ReadSource(src, band, count * rowPitch, readCost))
                 return "mip data missing";
             image::xenos_texture::ApplyGpuEndian(band, count * rowPitch, static_cast<GPUENDIAN>(p.endian));
             const unsigned fileLevel = p.fileLevel + faceLevel;
@@ -1854,17 +1919,23 @@ const char *TileFromFile(HANDLE file, const ImagePlan &p, unsigned char *band, u
     return nullptr;
 }
 
-HANDLE OpenAtLevel(const ImageOverride &o, const ImagePlan &plan)
+// The file's bytes at the plan's first level: from the image cache when it holds the file (nothing is opened), else
+// the file opened (the open timed as readCost). False when neither works.
+bool OpenAtLevel(const ImageOverride &o, const ImagePlan &plan, ImageSource &s, unsigned readCost)
 {
-    HANDLE file =
-        CreateFileA(o.path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file != INVALID_HANDLE_VALUE &&
-        SetFilePointer(file, static_cast<LONG>(plan.fileStart), nullptr, FILE_BEGIN) != plan.fileStart)
-    {
-        CloseHandle(file);
-        file = INVALID_HANDLE_VALUE;
-    }
-    return file;
+    s.file = INVALID_HANDLE_VALUE;
+    s.data = o.cache;
+    s.size = o.size;
+    s.at = 0;
+    if (s.data)
+        return SeekSource(s, plan.fileStart);
+    const LONGLONG openStart = CostNow();
+    s.file = CreateFileA(o.path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const bool ok = s.file != INVALID_HANDLE_VALUE && SeekSource(s, plan.fileStart);
+    CostAdd(readCost, openStart);
+    if (!ok)
+        CloseSource(s);
+    return ok;
 }
 
 // Once per image and loaded size (frame thread): where the plan puts the levels, the packed mip tail and the memory
@@ -1896,22 +1967,20 @@ void LogPlaces(ImageOverride &o, const ImagePlan &p)
 const char *WriteWhole(ImageOverride &o, const ImagePlan &plan, unsigned char *band, unsigned bandBytes,
                        unsigned readCost, unsigned first = 0)
 {
-    const LONGLONG openStart = CostNow();
-    HANDLE file = OpenAtLevel(o, plan);
-    CostAdd(readCost, openStart);
-    if (file == INVALID_HANDLE_VALUE)
+    ImageSource source;
+    if (!OpenAtLevel(o, plan, source, readCost))
         return "file not readable";
     unsigned skip = 0;
     for (unsigned level = 0; level < first && level < 16u; ++level)
         skip += image::xenos_texture::CalculateLinearLevelSize(plan.width, plan.height, level, plan.gpu);
-    if (skip && SetFilePointer(file, static_cast<LONG>(skip), nullptr, FILE_CURRENT) == INVALID_SET_FILE_POINTER)
+    if (skip && !SkipSource(source, skip))
     {
-        CloseHandle(file);
+        CloseSource(source);
         return "file not readable";
     }
     unsigned level = first, row = 0;
-    const char *const error = TileFromFile(file, plan, band, bandBytes, level, row, ~0u, &o, readCost);
-    CloseHandle(file);
+    const char *const error = TileFromFile(source, plan, band, bandBytes, level, row, ~0u, &o, readCost);
+    CloseSource(source);
     return error;
 }
 
@@ -2526,7 +2595,7 @@ struct DirectJob
     const ImageAsset *image;
     ImageKey key;
     ImagePlan plan;
-    HANDLE file;
+    ImageSource source; // the image cache, or the open file
     unsigned level, row, frames;
     DWORD started;
 };
@@ -2535,9 +2604,10 @@ const unsigned DIRECT_BYTES_PER_FRAME = 65536;
 
 void EndDirect()
 {
-    if (g_direct.active && g_direct.file && g_direct.file != INVALID_HANDLE_VALUE)
-        CloseHandle(g_direct.file);
-    g_direct.file = nullptr;
+    if (g_direct.active)
+        CloseSource(g_direct.source);
+    g_direct.source.file = nullptr;
+    g_direct.source.data = nullptr;
     g_direct.active = false;
 }
 
@@ -2548,10 +2618,7 @@ const char *StartDirect(ImageOverride &o, const ImageAsset *image, bool &wait)
     const char *const refused = PlanImage(image, o, j.plan, wait);
     if (refused)
         return refused;
-    const LONGLONG openStart = CostNow();
-    j.file = OpenAtLevel(o, j.plan);
-    CostAdd(COST_FRAME_FILE, openStart);
-    if (j.file == INVALID_HANDLE_VALUE)
+    if (!OpenAtLevel(o, j.plan, j.source, COST_FRAME_FILE))
         return "file not readable";
     j.o = &o;
     j.image = image;
@@ -2581,7 +2648,7 @@ void AdvanceDirect(const ImageAsset *current)
     ++j.frames;
     const CostScope cost(COST_FRAME_WRITE);
     const char *const error =
-        TileFromFile(j.file, j.plan, g_band, sizeof(g_band), j.level, j.row, DIRECT_BYTES_PER_FRAME, &o, COST_FRAME_FILE);
+        TileFromFile(j.source, j.plan, g_band, sizeof(g_band), j.level, j.row, DIRECT_BYTES_PER_FRAME, &o, COST_FRAME_FILE);
     if (error == OWNER_LOST)
     {
         // The game moved the block or gave it to another image while it was written: what it holds now is planned
@@ -2773,10 +2840,11 @@ void OverridesCostReport()
         return;
     g_costTick = now;
     // One "name us/count/worst" group per kind: hook (the stream hook), hookfile (its file reads), write (frame-thread
-    // writes), file (their file reads), check, scale (the camo scale). (Image log lines are quiet and
-    // no longer timed.)
-    static const char *const NAMES[COST_KINDS] = {"hook", "hookfile", "write", "file", "check", "scale"};
-    char line[320];
+    // writes), file (their file reads), check, scale (the camo scale), cache (rows copied from the image cache, either
+    // thread, each instead of a file read), fill (the image cache's fill at title start, per file). (Image log lines
+    // are quiet and no longer timed.)
+    static const char *const NAMES[COST_KINDS] = {"hook", "hookfile", "write", "file", "check", "scale", "cache", "fill"};
+    char line[400];
     int at = 0;
     LONG any = 0;
     for (unsigned k = 0; k < COST_KINDS; ++k)
@@ -2801,6 +2869,103 @@ void OverridesCostAdd(unsigned kind, __int64 since)
 __int64 OverridesCostNow()
 {
     return CostNow();
+}
+
+namespace
+{
+unsigned CachedBytesOf(const ImageOverride &o)
+{
+    return (o.size + IMAGE_CACHE_ALIGN - 1u) & ~(IMAGE_CACHE_ALIGN - 1u);
+}
+} // namespace
+
+// The title's start-up thread (custom maps PMem_Init hook), once per title, after the constructor read the folders:
+// the bytes the image files want in the image cache, within IMAGE_CACHE_MAX_BYTES. The mods' and the images folder's
+// files are taken first (they are used on every map), then the per-map ones; a file that does not fit is left out
+// (read from the file as before), and a smaller one after it may still fit. 0 when the module is off or has no
+// images.
+unsigned OverridesImageCacheWanted()
+{
+    const ImageGate gate;
+    if (!gate.live || !g_imageCount)
+        return 0;
+    unsigned total = 0;
+    for (unsigned pass = 0; pass < 2u; ++pass)
+        for (unsigned i = 0; i < g_imageCount; ++i)
+        {
+            ImageOverride &o = g_images[i];
+            if ((o.map[0] != 0) != (pass == 1u) || !o.size)
+                continue;
+            const unsigned bytes = CachedBytesOf(o);
+            o.cacheWanted = bytes <= IMAGE_CACHE_MAX_BYTES - total;
+            if (o.cacheWanted)
+                total += bytes;
+        }
+    return total;
+}
+
+// Same thread, right after: each wanted file read whole into arena (title memory the hook took, bytes long; null when
+// it was not taken, refused says why). A file is used from the cache only once all of it is read and its header still
+// gives the size, format and levels the constructor read; its pointer is published last, so a write that runs before
+// that reads the file. Nothing is freed: the arena is the title's memory and goes with it.
+void OverridesImageCacheFill(unsigned char *arena, unsigned bytes, const char *refused)
+{
+    const ImageGate gate;
+    if (!gate.live || !g_imageCount)
+        return;
+    if (!arena)
+    {
+        Log("image cache not taken (%s): the %u image file(s) are read from the hard drive at each write",
+            refused ? refused : "no pool hook", g_imageCount);
+        return;
+    }
+    const DWORD started = GetTickCount();
+    unsigned at = 0, cached = 0, failed = 0, left = 0;
+    for (unsigned pass = 0; pass < 2u; ++pass)
+        for (unsigned i = 0; i < g_imageCount; ++i)
+        {
+            ImageOverride &o = g_images[i];
+            if ((o.map[0] != 0) != (pass == 1u))
+                continue;
+            const unsigned need = CachedBytesOf(o);
+            if (!o.cacheWanted || need > bytes - at)
+            {
+                ++left;
+                PlacesLog("image %s not cached (%u KB, over the %u MB budget): read from the hard drive at each write",
+                          o.name, o.size / 1024u, IMAGE_CACHE_MAX_BYTES >> 20);
+                continue;
+            }
+            const LONGLONG fileStart = CostNow();
+            unsigned char *const data = arena + at;
+            HANDLE file = CreateFileA(o.path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr);
+            DWORD read = 0;
+            bool ok = file != INVALID_HANDLE_VALUE && GetFileSize(file, nullptr) == o.size &&
+                      ReadFile(file, data, o.size, &read, nullptr) && read == o.size;
+            if (file != INVALID_HANDLE_VALUE)
+                CloseHandle(file);
+            format::DdsInfo info;
+            ok = ok && o.size >= 128u && format::ParseDds(data, 128u, info) && info.width == o.info.width &&
+                 info.height == o.info.height && info.mipCount == o.info.mipCount && info.format == o.info.format &&
+                 info.faces == o.info.faces;
+            CostAdd(COST_FILL, fileStart);
+            if (!ok)
+            {
+                ++failed;
+                PlacesLog("image %s not cached: the file did not read back as the constructor read it; read from the "
+                          "hard drive at each write",
+                          o.name);
+                continue;
+            }
+            __sync();
+            o.cache = data;
+            at += need;
+            ++cached;
+        }
+    const unsigned ms = static_cast<unsigned>(GetTickCount() - started);
+    Log("image cache: %u of %u file(s) in memory, %u KB of %u KB title memory at %08X, read in %u ms (%u left to the "
+        "hard drive, %u unreadable); stream changes copy from it",
+        cached, g_imageCount, at / 1024u, bytes / 1024u, reinterpret_cast<unsigned>(arena), ms, left, failed);
 }
 
 namespace

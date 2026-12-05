@@ -2480,6 +2480,16 @@ bool TakePageArena()
     return false;
 #endif
 }
+// The same hook, after TakePageArena: the image cache, bytes (whole 64 KB pages) right below the page arena.
+unsigned char *TakeImageCacheArena(std::uint32_t bytes, const char *&refused)
+{
+#if defined(IW5_NATIVE_PICKER)
+    return TakePickerImageCache(bytes, refused);
+#else
+    refused = "built without the page arena code";
+    return 0;
+#endif
+}
 bool InitializeStandaloneProfile()
 {
     if (StaticBound)
