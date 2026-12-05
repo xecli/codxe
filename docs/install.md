@@ -67,9 +67,9 @@ From an earlier CodXe IW5 or from upstream CoD Xe:
 3. Restart the console. The plugin stays loaded across games, so a new `codxe.xex` is used only after a restart.
 4. Mods made for upstream CoD Xe as loose `.gscbin` scripts that add new scripts (the first Xbox Bot Warfare port,
    for example): CodXe IW5 adds a `.gscbin` whose name no zone carries when the first map of a launch loads
-   ([Mod folder](iw5.md#mod-folder)). This was not yet checked on a console; where a mod has a `mod.ff` version, that
-   one is checked. Upstream's `codjumper` mod, included here with the vector flag bytes of its two scripts fixed
-   (3 bytes in all), was tested on a console with this release on 2026-12-04: save, load and UFO mode work.
+   ([Mod folder](iw5.md#mod-folder)). Upstream's `codjumper` mod works this way: its replaced `war.gscbin` calls the
+   added `maps/mp/gametypes/cj.gscbin`. Included here with the vector flag bytes of its two scripts fixed (3 bytes in
+   all), it was tested on a console with this release on 2026-12-04: save, load and UFO mode work.
 5. The Starter Pack replaces `codxe.json`. Back yours up before you copy the pack, and add your lines back afterwards.
 
 ## First run
