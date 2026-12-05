@@ -1065,8 +1065,11 @@ Example: any shade, for every team-coloured thing (see below):
   A kill feed
   colour key, when set, wins in the kill feed. CodXe IW5 writes the dvar only
   while it holds the game's default, so a value you set yourself (console or
-  mod) is left alone. The colour-blind option has its own colours for
-  overhead names; the kill feed does not use them.
+  mod) is left alone. The colours hold for the whole match, after deaths too,
+  and in the next match, also when the game colours teams by name (Allies,
+  Axis) instead of "your team" and "enemy". The colour-blind option has its own colours for
+  overhead names; the kill feed does not use them. Players in your party get
+  the party colour on their overhead names, not the friendly team colour.
 - **A value that is not valid** (for example `"killfeed_opacity": 2` or
   `"killfeed_enemy_color": "orange"`) keeps the stock look for that key; the log
   says so.
@@ -1088,7 +1091,12 @@ The first time the kill feed is drawn:
 `kill feed: stock window alpha <a>, drawn at <b> (window 0: kill feed and iPrintLn)`
 (the game's own value, then the one used). When a team colour is written:
 `team colour: cg_TeamColor_EnemyTeam set to #FF2020`, or
-`team colour: <dvar> was changed by the user, left alone`. If the game's code is
+`team colour: <dvar> was changed by the user, left alone`. The first time the
+game reads a team colour in a match:
+`team colour: the game read cg_TeamColor_MyTeam, answered with the colour set (held for every read)`.
+If the dvar is found back at the game's default later, once:
+`team colour: <dvar> was back at the default #<RRGGBB> <n> s after it was set; set again (reads held)`.
+If the game's code is
 not the TU24 code the change was written for, the log says
 `kill feed: <routine> at <address> is not the TU24 code (...), left stock` and
 that part stays stock.
@@ -1100,8 +1108,13 @@ routine that picks a name's colour code for the kill feed (`0x8213A798`, called
 only from `CG_Obituary`) is hooked and its answer (`^8` my team, `^9` enemy, `^7`
 no team) is replaced by the code set; the hook is installed only when a colour
 key is set. Team colours: the two colour dvars are written directly from the
-frame, like `cx_host_smooth`. Each routine's first words are checked before it is
-hooked. `modules_off.txt` can leave the whole module out (`killfeed`).
+frame, like `cx_host_smooth`, and the routine through which the game reads every
+colour dvar by name (`0x8232E6D8`) is hooked: a read of `cg_TeamColor_MyTeam` or
+`cg_TeamColor_EnemyTeam` gets the colour set, unless you changed the dvar. All
+team colour reads go through it: the per-frame text colour update (`0x82166AE8`,
+which fills the `^8` `^9` table through `0x8240D178`), overhead names
+(`0x82118638`) and crosshair names (`0x82116310`). Each routine's first words are
+checked before it is hooked. `modules_off.txt` can leave the whole module out (`killfeed`).
 
 ## Global Thermonuclear War
 
@@ -1769,9 +1782,11 @@ The README lists the main limits; this is the full list.
     and classes with pack weapons then spawn with the M4A1 and USP .45.
 - Camo sets (`camos/`) are a test feature: documented in [Camos](#camos), not fully tested on a console for
   this release.
-- **Killstreak icons on the host.** After you change your killstreaks, the d-pad pictures of the console that hosts
-  can still show the old streaks, because the game sends only the values that changed. The streaks you earn are the
-  ones you picked.
+- **Killstreak icons on the host.** After you change your killstreaks, or play a default class (for example the LMG
+  class with Counter-UAV, Recon Drone and Remote Turret), the d-pad pictures of the console that hosts can still show
+  other streaks (for example Care Package and Reaper). The server sends a player's d-pad data only where its own copy
+  changed, so a copy on the host that differs from the server's is not corrected. The streaks you earn are the ones
+  your class has. Not fixed yet (CX-148).
 - **Killstreak tables.** The class script lists a class's streaks by kill cost, so two streaks with the same cost in
   one class keep only one of them. In a replaced killstreak table, give every streak its own kill cost.
 - **Install a new `codxe.xex`, then reboot.** CodXe IW5 stays loaded when MW3 exits to Aurora, so a new plugin file is
