@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "common/log.h"
 #include "devtools.h"
+#include "host_stats.h"
 #include "script_replace.h"
 extern "C" void *_ReturnAddress();
 #pragma intrinsic(_ReturnAddress)
@@ -826,6 +827,7 @@ void G_RunFrame_Hook(int levelTime)
     G_RunFrame_Detour.GetOriginal<G_RunFrame_t>()(levelTime);
     QueryPerformanceCounter(&t1);
     NoteFrame(t1.QuadPart - t0.QuadPart, t1.QuadPart, levelTime);
+    PlayerDataResendFrame(levelTime);
 }
 
 // The run routine while profiled: every run, nested or not, is credited to the position it starts at, less the

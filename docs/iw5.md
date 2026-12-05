@@ -1812,7 +1812,8 @@ The README lists the main limits; this is the full list.
   class with Counter-UAV, Recon Drone and Remote Turret), the d-pad pictures of the console that hosts can still show
   other streaks (for example Care Package and Reaper). The server sends a player's d-pad data only where its own copy
   changed, so a copy on the host that differs from the server's is not corrected. The streaks you earn are the ones
-  your class has. Not fixed yet (CX-148).
+  your class has. A fix is in and not yet tested on a console (CX-148): once a second the server sends the killstreak
+  part of each player's data again, and `codxe.log` has one `[IW5][Stats] killstreak pictures:` line per map.
 - **Killstreak tables.** The class script lists a class's streaks by kill cost, so two streaks with the same cost in
   one class keep only one of them. In a replaced killstreak table, give every streak its own kill cost.
 - **Install a new `codxe.xex`, then reboot.** CodXe IW5 stays loaded when MW3 exits to Aurora, so a new plugin file is

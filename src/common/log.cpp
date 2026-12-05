@@ -18,6 +18,7 @@ const DWORD FILE_SOFT_CAP = 512u * 1024u;
 const DWORD FILE_CAP = 2u * 1024u * 1024u;
 const char PERIODIC_TAG[] = "[DevTools]";
 const DWORD RING_SIZE = 64u * 1024u;
+const DWORD DRAIN_CHUNK = 4u * 1024u; // the writer takes this much of the ring at a time
 const DWORD TICK_MS = 500u;  // the writer looks for lines and flush requests this often
 const DWORD WRITE_MS = 2000u; // and writes buffered lines at least this often
 const DWORD FLUSH_MS = 5000u;
@@ -165,20 +166,38 @@ void WriteRaw(const char *bytes, DWORD size)
 // Moves what is in the ring to the file. Only the writer thread (and Stop, after the writer has ended) calls this.
 void Drain()
 {
-    static char chunk[RING_SIZE];
-    EnterCriticalSection(&g_lock);
-    const DWORD size = g_used;
-    const DWORD tail = (g_head + RING_SIZE - g_used) % RING_SIZE;
-    for (DWORD i = 0; i < size; ++i)
-        chunk[i] = g_ring[(tail + i) % RING_SIZE];
-    g_used = 0;
-    const LONG dropped = InterlockedExchange(&g_dropped, 0);
-    LeaveCriticalSection(&g_lock);
+    // In pieces of whole lines (the ring only ever holds whole lines), so the copy outside the lock stays small: the
+    // image is resident system memory.
+    static char chunk[DRAIN_CHUNK];
+    LONG dropped = 0;
+    for (;;)
+    {
+        EnterCriticalSection(&g_lock);
+        const DWORD tail = (g_head + RING_SIZE - g_used) % RING_SIZE;
+        DWORD size = g_used < DRAIN_CHUNK ? g_used : DRAIN_CHUNK;
+        for (DWORD i = 0; i < size; ++i)
+            chunk[i] = g_ring[(tail + i) % RING_SIZE];
+        if (size < g_used)
+        {
+            DWORD whole = size;
+            while (whole && chunk[whole - 1] != '\n')
+                --whole;
+            if (whole)
+                size = whole;
+        }
+        g_used -= size;
+        const bool last = g_used == 0;
+        if (last)
+            dropped = InterlockedExchange(&g_dropped, 0);
+        LeaveCriticalSection(&g_lock);
 
-    if (g_written >= FILE_SOFT_CAP)
-        WriteFiltered(chunk, size);
-    else
-        WriteRaw(chunk, size);
+        if (g_written >= FILE_SOFT_CAP)
+            WriteFiltered(chunk, size);
+        else
+            WriteRaw(chunk, size);
+        if (last)
+            break;
+    }
     if (dropped)
     {
         char line[96];
