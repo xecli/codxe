@@ -13,7 +13,7 @@ LICENSE, LICENSES/
 
 The archive holds no mods, no maps and no menu theme: `_codxe\games\iw5\mods\` and `images\` are empty apart from
 a README in `images\`, `usermaps\` holds only a README, and the menus keep the stock look. Optional content (Global
-Thermonuclear War, the menu fonts, the CodXe IW5 menu theme and background, and two test rooms) comes in the separate
+Thermonuclear War, the menu fonts, the CodXe IW5 menu theme and background, two test rooms and 20 example mods with source) comes in the separate
 Starter Pack zip: copy its `_codxe` folder into the game folder (for example `Hdd:\Games\Modern Warfare 3\`) and
 merge it with the `_codxe` folder there. Its `codxe.json` replaces yours.
 

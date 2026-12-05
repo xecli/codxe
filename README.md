@@ -89,8 +89,8 @@ Starter Pack. Porting a mod from Plutonium on the PC? [Coming from Plutonium](ht
 different.
 
 The release zip is the plugin on its own: no mods, no maps and the stock menu look. The Starter Pack adds the optional
-content (Global Thermonuclear War, the menu fonts, the CodXe IW5 menu theme, a menu background, two test rooms and two
-example mods with source (`cx_hello`, `cx_examples`)); copy its `_codxe` folder over yours. Xenia Canary, options, [upgrading](docs/install.md#upgrading) and
+content (Global Thermonuclear War, the menu fonts, the CodXe IW5 menu theme, a menu background, two test rooms and 20
+example mods with source); copy its `_codxe` folder over yours. Xenia Canary, options, [upgrading](docs/install.md#upgrading) and
 [removal](docs/install.md#uninstall) are covered in [docs/install.md](docs/install.md).
 
 ## Upstream CoD Xe and CodXe IW5
@@ -197,8 +197,10 @@ games are built from the same source; only Modern Warfare 3 was tested for this 
 A separate zip on the same release with optional content: the Global Thermonuclear War mode (`mods/gtnw`), the CodXe IW5
 menu fonts (`mods/cxfonts`, redrawn menu and HUD fonts with Xbox button icons), the CodXe IW5 menu theme, a menu
 background and promo panel picture, two small test rooms for mods and bots (`usermaps/mp_testroom` and
-`usermaps/mp_testroom2`: Free-for-all, Team Deathmatch and Kill Confirmed), two example mods with their source
-(`mods/cx_hello`, `mods/cx_examples`; off until you add them to `base_mods`), and a `codxe.json` that turns them on. Each part can be removed on its own. See
+`usermaps/mp_testroom2`: Free-for-all, Team Deathmatch and Kill Confirmed), 20 example mods
+with their source and the modding tools (one for each type of mod tested on a console: icons, sounds, animations,
+menus, effects, a new weapon, player models and more; each is off until you add it to `base_mods`), and a `codxe.json`
+that turns on the theme and fonts. Each part can be removed on its own. See
 [Installation / folder layout](docs/iw5.md#installation--folder-layout).
 
 ## Documentation
@@ -301,7 +303,7 @@ mods in `resources/iw5/_codxe/mods` are distributed in the Starter Pack). See
 |---|---|
 | [CodXe IW5](https://github.com/xecli/codxe) | The plugin that loads custom maps and mods in MW3 multiplayer on the Xbox 360 |
 | [OpenAssetTools IW5 Xbox 360](https://github.com/xecli/OpenAssetTools) | Tools that dump and build MW3 Xbox 360 fastfiles for mods and maps |
-| [Starter Pack](https://github.com/xecli/codxe/releases) | Menu theme, fonts, Global Thermonuclear War, two test rooms and two example mods with source; a zip on the CodXe IW5 release |
+| [Starter Pack](https://github.com/xecli/codxe/releases) | Menu theme, fonts, Global Thermonuclear War, two test rooms and 20 example mods with source; a zip on the CodXe IW5 release |
 | [Bot Warfare 2.4.1-XenonSE](https://github.com/xecli/iw5-bot-warfare-xenon) | Bots with a host menu made for a TV and a controller |
 | [IW5 Xbox Script Collection](https://github.com/xecli/IW5-Xbox-Script-Collection) | 34 Plutonium IW5 scripts by Resxt, ported to the Xbox 360 |
 
