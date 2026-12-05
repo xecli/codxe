@@ -233,6 +233,13 @@ Mod folder names are at most 42 characters, map folder names at most 31.
     differs is written again once, if the block is still the image's. The
     new size reaches the screen later by the time the file takes to read (a
     1024x1024 DXT5 top level is 1 MB).
+    When the game grows an image it also queues GPU copies of the old levels
+    into the new blocks; a copy that lands wholly in the image's blocks is
+    stopped there, since the file's texels are already written. A copy that
+    reaches the page the game leaves out of the smaller levels' block (free
+    pool memory, often another image's by then) or partly another block is
+    left to run. Each summary is followed, when there were any, by
+    `image <name> queued GPU copies: <n> into written blocks stopped (...), <n> into the hole or other blocks left (...)`.
     If the game had the image loaded before the mod's file was known, the
     frame thread writes it over several frames instead.
   - **Memory.** Replacing images takes no memory: a file is read 16 KB at a

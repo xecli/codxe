@@ -250,6 +250,11 @@ struct ImageOverride
     // there (StopQueuedCopies); counted, the last one kept for the summary.
     volatile LONG copiesStopped;
     unsigned lastCopy[4]; // the last one: destination, source, size, second part
+    // Queued copies that reach the image's blocks but write into its pixels block's hole (free pool memory, another
+    // block's by then) or partly into a neighbouring block: left to run; counted, the last one's destination and size
+    // kept.
+    volatile LONG copiesLeft;
+    unsigned lastLeft[2];
     // One rewrite after a failed check per stream level (checkRewrite), then the image is left until its next stream
     // change (checkGaveUp).
     bool checkRewrite, checkGaveUp;
@@ -2182,6 +2187,86 @@ bool Overlaps(unsigned start, unsigned size, const unsigned char *block, unsigne
     return block && pages && size && start < b + pages * 4096u && b < start + size;
 }
 
+// The pages the image holds, as the game records them (0x824093D0, 0x824092A0): the top level's block, and the block at
+// the pixels pointer without the stream record's hole. 0x824092A0 records the pixels block as two pool entries, the
+// pages before the hole and the pages after it: the hole is free pool memory, and the pool places other blocks there
+// (another image's level, newly read or moved to close a gap) while the image keeps its blocks.
+struct OwnedPages
+{
+    unsigned start[3], end[3];
+    unsigned count;
+};
+
+OwnedPages OwnedPagesOf(const ImagePlan &plan)
+{
+    OwnedPages owned;
+    owned.count = 0;
+    const unsigned top = static_cast<unsigned>(reinterpret_cast<uintptr_t>(plan.ownerTop));
+    if (top && plan.ownerTopPages)
+    {
+        owned.start[owned.count] = top;
+        owned.end[owned.count++] = top + (static_cast<unsigned>(plan.ownerTopPages) << 12u);
+    }
+    const unsigned pixels = static_cast<unsigned>(reinterpret_cast<uintptr_t>(plan.ownerPixels));
+    const unsigned pages = plan.ownerPixelsPages;
+    if (pixels && pages)
+    {
+        // The hole as SetMipBlock takes it: from its start page to its end page (one page when the end is not after
+        // the start), within the block.
+        const bool hole = plan.ownerHoleStart && plan.ownerHoleStart < pages;
+        const unsigned holeStart = hole ? plan.ownerHoleStart : pages;
+        unsigned holeEnd = pages;
+        if (hole)
+            holeEnd = plan.ownerHoleEnd <= plan.ownerHoleStart ? plan.ownerHoleStart + 1u
+                      : plan.ownerHoleEnd < pages              ? plan.ownerHoleEnd
+                                                               : pages;
+        owned.start[owned.count] = pixels;
+        owned.end[owned.count++] = pixels + (holeStart << 12u);
+        if (holeEnd < pages)
+        {
+            owned.start[owned.count] = pixels + (holeEnd << 12u);
+            owned.end[owned.count++] = pixels + (pages << 12u);
+        }
+    }
+    return owned;
+}
+
+// 1: [start, start + size) lies inside one of the image's pages; 0: it touches none of them; -1: some of it is the
+// image's and some is not.
+int InsideOwned(const OwnedPages &owned, unsigned start, unsigned size)
+{
+    if (!size)
+        return 0;
+    const unsigned end = start + size;
+    bool touches = false;
+    for (unsigned i = 0; i < owned.count; ++i)
+    {
+        if (start >= owned.start[i] && end <= owned.end[i] && end > start)
+            return 1;
+        if (start < owned.end[i] && owned.start[i] < end)
+            touches = true;
+    }
+    return touches ? -1 : 0;
+}
+
+// A queued copy is made a no-op only when every byte it writes is in the image's pages (StopQueuedCopies). The bytes
+// it writes (0x82409B28): size bytes from destination, or for a two-part copy (second not 0) extra bytes from
+// destination and size - second bytes from destination + second (the part between is the old block's hole).
+// 1 the image's, 0 not, -1 partly: a copy that is partly another block's is left as it is, since stopping it would
+// leave that block without its smaller levels (a build that stopped every copy reaching the blocks showed rainbow
+// block noise on Dome's sunlit stair tops, with gloves streamed up to 1024x1024 whose blocks have a hole page). The
+// frame thread checks the image's levels against the file afterwards and writes a level that differs once again.
+int CopyIntoOwned(const QueuedCopy &c, const OwnedPages &owned)
+{
+    if (!c.second)
+        return InsideOwned(owned, c.destination, c.size);
+    const int first = InsideOwned(owned, c.destination, c.extra);
+    const int second = c.size > c.second ? InsideOwned(owned, c.destination + c.second, c.size - c.second) : first;
+    if (first == 1 && second == 1)
+        return 1;
+    return first == 0 && second == 0 ? 0 : -1;
+}
+
 void StopQueuedCopies(ImageOverride &o, const ImagePlan &plan)
 {
     if (!g_copyQueueKnown)
@@ -2194,18 +2279,27 @@ void StopQueuedCopies(ImageOverride &o, const ImagePlan &plan)
     const unsigned count = *reinterpret_cast<volatile unsigned *>(COPY_QUEUE_COUNT);
     if (!count || count > COPY_QUEUE_MAX)
         return;
+    const OwnedPages owned = OwnedPagesOf(plan);
     QueuedCopy *const queue = reinterpret_cast<QueuedCopy *>(COPY_QUEUE);
     for (unsigned i = 0; i < count; ++i)
     {
         QueuedCopy &c = queue[i];
-        // the bytes the copy writes from destination on: size (a two-part copy, 0x82409B28, writes extra bytes and
-        // then size - second bytes at second; size covers both; second + extra is taken too when larger)
+        // the bytes from destination the copy can reach (size; second + extra when larger), against the image's
+        // blocks with the hole: a copy that reaches none of them is not looked at
         const unsigned span = c.second && c.second + c.extra > c.size ? c.second + c.extra : c.size;
         if (c.destination == c.source ||
             (!Overlaps(c.destination, span, plan.ownerTop, plan.ownerTopPages) &&
              !Overlaps(c.destination, span, plan.ownerPixels, plan.ownerPixelsPages)))
             continue;
-        // kept for the summary line (no logging on the stream thread)
+        // kept for the queued GPU copies line (no logging on the stream thread)
+        if (CopyIntoOwned(c, owned) != 1)
+        {
+            // into the hole, or partly into another block: left to run
+            o.lastLeft[0] = c.destination;
+            o.lastLeft[1] = c.size;
+            InterlockedIncrement(&o.copiesLeft);
+            continue;
+        }
         o.lastCopy[0] = c.destination;
         o.lastCopy[1] = c.source;
         o.lastCopy[2] = c.size;
@@ -2652,16 +2746,19 @@ void LogImageSummaries()
         o.statSummed = sum;
         PlacesLog("image %s summary: %u stream changes, %u writes on the frame thread, %u in the stream hook (%u not "
                   "done there, %u flushes of another thread left), %u turned down, %u checks not matching the file, "
-                  "%u writes stopped (block moved/reassigned), %u queued GPU copies into written blocks stopped (last to %08X from %08X size %08X/%08X); last "
-                  "write %ux%u levels %u of %u",
+                  "%u writes stopped (block moved/reassigned); last write %ux%u levels %u of %u",
                   o.name, static_cast<unsigned>(o.streamEvents), static_cast<unsigned>(o.statWrites), hookWrites,
-                  hookFailures,
-                  static_cast<unsigned>(o.hookOtherThread), static_cast<unsigned>(o.statRefusals),
+                  hookFailures, static_cast<unsigned>(o.hookOtherThread), static_cast<unsigned>(o.statRefusals),
                   static_cast<unsigned>(o.statChecksFailed), static_cast<unsigned>(o.ownerLost),
-                  static_cast<unsigned>(o.copiesStopped),
-                  o.lastCopy[0], o.lastCopy[1], o.lastCopy[2], o.lastCopy[3],
                   static_cast<unsigned>(o.statWidth), static_cast<unsigned>(o.statHeight),
                   static_cast<unsigned>(o.statLevels), static_cast<unsigned>(o.statTextureLevels));
+        // A line of its own (a log line holds about 350 characters): the queued GPU copies that reached the blocks
+        // the stream hook wrote.
+        if (o.copiesStopped || o.copiesLeft)
+            PlacesLog("image %s queued GPU copies: %u into written blocks stopped (last to %08X from %08X size "
+                      "%08X/%08X), %u into the hole or other blocks left (last to %08X size %08X)",
+                      o.name, static_cast<unsigned>(o.copiesStopped), o.lastCopy[0], o.lastCopy[1], o.lastCopy[2],
+                      o.lastCopy[3], static_cast<unsigned>(o.copiesLeft), o.lastLeft[0], o.lastLeft[1]);
         o.streamEvents = 0;
     }
 }
