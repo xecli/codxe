@@ -128,6 +128,29 @@ Most answers are in `_codxe\games\iw5\codxe.log`: search it for the map or mod n
   `codxe.log` to `codxe.prev.log`, so after two more launches the log of the freeze is gone. Start MW3 again only
   after a reboot; the first lines of the new log say whether the launch before exited cleanly.
 
+### What the notices mean
+
+CodXe IW5 shows a notice for a common mistake instead of ignoring it. Each kind is shown at most once per launch,
+when the main menu is up, and has a line in `codxe.log` starting `[codxe][Notice]`; the log line before it says more.
+
+- **"CoD Xe: codxe.json has an error, defaults used".** `codxe.json` is not valid JSON, has an unknown key, or a
+  value that is not valid. The lines near the top of the log name the key: `not valid JSON (after the key <k>)`,
+  `unknown key <k> ignored`, `<key> value <v> not valid, stock kept`, `weapons_keep_free_mb must be a number from
+  16 to 64` or `base_mods entry <name> left out`. A missing `codxe.json` gives no notice.
+- **"CoD Xe: Mod folder <name> not found".** `active_mod` or `base_mods` names a folder that is not in
+  `_codxe\games\iw5\mods\`. Check the spelling. The log says `active mod <name>: no folder` or
+  `base mod <name>: no folder`.
+- **"CoD Xe: Mod <name>: mod.ff damaged, not loaded".** The mod's `mod.ff` is shorter than a fastfile header or does
+  not start like an Xbox MW3 fastfile (`IWffu100`, version 112): it is often a PC fastfile, a file cut short
+  while copying, or a file that is not a fastfile at all. It is not loaded, so the game does not stop with its
+  "disc unreadable" error. Copy the file again or build it again for Xbox. Damage further inside the file is not
+  checked; the game's own error is then the sign.
+- **"CoD Xe: Custom map <map>: missing <file>".** A folder in `usermaps\` lacks a file the map needs: `<map>.ff`
+  (the folder is not listed) or `<map>_load.ff` (the map is listed, but its start is refused; starting it also
+  shows `<map>: missing <map>_load.ff`). A notice also comes for a folder name over 31 characters and for folders
+  over the 16-map limit or with letters other than a-z, 0-9 and `_`. Only the first map problem of a launch gets a
+  notice; the log has them all.
+
 When none of this helps, open an issue on [xecli/codxe](https://github.com/xecli/codxe/issues) with both log files.
 
 ## Xbox LIVE and recovery

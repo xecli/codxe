@@ -3123,6 +3123,8 @@ void WeaponPacksLiveCheckMenu()
     if (!PagesFree(title, system))
         return;
     g_liveMenuChecked = true;
+    // The frontend is up: the notices of user mistakes found at start (codxe.json, mods, usermaps) are shown now.
+    xbox::NoticesShow();
     // ok: the comfortable level; low: logged only (a relaunch without a reboot); FAILED: a real risk, the player is told.
     const bool failed =
         system < CODXE_LIVE_RISK_PAGES || g_liveStartTook > static_cast<int>(CODXE_LIVE_INIT_MAX_PAGES);

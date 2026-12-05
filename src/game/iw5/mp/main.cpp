@@ -293,6 +293,7 @@ void RecordTeardownMemory()
 
 IW5_MP_Plugin::IW5_MP_Plugin()
 {
+    xbox::NoticesReset();
     RegisterModule(new Config());
     // The log file a user can send (codxe:\codxe.log); everything after this point is in it.
     codxe_log::Start("IW5 MP (Modern Warfare 3 TU24)");
@@ -317,6 +318,8 @@ IW5_MP_Plugin::IW5_MP_Plugin()
         // as the defaults below.
         for (unsigned i = 0; i < ::Config::GetReportCount(); ++i)
             codxe_log::Print("[codxe][IW5] %s\n", ::Config::GetReport(i));
+        if (::Config::GetMistakeCount())
+            xbox::NoticeOnce(xbox::NOTICE_CONFIG, "codxe.json has an error, defaults used");
         const char *mod = ::Config::GetActiveMod();
         codxe_log::Print("[codxe][IW5] active mod: %s; diagnostics %s\n", mod && mod[0] ? mod : "none",
                          DevToolsDiagnostics() ? "on" : "off");

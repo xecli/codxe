@@ -28,6 +28,7 @@ bool Config::dump_map_ents = false;
 bool Config::offline_unlock = false;
 char Config::report[Config::MAX_REPORT][112] = {};
 unsigned Config::report_count = 0;
+unsigned Config::mistakes = 0;
 
 namespace
 {
@@ -156,6 +157,7 @@ Config::Config()
     DbgPrint("[codxe][Config] Loading configuration from: %s\n", CONFIG_PATH);
 
     report_count = 0;
+    mistakes = 0;
     std::string contents;
     if (!ReadFileToString(CONFIG_PATH, contents))
     {
@@ -165,6 +167,7 @@ Config::Config()
     else if (!LoadFromJson(contents.c_str(), static_cast<DWORD>(contents.size())))
     {
         Report(0, "codxe.json: not valid JSON (not readable as JSON), defaults");
+        ++mistakes;
         DbgPrint("[codxe][Config] Failed to load config file, using defaults\n");
     }
 }
@@ -182,6 +185,11 @@ void Config::Report(unsigned index, const char *format, ...)
         report_count = index + 1;
 }
 
+unsigned Config::GetMistakeCount()
+{
+    return mistakes;
+}
+
 unsigned Config::GetReportCount()
 {
     return report_count;
@@ -196,6 +204,7 @@ Config::~Config()
 {
     // Reset to defaults on cleanup
     report_count = 0;
+    mistakes = 0;
     active_mod[0] = '\0';
     base_mod_count = 0;
     weapons_on_count = 0;
@@ -221,6 +230,7 @@ void Config::AddBaseMod(const WCHAR *name)
     {
         DbgPrint("[codxe][Config] WARNING: base mod \"%ls\" left out: not a folder name of at most 63 characters\n",
                  name);
+        Report(++mistakes, "codxe.json: base_mods entry %ls left out (not a folder name)", name);
         return;
     }
     for (unsigned i = 0; i < base_mod_count; ++i)
@@ -366,6 +376,8 @@ bool Config::ReadKillfeedKey(const wchar_t *key, int token, const wchar_t *text)
     }
     DbgPrint("[codxe][Config] %s: %s%s\n", KILLFEED_KEY_NAMES[k], killfeed_text[k],
              setting == SETTING_BAD ? " (not valid, stock kept)" : "");
+    if (setting == SETTING_BAD)
+        Report(++mistakes, "codxe.json: %s value %s not valid, stock kept", KILLFEED_KEY_NAMES[k], killfeed_text[k]);
     return true;
 }
 
@@ -558,7 +570,7 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
                 if (mb >= 16 && mb <= 64)
                     weapons_keep_free_mb = static_cast<unsigned>(mb);
                 else
-                    DbgPrint("[codxe][Config] WARNING: weapons_keep_free_mb must be a number from 16 to 64; 48 kept\n");
+                    Report(++mistakes, "codxe.json: weapons_keep_free_mb must be a number from 16 to 64; 48 kept");
             }
             else if (wcscmp(key, L"camo_set") == 0 && token == config_json::TOKEN_STRING)
                 wcstombs_s(nullptr, camo_set, ARRAYSIZE(camo_set), text, _TRUNCATE);
@@ -581,10 +593,9 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
             else if (!config_json::IsReservedKey(key))
             {
                 DbgPrint("[codxe][Config] WARNING: Ignoring unknown property: %ls\n", key);
-                // Report lines 1 to MAX_REPORT - 1; the summary line counts them all.
+                // Report lines 1 to MAX_REPORT - 1, with the other mistakes; the summary line says when more.
                 ++unknown;
-                if (unknown < MAX_REPORT)
-                    Report(unknown, "codxe.json: unknown key %ls ignored", key);
+                Report(++mistakes, "codxe.json: unknown key %ls ignored", key);
             }
         }
 
@@ -605,6 +616,7 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
     if (!config_json::ReadTopLevel(tokens, fields))
     {
         DbgPrint("[codxe][Config] WARNING: the file did not end as a JSON object; the keys before that were read\n");
+        ++mistakes;
         if (fields.count)
             Report(0, "codxe.json: not valid JSON (after the key %ls): %u key(s) before it read, defaults for the rest",
                    fields.last, fields.count);
@@ -613,7 +625,7 @@ bool Config::LoadFromJson(const char *jsonBuffer, DWORD bufferSize)
     }
     else
         Report(0, "codxe.json: read, %u key(s)%s", fields.count,
-               fields.unknown >= MAX_REPORT ? "; more unknown keys ignored than listed" : "");
+               mistakes >= MAX_REPORT ? "; more mistakes than listed" : "");
 
     XJSONCloseReader(hJsonReader);
 

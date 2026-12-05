@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "common/log.h"
 
 namespace xbox
 {
@@ -140,6 +141,49 @@ void Notify(const char *message)
     }
 
     CloseHandle(thread);
+}
+
+namespace
+{
+const unsigned NOTICE_KINDS = 4;
+char g_noticeText[NOTICE_KINDS][64];
+// per kind: 0 none yet, 1 written to the log and waiting for NoticesShow, 2 done
+volatile LONG g_noticeState[NOTICE_KINDS] = {}, g_noticesShown = 0;
+
+void PostNotice(const char *message)
+{
+    char branded[80];
+    WCHAR wide[80];
+    _snprintf_s(branded, sizeof(branded), _TRUNCATE, "CoD Xe: %s", message);
+    CopyAsciiToWide(branded, wide, ARRAYSIZE(wide));
+    XNotifyQueueUI(XNOTIFYUI_TYPE_EXCLAIM, XUSER_INDEX_ANY, XNOTIFY_SYSTEM, wide, nullptr); // XAM copies the text
+}
+} // namespace
+
+void NoticeOnce(unsigned kind, const char *message)
+{
+    if (kind >= NOTICE_KINDS || !message || InterlockedCompareExchange(&g_noticeState[kind], 3, 0) != 0)
+        return;
+    codxe_log::Print("[codxe][Notice] %s\n", message);
+    strncpy_s(g_noticeText[kind], sizeof(g_noticeText[kind]), message, _TRUNCATE);
+    InterlockedExchange(&g_noticeState[kind], 1);
+    if (g_noticesShown && InterlockedCompareExchange(&g_noticeState[kind], 2, 1) == 1)
+        PostNotice(g_noticeText[kind]);
+}
+
+void NoticesShow()
+{
+    InterlockedExchange(&g_noticesShown, 1);
+    for (unsigned kind = 0; kind < NOTICE_KINDS; ++kind)
+        if (InterlockedCompareExchange(&g_noticeState[kind], 2, 1) == 1)
+            PostNotice(g_noticeText[kind]);
+}
+
+void NoticesReset()
+{
+    InterlockedExchange(&g_noticesShown, 0);
+    for (unsigned kind = 0; kind < NOTICE_KINDS; ++kind)
+        InterlockedExchange(&g_noticeState[kind], 0);
 }
 
 } // namespace xbox

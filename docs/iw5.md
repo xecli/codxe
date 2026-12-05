@@ -66,6 +66,14 @@ active mod folder.
 Map folder names are at most 31 characters; a longer one is not listed and a
 notice names it.
 
+Common mistakes get a notice of their own, at most one per kind per launch,
+when the main menu is up (with the Live memory check): a broken `codxe.json`,
+an `active_mod` or `base_mods` folder that does not exist, a `mod.ff` that is
+not an Xbox MW3 fastfile (not loaded), and a usermaps folder missing
+`<map>.ff` or `<map>_load.ff`. Each also writes a `[codxe][Notice]` line to
+the log. The texts and what to do are in
+[install.md](install.md#what-the-notices-mean).
+
 The map lists keep working after a frontend menu reload (entering Split Screen
 or System Link, a profile change), which rebuilds the game's menu registry
 without the CUSTOM MAPS page:

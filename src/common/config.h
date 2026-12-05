@@ -95,11 +95,15 @@ class Config : public Module
     // "codxe.json: read, <n> keys", "... not found ...", or "... not valid JSON ..."; then one line per unknown key.
     static unsigned GetReportCount();
     static const char *GetReport(unsigned index);
+    // Mistakes found in codxe.json (not valid JSON, an unknown key, a value that is not valid); 0 for a good file or
+    // none. Each but the first kind (not valid JSON, on the first line) has a report line while there is room.
+    static unsigned GetMistakeCount();
 
   private:
     static const unsigned MAX_REPORT = 6;
     static char report[MAX_REPORT][112];
     static unsigned report_count;
+    static unsigned mistakes;
     static void Report(unsigned index, const char *format, ...);
 
     static char active_mod[MAX_PATH];

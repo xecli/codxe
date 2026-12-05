@@ -730,7 +730,15 @@ unsigned ScanFolderNow(UsermapScanItem *out, unsigned capacity, unsigned &total)
         const std::string directory = filesystem::JoinPath(usermaps::GetDirectory(), name.c_str());
         if (!filesystem::FileExists(
                 filesystem::JoinPath(directory.c_str(), (name + FASTFILE_EXTENSION).c_str()).c_str()))
+        {
+            // No map without its zone: not listed, and the player is told once (at the menu).
+            char text[64];
+            _snprintf_s(text, sizeof(text), _TRUNCATE, "Custom map %s: missing %s.ff", name.c_str(), name.c_str());
+            codxe_log::Print("[codxe][IW5][Usermaps] map folder %s not listed: no %s.ff in it\n", name.c_str(),
+                             name.c_str());
+            xbox::NoticeOnce(xbox::NOTICE_MAP, text);
             continue;
+        }
         // The menu's map records hold 31 characters; a longer folder name would be listed cut short and could not
         // start, so it is not listed and the player is told.
         if (name.size() >= sizeof(UsermapScanItem().zone))
@@ -740,6 +748,7 @@ unsigned ScanFolderNow(UsermapScanItem *out, unsigned capacity, unsigned &total)
             char shortName[24];
             CopyText(shortName, sizeof(shortName), name.c_str());
             PostNotice(shortName, "folder name over 31 characters, not listed");
+            xbox::NoticeOnce(xbox::NOTICE_MAP, "Custom map folder name over 31 characters");
             continue;
         }
         names.push_back(name);

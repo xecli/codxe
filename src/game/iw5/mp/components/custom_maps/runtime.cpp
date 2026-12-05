@@ -3086,6 +3086,14 @@ bool PickerBuildCatalog()
                 PickerSlotLoad[i] = items[k].load;
                 break;
             }
+        if (!PickerSlotLoad[i] && !PickerScanSlots[i].stockZone)
+        {
+            // Listed, but its start is refused (PickerScannedPartyStart): the player is told once, at the menu.
+            char text[64];
+            _snprintf_s(text, sizeof(text), _TRUNCATE, "Custom map %s: missing %s_load.ff", PickerScanSlots[i].zone,
+                        PickerScanSlots[i].zone);
+            xbox::NoticeOnce(xbox::NOTICE_MAP, text);
+        }
     }
     if (refused)
     {
@@ -3093,6 +3101,7 @@ bool PickerBuildCatalog()
         _snprintf_s(text, sizeof(text), _TRUNCATE, "%u usermaps folders not listed (limit %u, names a-z 0-9 _)",
                     refused, ScanCatalogCap);
         PickerQueueNotice(text);
+        xbox::NoticeOnce(xbox::NOTICE_MAP, text);
     }
     DbgPrint("[codxe][IW5][CustomMaps] catalog-scan folders=%u listed=%u refused=%u entries=%u cap=%u\n", total, used,
              refused, PickerCatalogCount, static_cast<unsigned>(ScanCatalogCap));
@@ -3294,6 +3303,7 @@ unsigned PickerScannedPartyStart(const char *map)
         char text[96];
         _snprintf_s(text, sizeof(text), _TRUNCATE, "%s: missing %s_load.ff", map, map);
         PickerQueueNotice(text);
+        PickerNotify(text); // the start the player asked for is refused: told at once (run N3 showed nothing)
     }
     else if (decision == 2u)
     {

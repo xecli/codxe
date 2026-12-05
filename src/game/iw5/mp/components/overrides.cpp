@@ -836,6 +836,24 @@ bool SuppliedBefore(format::FileKind kind, const char *asset)
     }
 }
 
+// A mod.ff the game cannot read: under the 37-byte zone header, or a header that is not an Xbox IW5 fastfile's
+// ("IWff", "u100" unsigned or "0100" signed, version 112). Only the first 12 bytes are read; damage further in is
+// not seen here.
+bool ModFastfileDamaged(const char *path, unsigned size)
+{
+    unsigned char header[12] = {};
+    DWORD read = 0;
+    const HANDLE file =
+        CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false; // not read now: left to the load, as before
+    const BOOL ok = ReadFile(file, header, sizeof(header), &read, nullptr);
+    CloseHandle(file);
+    return size < 37u || !ok || read != sizeof(header) || std::memcmp(header, "IWff", 4) != 0 ||
+           std::memcmp(header + 5, "100", 3) != 0 || (header[4] != 'u' && header[4] != '0') || header[8] ||
+           header[9] || header[10] || header[11] != 112u;
+}
+
 void ReadModFolder(const std::string &root, const std::string &relative)
 {
     const std::string directory = relative.empty() ? root : filesystem::JoinPath(root.c_str(), relative.c_str());
@@ -872,6 +890,18 @@ void ReadModFolder(const std::string &root, const std::string &relative)
         switch (kind)
         {
         case format::FILE_MOD_ZONE:
+            if (ModFastfileDamaged(path.c_str(), data.nFileSizeHigh ? ~0u : data.nFileSizeLow))
+            {
+                // Not loaded: the game would stop the launch with its "disc unreadable" error.
+                Log("mod %s: %s is not an Xbox IW5 fastfile (header not IWffu100 version 112, or under 37 bytes); "
+                    "not loaded",
+                    g_mods[g_readingMod].name, path.c_str());
+                char text[64];
+                _snprintf_s(text, sizeof(text), _TRUNCATE, "Mod %s: mod.ff damaged, not loaded",
+                            g_mods[g_readingMod].name);
+                xbox::NoticeOnce(xbox::NOTICE_MOD_FILE, text);
+                break;
+            }
             Copy(g_mods[g_readingMod].fastfile, sizeof(g_mods[g_readingMod].fastfile), path.c_str());
             if (g_mods[g_readingMod].active)
                 Copy(g_modFastfile, sizeof(g_modFastfile), path.c_str());
@@ -3308,14 +3338,16 @@ Overrides::Overrides()
             Copy(g_modName, sizeof(g_modName), mod.name);
             Copy(g_dumpList, sizeof(g_dumpList), filesystem::JoinPath(root.c_str(), "imagedump.txt").c_str());
         }
-        else
+        const DWORD attributes = GetFileAttributesA(root.c_str());
+        if (attributes == static_cast<DWORD>(-1) || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
         {
-            const DWORD attributes = GetFileAttributesA(root.c_str());
-            if (attributes == static_cast<DWORD>(-1) || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
-            {
-                Log("base mod %s: no folder %s; nothing is taken from it", mod.name, root.c_str());
-                continue;
-            }
+            // A name in codxe.json (active_mod or base_mods) with no folder under mods\: the player is told once.
+            Log("%s %s: no folder %s; nothing is taken from it", mod.active ? "active mod" : "base mod", mod.name,
+                root.c_str());
+            char text[64];
+            _snprintf_s(text, sizeof(text), _TRUNCATE, "Mod folder %s not found", mod.name);
+            xbox::NoticeOnce(xbox::NOTICE_MOD_FOLDER, text);
+            continue;
         }
         ReadModFolder(root, std::string());
         Log("%s %s: files=%u rawfiles=%u stringtables=%u images=%u modff=%u",
