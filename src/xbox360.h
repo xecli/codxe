@@ -23,6 +23,7 @@ enum NoticeKind
     NOTICE_MAP,        // a custom map folder
     NOTICE_MOD_FILE,   // a mod's mod.ff
     NOTICE_MOD_FOLDER, // a mod folder codxe.json names
+    NOTICE_MOD_SCRIPT, // a mod's loose script (.gscbin) that could not be loaded
 };
 void NoticeOnce(unsigned kind, const char *message);
 void NoticesShow();

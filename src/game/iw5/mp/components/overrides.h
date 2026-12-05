@@ -63,6 +63,11 @@ typedef bool (*OverrideScriptLoaded)(const char *name);
 // carries (map scripts left out) is copied there and added as a script asset of its own with <link>, so the game's
 // script loader finds it. One log line per script. No heap.
 void OverridesScriptsBeforeLink(const char *name, OverrideLinkScript link, OverrideScriptLoaded find);
+// Watches the script arena those scripts are in (frame thread, every frame; <connection> is the client's connection
+// state word): logs "arena intact" once the client has had its first snapshot for two seconds, the point where the
+// game frees the map's loading screen zone, and logs and tells the player once if the game ever takes the arena's
+// memory back. No heap.
+void OverridesScriptArenaWatch(unsigned connection);
 // After the registration of the script <name>: <kept> is the asset the game keeps, <loaded> whether the returned
 // entry holds it, <mod> the mod whose mod.ff is loading (OverridesModOfZone) or -1. Database thread; no heap.
 void OverridesScriptLinked(const char *name, void *kept, bool loaded, int mod);

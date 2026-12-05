@@ -2059,6 +2059,7 @@ void ServerFrameHook(int localClient)
         ::iw5::mp::OverridesApplyPendingImages();
         // (the connection state word, as the pass reads it; the title's own data)
         ::iw5::mp::WeaponPacksWatchSystemPool(*reinterpret_cast<const volatile std::uint32_t *>(0x8271366Cu) != 0u);
+        ::iw5::mp::OverridesScriptArenaWatch(*reinterpret_cast<const volatile std::uint32_t *>(0x8271366Cu));
     }
     if (localClient == 0 && titleIsMw3)
         PickerHoldOnlineWrites(); // before the first online download can complete

@@ -284,14 +284,26 @@ Mod folder names are at most 42 characters, map folder names at most 31.
     goes with the zone. For a zone that stays loaded (`common_mp`, `patch_mp`,
     a `mod.ff`) it happens when the first map of the launch loads, once.
     The log says `[Overrides] script <name> replaced: <n> bytes of bytecode,
-    longer than the zone's <n>; placed in script memory ...`.
+    longer than the zone's <n>; placed in the script arena ...`.
   - *Not yet tested on a console.* A script name no loaded zone carries (for example
     `maps/mp/gametypes/cj.gscbin`, which a replaced `war.gscbin` calls) is
     added as a script asset of its own when the first map of the launch loads.
     It stays for the launch. The log says `[Overrides] script <name> added as
-    a script asset of its own: <n> bytes of bytecode, <n> bytes of script
-    memory (<n> bytes free)`. The game's script loader then finds it like a
+    a script asset of its own: <n> bytes of bytecode, <n> bytes of the script
+    arena ...`. The game's script loader then finds it like a
     stock script: another script can call it or include it.
+  - The memory for both is the script arena: script memory CodXe takes once per
+    launch, a few seconds after the start, while a stock zone that stays loaded
+    (`common_mp` or `patch_mp`) is loading. Its size is what all loose
+    `.gscbin` files of the mod folders need together (map scripts left out),
+    at most 256 KB; the game rounds it up to 64 KB. No loose `.gscbin` files:
+    no arena. The log says `[Overrides] scripts: arena of <n> bytes at offset
+    <n> in zone <zone> (class 1, index <n>); ...`. Memory taken while a map
+    loads cannot be used for this: the game frees it a moment into the match.
+  - The arena is checked when each map starts to load and two seconds after
+    the match starts: `[Overrides] scripts: arena intact ...`. If the game
+    ever took the memory back, the log says `scripts: ARENA LOST ...` and a
+    notice asks for a restart of the game.
   - Names under `maps/mp/mp_` are map scripts. They are never added; such a
     file replaces the map's script when that map loads.
   - Longer and added scripts must leave 256 KB of script memory free (128 KB

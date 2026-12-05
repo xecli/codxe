@@ -150,6 +150,12 @@ when the main menu is up, and has a line in `codxe.log` starting `[codxe][Notice
   shows `<map>: missing <map>_load.ff`). A notice also comes for a folder name over 31 characters and for folders
   over the 16-map limit or with letters other than a-z, 0-9 and `_`. Only the first map problem of a launch gets a
   notice; the log has them all.
+- **"CoD Xe: A mod script was not loaded. See codxe.log."** A loose `.gscbin` file that needs script memory of its
+  own (a script no zone carries, or one longer than the stock script) was refused. The log line `script <name>
+  refused: ...` or `script <name> not added: ...` gives the reason: no script arena, the arena is full, or too
+  little script memory would stay free. A mode that calls that script shows the game's "Unknown Function" error.
+- **"CoD Xe: Mod script memory was lost. Restart the game."** The game took back the memory the mods' loose scripts
+  are in (log: `scripts: ARENA LOST ...`). Leave the match and start the game again; please report it with the log.
 
 When none of this helps, open an issue on [xecli/codxe](https://github.com/xecli/codxe/issues) with both log files.
 

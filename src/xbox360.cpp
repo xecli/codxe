@@ -145,7 +145,7 @@ void Notify(const char *message)
 
 namespace
 {
-const unsigned NOTICE_KINDS = 4;
+const unsigned NOTICE_KINDS = 5;
 char g_noticeText[NOTICE_KINDS][64];
 // per kind: 0 none yet, 1 written to the log and waiting for NoticesShow, 2 done
 volatile LONG g_noticeState[NOTICE_KINDS] = {}, g_noticesShown = 0;
