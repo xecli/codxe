@@ -1,19 +1,23 @@
-# CodXe IW5: Call of Duty: Modern Warfare 3
+# CodXe IW5 reference: Modern Warfare 3
 
-CodXe IW5 supports Modern Warfare 3 multiplayer on **TU24**. It adds:
+Everything CodXe IW5 does in Modern Warfare 3 multiplayer (title update 24), for people who make mods and maps or want
+every option. To install it, see [install.md](install.md); for problems, [troubleshooting.md](troubleshooting.md).
+Coming from Plutonium on the PC? [Coming from Plutonium](from-plutonium.md) lists what works differently. To build
+your first mod, start with the [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack).
 
-- custom maps from `usermaps` folders, in a **CUSTOM MAPS** row of the map lists;
-- mods: replaced rawfiles, string tables, images and scripts, and new assets in a `mod.ff`;
-- Global Thermonuclear War as a game mode (the mode itself is in the Starter Pack);
-- GSC functions for bots, files, console commands and `replacefunc`;
-- smoother hosting with bots, and a frame-time overlay;
-- an optional menu theme, kill feed options and CoD4-style rocket jumps.
+On this page:
 
-Setup is in [install.md](install.md). Coming from Plutonium on the PC?
-[Coming from Plutonium](https://xecli.github.io/OpenAssetTools/guide/from-plutonium/) lists what works differently
-on the console. How this fork differs from upstream CoD Xe is in [iw5-upstream.md](iw5-upstream.md).
+- Files: [Folder layout](#folder-layout), [Custom maps](#custom-maps), [Mod folder](#mod-folder),
+  [New scripts](#new-scripts), [Base mods](#base-mods), [What a mod can replace](#what-a-mod-can-replace),
+  [Images folder](#images-folder)
+- Options: [`codxe.json` keys](#codxejson-keys), [Menu texts and look](#menu-texts-and-look), [Kill feed](#kill-feed),
+  [Offline unlock](#offline-unlock), [Global Thermonuclear War](#global-thermonuclear-war)
+- Test features: [Weapon packs](#weapon-packs-test-feature), [Camo sets](#camo-sets-test-feature)
+- Scripting: [GSC functions](#gsc-functions), [GSC player methods](#gsc-player-methods), [Bot control](#bot-control)
+- Console: [Dvars](#dvars), [Console commands](#console-commands), [Log file](#log-file), [Memory](#memory)
+- [Known limits](#known-limits) and [Narrowing down a problem](#narrowing-down-a-problem)
 
-## Installation / folder layout
+## Folder layout
 
 Everything CodXe IW5 reads is in `_codxe/games/iw5/`:
 
@@ -26,7 +30,8 @@ _codxe/games/iw5/
     images/             replacement images (.dds), with or without a mod
     weapons/            weapon packs (test feature)
     camos/              camo sets (test feature)
-    modules_off.txt     optional: features to leave out (see Development)
+    codxe.log           what the last launch loaded or refused
+    modules_off.txt     optional: features to leave out (see Narrowing down a problem)
     state/              files CodXe IW5 keeps for itself; leave it alone
 ```
 
@@ -39,19 +44,7 @@ format (`map.arena`, game modes, preview images) is in [usermaps.md](usermaps.md
 - At most 16 custom maps are listed. Map folder names are `mp_` names of at most 31 characters.
 - Once per launch a notification shows how many maps and mod files were loaded, and the active mod.
 - Common mistakes (a broken `codxe.json`, a missing mod folder, a map folder without `<map>.ff`) get a short
-  on-screen notice. What each one means is in [install.md](install.md#what-the-notices-mean).
-
-## Menu texts and look
-
-The Xbox Live menu's side panel and footer ticker show CodXe IW5 texts: the release, the number of custom maps and
-the active mod. The menu colours stay stock unless you turn on the theme in `codxe.json`:
-
-```json
-{ "menu_theme": "codxe" }
-```
-
-The theme changes colours only. A menu background is an image in the [images folder](#images-folder); the
-Starter Pack turns on the theme and adds one.
+  on-screen notice. What each one means is in [troubleshooting.md](troubleshooting.md#what-the-notices-mean).
 
 ## Mod folder
 
@@ -125,22 +118,6 @@ pixels and scripts.
 - In a replaced killstreak table, give every streak its own kill cost: two streaks with the same cost in one class
   keep only one.
 
-### `codxe.json` keys
-
-`codxe.json` is read when the game starts. A missing file or key keeps the default.
-
-- `active_mod` (default `""`): the mod folder to load.
-- `base_mods` (default `[]`): up to four mods loaded under the active mod ([Base mods](#base-mods)).
-- `menu_theme` (default `""`): `"codxe"` turns on the menu theme.
-- `weapons_on`, `weapons_off`: which weapon packs load ([Weapon packs](#weapon-packs-test-feature)).
-- `weapons_keep_free_mb` (default 48): zone memory kept free after a weapon pack (16 to 64).
-- `camo_set`, `camos`: camo sets ([Camos](#camos)).
-- `offline_unlock` (default `false`): opens Create-a-Class in split screen and System Link ([Offline unlock](#offline-unlock)).
-- `killfeed_*`, `team_color_*` (default stock): kill feed look ([Kill feed](#kill-feed)).
-
-If your options seem to be ignored, look near the top of `codxe.log`: it says whether the file was read, where it
-stopped if the JSON is broken, and which keys it didn't know.
-
 ## Images folder
 
 `images/<name>.dds` replaces a loaded image with or without a mod, under the same rules as a mod's images. The menu
@@ -150,6 +127,76 @@ taken from the mod.
 At most 256 loose images load per launch, counted across the active mod, the base mods, this folder and the map
 folders, in that order. The log names any file over the limit. Images inside a `mod.ff` don't count toward it, so put
 large sets there.
+
+## `codxe.json` keys
+
+`codxe.json` is in `_codxe/games/iw5/` and is read when the game starts. A missing file or key keeps the default.
+
+```json
+{
+  "base_mods": ["cxfonts", "bot_warfare"],
+  "active_mod": "rx_gun_game",
+  "menu_theme": "codxe",
+  "offline_unlock": true,
+  "killfeed_enemy_color": "red"
+}
+```
+
+- `active_mod` (default `""`): the mod folder to load.
+- `base_mods` (default `[]`): up to four mods loaded under the active mod ([Base mods](#base-mods)).
+- `menu_theme` (default `""`): `"codxe"` turns on the menu theme.
+- `weapons_on`, `weapons_off`: which weapon packs load ([Weapon packs](#weapon-packs-test-feature)).
+- `weapons_keep_free_mb` (default 48): zone memory kept free after a weapon pack (16 to 64).
+- `camo_set`, `camos`: camo sets ([Camo sets](#camo-sets-test-feature)).
+- `offline_unlock` (default `false`): opens Create-a-Class in split screen and System Link ([Offline unlock](#offline-unlock)).
+- `killfeed_*`, `team_color_*` (default stock): kill feed look ([Kill feed](#kill-feed)).
+
+If your options seem to be ignored, look near the top of `codxe.log`: it says whether the file was read, where it
+stopped if the JSON is broken, and which keys it didn't know.
+
+## Menu texts and look
+
+The Xbox Live menu's side panel and footer ticker show CodXe IW5 texts: the release, the number of custom maps and
+the active mod. The menu colours stay stock unless you turn on the theme in `codxe.json`:
+
+```json
+{ "menu_theme": "codxe" }
+```
+
+The theme changes colours only. A menu background is an image in the [images folder](#images-folder); the
+Starter Pack turns on the theme and adds one.
+
+## Kill feed
+
+- `killfeed_opacity` (default `1.0`): how solid the kill feed lines are, `0.0` to `1.0`, or `"stock"` for the game's
+  see-through look. `iPrintLn` messages share it.
+- `killfeed_friendly_color`, `killfeed_enemy_color`, `killfeed_neutral_color`: name colours in the kill feed only:
+  `"stock"`, `black`, `red`, `green`, `yellow`, `blue`, `cyan`, `magenta`, `white`, or `"^0"` to `"^7"`.
+- `team_color_friendly`, `team_color_enemy` (`"#RRGGBB"`): the team colours everywhere they are used, overhead
+  names too.
+
+```json
+{ "killfeed_opacity": 1.0, "killfeed_enemy_color": "red", "team_color_friendly": "#00C0FF" }
+```
+
+Everything here is drawn on your own screen only. A value that isn't valid keeps the stock look, and the log says so.
+
+## Offline unlock
+
+Without Xbox Live, Modern Warfare 3 is played in split screen and System Link on a level 1 profile, where
+Create-a-Class is locked. `"offline_unlock": true` opens Create-a-Class there. Nothing is written to your profile,
+and Xbox Live play is not changed. Known limit: camos and attachments stay locked.
+
+## Global Thermonuclear War
+
+`gtnw` is listed in **Alternate game modes**. The mode's script comes in the Starter Pack, in `mods/gtnw/`; it
+loads whether or not that mod is active. Without it the mode's description in the menu says "Not available", and a
+start is refused in the lobby with the notice "Global Thermonuclear War: not available".
+
+The mode needs a map with a nuke site. Of the stock maps only Terminal has a playable one, so starting it on another
+map is refused in the lobby. `mods/gtnw/mapsites.txt` lists each map with `1` (starts) or `0` (refused), and you can
+edit it. A new map is checked the first time it loads and added to the file. Custom maps start in `gtnw` only when
+their `map.arena` lists it.
 
 ## Weapon packs (test feature)
 
@@ -186,72 +233,21 @@ nothing is loaded and the game is unchanged.
 - The class check works with the stock class script only. A mod that replaces `maps/mp/gametypes/_class` makes
   classes with pack weapons spawn with the M4A1 and USP .45.
 
-### Camos
+## Camo sets (test feature)
 
 Pack weapons use the camo menu like stock weapons and must carry their own camo variants (`<weapon>_camo01` to
 `_camo13`). A camo set changes the camo pictures for every weapon at once. It is a folder under `camos/` with a
 `camos.json` and, per camo, the pattern (`weapon_camo_<camo>.dds`, 128x128 DXT1), the menu swatch and the
 Create-a-Class band. `"camo_set": "<set>"` uses it for every camo; `"camos": [...]` picks a set per camo row, with
-`"mw3"` keeping the stock one. Gold always stays stock. Camo sets are a test feature.
-
-Stock pattern names and sizes: [Camo patterns on stock guns](https://xecli.github.io/OpenAssetTools/guide/camo-patterns/).
-
-## Offline unlock
-
-Without Xbox Live, Modern Warfare 3 is played in split screen and System Link on a level 1 profile, where
-Create-a-Class is locked. `"offline_unlock": true` opens Create-a-Class there. Nothing is written to your profile,
-and Xbox Live play is not changed. Known limit: camos and attachments stay locked.
-
-## Kill feed
-
-- `killfeed_opacity` (default `1.0`): how solid the kill feed lines are, `0.0` to `1.0`, or `"stock"` for the game's
-  see-through look. `iPrintLn` messages share it.
-- `killfeed_friendly_color`, `killfeed_enemy_color`, `killfeed_neutral_color`: name colours in the kill feed only:
-  `"stock"`, `black`, `red`, `green`, `yellow`, `blue`, `cyan`, `magenta`, `white`, or `"^0"` to `"^7"`.
-- `team_color_friendly`, `team_color_enemy` (`"#RRGGBB"`): the team colours everywhere they are used, overhead
-  names too.
+`"mw3"` keeping the stock one:
 
 ```json
-{ "killfeed_opacity": 1.0, "killfeed_enemy_color": "red", "team_color_friendly": "#00C0FF" }
+{ "camo_set": "cx_camos" }
 ```
 
-Everything here is drawn on your own screen only. A value that isn't valid keeps the stock look, and the log says so.
+The Starter Pack's `cx_camos` is a working set of three camos with the script that draws them. Gold always stays stock.
 
-## Global Thermonuclear War
-
-`gtnw` is listed in **Alternate game modes**. The mode's script comes in the Starter Pack, in `mods/gtnw/`; it
-loads whether or not that mod is active. Without it the mode's description in the menu says "Not available", and a
-start is refused in the lobby with the notice "Global Thermonuclear War: not available".
-
-The mode needs a map with a nuke site. Of the stock maps only Terminal has a playable one, so starting it on another
-map is refused in the lobby. `mods/gtnw/mapsites.txt` lists each map with `1` (starts) or `0` (refused), and you can
-edit it. A new map is checked the first time it loads and added to the file. Custom maps start in `gtnw` only when
-their `map.arena` lists it.
-
-## Dvars
-
-- `cx_drawfps` (default 0): frame-time overlay: frame rate, slow frames, and on the host the server and script times.
-- `cx_drawfps_scripts` (default 0): with `cx_drawfps`, names the script functions that take the most time (in
-  `codxe.log`).
-- `cx_bot_nosnap` (default 1): the host builds no network snapshots for bots, which never read them.
-- `cx_bot_free_slots` (default 1): a kicked bot's slot is freed, as for a player who leaves.
-- `cx_host_smooth` (default 1): smoother snapshot and clock settings on the console that hosts.
-- `cx_server_core` (default 1): gives the host's server thread a CPU core of its own.
-- `cx_frame_nodelay` (default 1): removes a small delay before each frame.
-- `cx_asset_pools`, `cx_asset_pools_scale` (default 1, 1.5): larger script, rawfile, string table, localize, effect
-  and technique set pools for mods.
-- `cx_preview_unload` (default 1): custom map previews are unloaded during a match, freeing their memory.
-- `cx_material_planner` (default 1): refuses a map and mod combination in the lobby when it would pass the 4704
-  material limit.
-- `bg_rocketJump`, `bg_rocketJumpScale` (default 0, 64): CoD4-style rocket jumps and their push.
-
-The settings changed by `cx_host_smooth` and `cx_server_core` are only changed while they still have their
-defaults, so a value you set yourself is kept. With 17 bots, a host runs at 60 fps on average.
-
-## Console commands
-
-`imagedump <name> [name...]` writes loaded images to `_codxe/games/iw5/dump/images/` as DDS files, the template for a
-replacement. Without names it dumps the images listed in the active mod's `imagedump.txt`.
+Stock pattern names and sizes: [Camo patterns on stock guns](https://xecli.github.io/OpenAssetTools/guide/camo-patterns/).
 
 ## GSC functions
 
@@ -308,6 +304,31 @@ For bots added with `addtestclient`:
 The fast methods do in native code what Bot Warfare's scripts did with many calls per bot each frame. Scripts
 should check that `botnative()` returns a number before using them.
 
+## Dvars
+
+- `cx_drawfps` (default 0): frame-time overlay: frame rate, slow frames, and on the host the server and script times.
+- `cx_drawfps_scripts` (default 0): with `cx_drawfps`, names the script functions that take the most time (in
+  `codxe.log`).
+- `cx_bot_nosnap` (default 1): the host builds no network snapshots for bots, which never read them.
+- `cx_bot_free_slots` (default 1): a kicked bot's slot is freed, as for a player who leaves.
+- `cx_host_smooth` (default 1): smoother snapshot and clock settings on the console that hosts.
+- `cx_server_core` (default 1): gives the host's server thread a CPU core of its own.
+- `cx_frame_nodelay` (default 1): removes a small delay before each frame.
+- `cx_asset_pools`, `cx_asset_pools_scale` (default 1, 1.5): larger script, rawfile, string table, localize, effect
+  and technique set pools for mods.
+- `cx_preview_unload` (default 1): custom map previews are unloaded during a match, freeing their memory.
+- `cx_material_planner` (default 1): refuses a map and mod combination in the lobby when it would pass the 4704
+  material limit.
+- `bg_rocketJump`, `bg_rocketJumpScale` (default 0, 64): CoD4-style rocket jumps and their push.
+
+The settings changed by `cx_host_smooth` and `cx_server_core` are only changed while they still have their
+defaults, so a value you set yourself is kept. With 17 bots, a host runs at 60 fps on average.
+
+## Console commands
+
+`imagedump <name> [name...]` writes loaded images to `_codxe/games/iw5/dump/images/` as DDS files, the template for a
+replacement. Without names it dumps the images listed in the active mod's `imagedump.txt`.
+
 ## Log file
 
 Each launch writes `_codxe/games/iw5/codxe.log` and keeps the launch before as `codxe.prev.log`. They say what was
@@ -324,7 +345,8 @@ reboot leaves less memory free. Sign-in normally still works; if it doesn't, reb
 
 - At most 16 custom maps are listed: each listed map keeps its preview zone loaded, and the game holds only about
   32 zones. Custom maps cannot be used in a map rotation yet.
-- A match holds at most 4704 materials; the largest stock maps leave room for about 20 more. The material planner
+- A match holds at most 4704 materials; the largest stock maps leave room for about 20 more, a smaller map such as
+  Seatown about 330. The material planner
   refuses a lobby start that would go over. A start that skips the lobby (a map rotation or a map vote) can still
   hit the game's error.
 - New scripts in `mod.ff`: 64 scripts and 384 KB across all mods. Loose `.gscbin` files: at most 64 per launch.
@@ -343,20 +365,18 @@ reboot leaves less memory free. Sign-in normally still works; if it doesn't, reb
   downloaded from the host.
 - Gold and other shiny camos look flat in the two Starter Pack test rooms.
 - A mod with new sounds needs `xma2encode` from the Xbox 360 SDK to encode them; it is not included.
-- Asset types not tried on a console yet are listed on the
-  [Status](https://xecli.github.io/OpenAssetTools/status/) page.
-- Single player and Spec Ops are not supported. Xenia Canary and the other games CoD Xe supports were not tried for
-  this release; please report problems in them here, not upstream.
+- Asset types not tried on a console yet are listed in the
+  [OpenAssetTools documentation](https://xecli.github.io/OpenAssetTools/).
+- Single player and Spec Ops are not supported. Not tried on Xenia Canary yet. The other games CoD Xe supports are in
+  the same plugin, but this release was made for Modern Warfare 3; please report problems in them here, not
+  upstream.
 
-## Development
+## Narrowing down a problem
 
-- **`modules_off.txt`** leaves features out of the next launch, to narrow down a problem: `events`, `branding`,
+- **`modules_off.txt`** (one name per line, in `_codxe/games/iw5/`) leaves features out of the next launch, to narrow down a problem: `events`, `branding`,
   `patches`, `pm`, `killfeed`, `gsc`, `bots`, `usermaps`, `overrides`, `newscripts`, `offlineunlock`,
   `custommaps`. A `mod.ff` needs `usermaps`, `overrides`, `newscripts` and `gsc`.
 - **`diagnostics.txt`** (any content) adds detailed menu traces to the debug output.
 - **Dvars for narrowing down a problem.** `cx_quiet_debuglink` (default 1) keeps the overlay's periodic numbers in
   `codxe.log` only. `cx_hook_clientframe`, `cx_hook_waitserver`, `cx_hook_botthinks` and `cx_hook_send` (default 1)
   turn individual measuring hooks off.
-- **Command mailbox.** A PC can run console commands over the debug link without a controller: in the plugin's
-  memory, find the 1024-byte block that starts with `CXMB`, write the command at offset 12 and set the word at
-  offset 8 to 1. The plugin runs it on the next frame and adds 1 to the word at offset 4.

@@ -1,8 +1,9 @@
 # CodXe IW5 and upstream CoD Xe
 
 CodXe IW5 is a fork of [CoD Xe](https://github.com/michaeloliverx/codxe) by Michael Oliver. Nearly all of the work
-is in the Modern Warfare 3 module (`src/game/iw5/`). This page lists what else changed, the performance work for
-hosting with bots, and notes that may help when this work is merged with upstream.
+is in the Modern Warfare 3 module (`src/game/iw5/`). This page is for people who work on the plugin: what the fork
+adds, the performance work for hosting with bots, what changed outside the MW3 module, how to build it, and notes
+that may help when this work is merged with upstream.
 
 The fork is based on upstream commit
 [`8b96893`](https://github.com/michaeloliverx/codxe/commit/8b96893e25e818f2872992dc298ba104977d339b) (2026-11-08).
@@ -82,6 +83,26 @@ while a replacement is active.
 **Addresses.** TU24 addresses are in the source next to each hook. Each hooked function's first instructions are
 checked before it is hooked, and a mismatch is logged and the feature turned off, so a different title update is
 safe.
+
+## Building from source
+
+You need Visual Studio 2010 and the Xbox 360 SDK.
+
+```powershell
+git submodule update --init --recursive
+make build          # or open codxe.sln and build Release|Xbox 360
+python build.py     # builds Release and writes the release zip under build/
+```
+
+`build.py` packages the plugin with the game data under `resources/`. For Modern Warfare 3 the release zip carries no
+mods: the ones under `resources/iw5/_codxe/mods` are distributed in the Starter Pack. Upstream's build notes are in
+[README.upstream.md](../README.upstream.md#building).
+
+## Running commands from a PC
+
+A PC can run console commands over the debug link without a controller. In the plugin's memory, find the block that
+starts with `CXMB`, write the command at offset 12 and set the word at offset 8 to 1. The plugin runs the command on
+the next frame and adds 1 to the word at offset 4.
 
 ## Upstream changes not in this release
 
