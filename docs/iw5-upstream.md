@@ -113,7 +113,8 @@ mods: the ones under `resources/iw5/_codxe/mods` are distributed in the Starter 
 
 A PC can run console commands over the debug link without a controller. In the plugin's memory, find the block that
 starts with `CXMB`, write the command at offset 12 and set the word at offset 8 to 1. The plugin runs the command on
-the next frame and adds 1 to the word at offset 4.
+the next frame and adds 1 to the word at offset 4. Use it for dvars and other commands; a `map` command sent this way
+starts the load but does not finish it.
 
 ## Upstream changes not in this release
 
