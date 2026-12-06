@@ -32,7 +32,7 @@ _codxe/games/iw5/
     camos/              camo sets (test feature)
     codxe.log           what the last launch loaded or refused
     modules_off.txt     optional: features to leave out (see Narrowing down a problem)
-    state/              files CodXe IW5 keeps for itself; leave it alone
+    state/              what CodXe IW5 remembers between launches (see Material limit)
 ```
 
 ## Custom maps
@@ -63,6 +63,7 @@ _codxe/games/iw5/mods/my_mod/
 ```
 
 - **Rawfiles and string tables.** A file replaces the asset with the same path; `.csv` files replace string tables.
+  A loose file can be up to 4 MB, and a string table up to 256 columns and 16384 cells.
 - **Images.** `images/<name>.dds` replaces the pixels of the loaded image `<name>`. It must be a DDS with the same
   width, height and format (DXT1, DXT3, DXT5, ATI2 or A8R8G8B8) and a full set of mip levels. Skies work too, as cube
   DDS files. The `imagedump <name>` console command writes a loaded image as a ready-made template.
@@ -120,9 +121,8 @@ pixels and scripts.
 
 ## Images folder
 
-`images/<name>.dds` replaces a loaded image with or without a mod, under the same rules as a mod's images. The menu
-background is `background_image` and `background_image_blur_less` (from `ui_mp`). An image a mod also carries is
-taken from the mod.
+`images/<name>.dds` replaces a loaded image with or without a mod, under the same rules as a mod's images. An image
+a mod also carries is taken from the mod.
 
 At most 256 loose images load per launch, counted across the active mod, the base mods, this folder and the map
 folders, in that order. The log names any file over the limit. Images inside a `mod.ff` don't count toward it, so put
@@ -145,6 +145,23 @@ A file that does not match is refused, and the log says why (`image <name> refus
 streamed in several sizes, so a replacement with only the top level shows only while the full size is loaded: always
 save every level. Loose images change the pixels of images that are already loaded, so they add no materials and use
 no extra memory.
+
+### Stock image names
+
+A replacement is named after the stock image. Some that mods often change:
+
+- Menu background: `background_image` and `background_image_blur_less`.
+- Default emblem and title: `cardicon_dogtags_1` and `iw5_cardtitle_camo_classic`.
+- Rank icons: named in `mp/rankicontable.csv`, from `rank_pvt1` to `rank_comm1`.
+- Prestige icons: `iw5_prestige_1` to `iw5_prestige_10`, then `master_prestige_01` to `master_prestige_10`.
+- Sniper scope overlays: `scope_overlay_iw5_720`, `scope_overlay_iw5_svd_720` and `scope_overlay_m40a3_720`.
+- Hit marker: `damage_feedback`.
+- A map's minimap: `compass_map_<map>`, for example `compass_map_mp_dome`.
+- A map's loading screen: `loadscreen_<map>`. For a stock map this works only as a loose file: the game draws the
+  loading screen before it reaches a picture of that name in a `mod.ff`.
+
+For any other picture, find the image name in the material that draws it (unpack the zone with the OpenAssetTools
+Unlinker). The Starter Pack's `cx_icons` and `cx_loadscreen` examples replace most of the pictures above.
 
 ## `codxe.json` keys
 
@@ -192,6 +209,9 @@ lobby with a message such as `Resistance + mods need 4731 of 4704 materials`, in
 learns what a map uses the first time the map loads, so a map it has not seen yet is not refused, and neither is a
 map that starts without the lobby, from a rotation or a map vote. The `[MaterialPlanner]` lines of `codxe.log` show
 what each `mod.ff` adds and how much room each map had left.
+
+What it has learned is kept in `_codxe/games/iw5/state/materials.txt`. If it refuses a map that should fit, for
+example after you rebuilt a mod with fewer materials, delete that file: CodXe IW5 starts counting again.
 
 ## Menu texts and look
 
@@ -266,9 +286,8 @@ nothing is loaded and the game is unchanged.
 
 - Up to 12 pack weapons can be active at once, and each class list has only a few free places: 1 for assault rifles,
   5 to 7 for the others. The log lists the active weapons and says why any other was left out.
-- A saved class keeps its pack weapon while the pack stays installed.
-  If you remove a pack, the class shows the category's default weapon. Save such classes with stock weapons
-  before you remove a pack.
+- A saved class keeps its pack weapon while the pack stays installed. If you remove a pack, the class shows the
+  category's default weapon. Save such classes with stock weapons before you remove a pack.
 - Each pack zone must leave 48 MB of zone memory free for the maps, so two large packs may not both load. The log
   says when a pack was left out.
 - Weapon XP and weapon level work; per-weapon stats are not saved.
@@ -344,6 +363,19 @@ replacefunc( old, new )
 }
 ```
 
+### Giving a new weapon
+
+When a script gives a player a weapon right after the spawn, make it the spawn weapon and switch to it at once:
+
+```gsc
+self giveweapon( "iw5_myweapon_mp" );
+self givemaxammo( "iw5_myweapon_mp" );
+self setspawnweapon( "iw5_myweapon_mp" );
+self switchtoweaponimmediate( "iw5_myweapon_mp" );
+```
+
+With `switchtoweapon` alone the gun can stay invisible until the first weapon change.
+
 ## GSC player methods
 
 Player methods are called through `getviewmodel`: the first argument names the method, for example
@@ -361,6 +393,8 @@ For bots added with `addtestclient`:
   `sprint`, `frag`, `smoke`, `gostand`, `gocrouch`, `goprone`, `use`, and more.
 - `botmovement(forward, right)`: movement. `botangles(pitch, yaw, roll)`: view angles. `botstop()`: ends scripted
   control.
+- `botmeleeparams(entnum, distance)`: the player a melee lunge goes for and its reach. `botremoteangles(pitch, yaw)`:
+  the stick input while the bot steers a remote killstreak.
 - `botnative()`: version of the fast bot methods below (`2` in this release).
 - `botcandidates(fov)`: the living players inside the bot's view cone.
 - `botcansee(eye, entnum, tag, ...)`: whether any of the tags of a player can be seen from `eye`.
@@ -382,7 +416,7 @@ should check that `botnative()` returns a number before using them.
 - `cx_asset_pools`, `cx_asset_pools_scale` (default 1, 1.5): larger script, rawfile, string table, localize, effect
   and technique set pools for mods.
 - `cx_preview_unload` (default 1): custom map previews are unloaded during a match, freeing their memory.
-- `cx_material_planner` (default 1): refuses a map and mod combination in the lobby when it would pass the 4704
+- `cx_material_planner` (default 1): refuses a map and mod combination in the lobby when it would go over the 4704
   material limit.
 - `bg_rocketJump`, `bg_rocketJumpScale` (default 0, 64): CoD4-style rocket jumps and their push.
 
@@ -411,12 +445,14 @@ reboot leaves less memory free. Sign-in normally still works; if it doesn't, reb
 - At most 16 custom maps are listed: each listed map keeps its preview zone loaded, and the game holds only about
   32 zones. Custom maps cannot be used in a map rotation yet.
 - A match holds at most 4704 materials; the largest stock maps leave room for about 20 more, a smaller map such as
-  Seatown about 330. The material planner
-  refuses a lobby start that would go over. A start that skips the lobby (a map rotation or a map vote) can still
-  hit the game's error.
+  Seatown about 330. The material planner refuses a lobby start that would go over. A start that skips the lobby (a
+  map rotation or a map vote) can still hit the game's error.
 - New scripts in `mod.ff`: 64 scripts and 384 KB across all mods. Loose `.gscbin` files: at most 64 per launch.
   Not tried on a console yet: a loose script longer than the stock script it replaces.
 - At most 256 loose images per launch.
+- A loose file can be up to 4 MB (a cube sky up to 8 MB), and all loose rawfiles and string tables together up to
+  8 MB. A string table has at most 256 columns and 16384 cells. Larger assets go into `mod.ff`.
+- At most four base mods, plus the active mod.
 - Technique sets cannot be replaced. Not supported yet: `autoexec.cfg` or `mod.cfg`, loose translation files, and
   per-map config files and scripts.
 - Weapon packs and camo sets are test features (see above). With a pack weapon, the kill feed shows the picture the
@@ -438,9 +474,9 @@ reboot leaves less memory free. Sign-in normally still works; if it doesn't, reb
 
 ## Narrowing down a problem
 
-- **`modules_off.txt`** (one name per line, in `_codxe/games/iw5/`) leaves features out of the next launch, to narrow down a problem: `events`, `branding`,
-  `patches`, `pm`, `killfeed`, `gsc`, `bots`, `usermaps`, `overrides`, `newscripts`, `offlineunlock`,
-  `custommaps`. A `mod.ff` needs `usermaps`, `overrides`, `newscripts` and `gsc`.
+- **`modules_off.txt`** (one name per line, in `_codxe/games/iw5/`) leaves features out of the next launch:
+  `events`, `branding`, `patches`, `pm`, `killfeed`, `gsc`, `bots`, `usermaps`, `overrides`, `newscripts`,
+  `offlineunlock`, `custommaps`. A `mod.ff` needs `usermaps`, `overrides`, `newscripts` and `gsc`.
 - **`diagnostics.txt`** (any content) adds detailed menu traces to the debug output.
 - **Dvars for narrowing down a problem.** `cx_quiet_debuglink` (default 1) keeps the overlay's periodic numbers in
   `codxe.log` only. `cx_hook_clientframe`, `cx_hook_waitserver`, `cx_hook_botthinks` and `cx_hook_send` (default 1)

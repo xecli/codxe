@@ -10,11 +10,22 @@ The fork is based on upstream commit
 
 ## What CodXe IW5 adds to Modern Warfare 3
 
-Upstream already runs on MW3 TU24 multiplayer. On top of that, this fork adds custom maps with a menu, mod folders
-and base mods, image, script and asset overrides, new scripts from `mod.ff`, Global Thermonuclear War, weapon packs
-and camo sets (test features), kill feed options, an offline unlock, a menu theme and fonts, GSC functions
-(`cmdexec`, `replacefunc`, file access, bot control), a log file users can send, and the hosting and bot performance
-work below. The user side is in [iw5.md](iw5.md).
+Upstream already runs on MW3 TU24 multiplayer. Its MW3 module has the loose `.gscbin` script loader, the file
+functions (`openfile` and the others), `addtestclient` with the basic bot methods (`botaction`, `botmovement`,
+`botangles`, `botstop`), the client and entity flag methods, and rocket jumps.
+
+On top of that, this fork adds:
+
+- custom maps with their own row in the map list, and the map package format;
+- mod folders with base mods, and loose rawfile, string table and image replacements;
+- `mod.ff` zones: new assets, replaced stock assets, and new scripts that run at every map start;
+- `cmdexec` and `replacefunc` for scripts, and the fast bot methods (`botcandidates`, `botcansee`, `botlookat`);
+- Global Thermonuclear War as a mode, kill feed options, an offline unlock and a menu theme;
+- weapon packs and camo sets (test features);
+- a log file per launch that users can send, and on-screen notices for common mistakes;
+- the hosting and bot performance work below.
+
+The user side is in [iw5.md](iw5.md).
 
 ## Performance: hosting with bots
 

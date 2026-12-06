@@ -17,8 +17,8 @@ for the word `refused`.
   Multiplayer. If it comes when multiplayer starts, the game is not on title update 24
   ([Installing title updates](title-updates.md)).
 - **No CUSTOM MAPS row, or a map is missing.** Each map needs its own folder, `_codxe\games\iw5\usermaps\<map>\`,
-  holding `<map>.ff`, and `<map>_load.ff` to start it. The folder name is an `mp_` name of at most 31 characters. At most 16 maps
-  are listed.
+  holding `<map>.ff`, and `<map>_load.ff` to start it. The folder name is an `mp_` name of at most 31 characters. At
+  most 16 maps are listed.
 - **Options seem to be ignored.** Near the top, `codxe.log` says whether `codxe.json` was read, where the JSON broke,
   or which key it did not know. The file must be `_codxe\games\iw5\codxe.json`, not `codxe.json.txt`. A missing
   comma or quote stops every mod from loading.
@@ -33,6 +33,8 @@ for the word `refused`.
   bots in System Link or a Private Match; split-screen players can join those.
 - **"Global Thermonuclear War: not available" in the lobby.** The mode's script comes with the Starter Pack, and
   of the stock maps only Terminal can host it ([Global Thermonuclear War](iw5.md#global-thermonuclear-war)).
+- **A replacement file is ignored.** Search `codxe.log` for the file's name. A `refused` line gives the reason, for
+  example an image of another size or format, or a file over 4 MB ([Known limits](iw5.md#known-limits)).
 - **A new `codxe.xex` changes nothing.** Reboot the console: the plugin stays loaded when MW3 exits to the dashboard.
 - **The game froze or the console turned off.** Reboot, copy the two log files, and report it.
 
