@@ -98,7 +98,7 @@ class StartGuard
         if (custom)
         {
             // Record which Start condition refused. [5] BeforeStart result, [6] ui/server gametype agree,
-            // [7] custom owner ready. Measured: [5] unset because the guard rejected earlier.
+            // [7] custom owner ready. [5] stays unset when the guard refuses first.
             if (localClient != 0 || !o.customOwnerReady || !o.customOwnerReady(o.user, localClient))
             {
                 LoaderStartDiag[7] = 0u;

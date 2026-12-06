@@ -4974,7 +4974,7 @@ void OverridesScriptArenaWatch(unsigned connection)
         g_activeTick = now ? now : 1u;
     else if (!g_activeChecked && now - g_activeTick >= SNAPSHOT_SETTLE_MS)
     {
-        // The game has freed <map>_load by now: the moment an earlier build lost its scripts.
+        // The game has freed <map>_load by now: the moment the scripts would otherwise be lost.
         g_activeChecked = true;
         CheckScriptArena("after the first snapshot");
     }

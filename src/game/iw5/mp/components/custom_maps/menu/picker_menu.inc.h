@@ -20,7 +20,7 @@ const char PickerCommandName[] = "iw5_custom_map_select_room01";
 // start unsupported modes; each abort rebuilds the menus, which reserves one of only three picker
 // slots and eventually poisons the coordinator, which is what made the CUSTOM MAPS row vanish after
 // repeated failed starts. The entry now refuses instead of letting the level abort.
-// An earlier widening was reverted. Measured: selecting in a non-dm lobby let the engine
+// Selecting in a non-dm lobby let the engine
 // attempt an unsupported start, which black-screened, aborted back to the menu and cleared selected_,
 // so every later Start press saw NoSelection. The map is dm (Free-for-All) only; forcing dm is correct.
 const char PickerModesValue[] = "dm";
@@ -1722,7 +1722,7 @@ extern "C" volatile unsigned LoaderAcceptDiag[4];
 extern "C" volatile unsigned LoaderPairDiag[2];
 extern "C" volatile unsigned LoaderScopeDiag[8];
 extern "C" volatile unsigned LoaderCustomReadyDiag[6];
-// Measured: three of four accept presses returned NativeBusy from Select. Each native
+// Accept presses can return NativeBusy from Select. Each native
 // callback records which gate refused; the accept command retries a bounded number of times.
 extern "C" volatile unsigned LoaderSelectGate;
 extern "C" volatile unsigned LoaderSelectTrace[16];
@@ -2316,7 +2316,7 @@ bool PickerOpenCategory(void *, const native_picker::CategoryView &)
 // A refused press must never take the stock maps with it. The map lists' event set is the page's wrapper;
 // when the check behind Activate refuses a press for a reason outside the custom row (the page dropped from the menu
 // registry by a frontend menu reload, a stock closure check not passing), the press still runs the list's own retail
-// action, exactly as step 10 does. It is taken only from a list that is on the menu stack and whose event set is
+// action, as the stock list does. It is taken only from a list that is on the menu stack and whose event set is
 // this slot's wrapper, so the press came through that list and the original event set was captured from the same
 // menu. The custom row and the custom sentinel never fall through to it. Bounded log: 16 lines.
 unsigned PickerStockFallbackLines = 0u;

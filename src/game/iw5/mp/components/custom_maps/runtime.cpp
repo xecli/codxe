@@ -2752,7 +2752,7 @@ const unsigned char PickerZoneLoadEntry[16] = {0x7d, 0x88, 0x02, 0xa6, 0x48, 0x3
 // zones only serve the frontend (the CUSTOM MAPS page and the lobby image), so they take class 2, the class of ui_mp
 // and patch_ui_mp (0x822A03D8): the map load (0x821F3FE0, free mask 6) and the party starts (free mask 2) free them
 // together with ui_mp, and their materials, images and memory are the map's again. Class 2 zones sit at the top end
-// of the zone memory with ui_mp, so they are freed as one group with it (CX53 notes, 0x821F3430).
+// of the zone memory with ui_mp, so they are freed as one group with it (0x821F3430).
 // Back in the frontend the zone list differs from the one the catalog's materials were resolved with: the materials
 // are dropped, the preview zones that had loaded are requested again, and the materials are resolved again by name.
 // Until then the lobby image of a catalog map is none and the CUSTOM MAPS row is not offered.

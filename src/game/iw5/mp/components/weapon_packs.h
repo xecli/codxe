@@ -63,8 +63,8 @@ void WeaponPacksResetSystemPagesLow();
 // (236 to 242) at every later MW3 start without a reboot, because the system keeps about 80 pages after the first
 // title exit (a fixed drop: relaunches start flat, CodXe takes 0); a sign-in at 236 worked and a match went down to
 // 125. A sign-in used 51 pages when it worked and more than 180 when it went through the update prompt. Failures
-// seen: a main menu at 184 when CodXe took 156 at start (sign-in failed), and 121 to 166 on earlier builds that hung.
-// Sign-ins at 172 and 157 pages worked on r447/r454 (2026-12-03, owner), so the warning starts below 150.
+// seen: a main menu at 184 when CodXe took 156 at start (sign-in failed), and 121 to 166 when the sign-in hung.
+// Sign-ins at 172 and 157 pages worked, so the warning starts below 150.
 // So: CodXe's start may take at most CODXE_LIVE_INIT_MAX_PAGES. At the first main menu of a launch the verdict is
 // "ok" with CODXE_LIVE_FLOOR_PAGES free (the comfortable level), "low" from CODXE_LIVE_RISK_PAGES up (logged only:
 // the usual figure after a relaunch without a reboot), and "FAILED" below it or when the start took too much: then

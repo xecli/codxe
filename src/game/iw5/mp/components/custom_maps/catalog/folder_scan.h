@@ -223,7 +223,7 @@ inline const char *ScanPreviewName(unsigned p)
            : p == ScanPreviewArena      ? "arena"
                                         : "none";
 }
-// Free-for-All only (the mode 1678 proved). A map.arena that lists gametypes must list dm; without such a list
+// Free-for-All only. A map.arena that lists gametypes must list dm; without such a list
 // only a zone of the game's own map table is offered, which the stock map list offers in dm.
 inline void ScanSetStock(ScanSlot &s, bool stockZone)
 {

@@ -305,7 +305,7 @@ class Picker
     {
         // The accepted selection is intent keyed to the ZONE. Everything else the stock UI owns can
         // move under it, and refusing on those differences made Start silently do nothing until the map was
-        // re-selected. Measured while Start was dead: native map text still the custom zone, recorded
+        // re-selected. Seen while Start did nothing: native map text still the custom zone, recorded
         // gametype dm, current ui_gametype war, StartDiag lastResult 5 (rejected). The session identity also
         // reclassifies (Split Screen 2 to 3 after a match). So refresh the recorded session before Check() can
         // treat it as a mode change, accept the gametype the stock UI currently shows as long as the entry

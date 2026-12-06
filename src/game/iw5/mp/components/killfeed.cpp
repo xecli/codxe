@@ -103,7 +103,7 @@ int ObituaryTeamColor_Hook(int team, int localClientNum)
 // The dvars are written directly (current and latched, never through the setter, as cx_host_smooth does) while they
 // hold their default, and 0x8232E6D8 is hooked so that a read of either name returns the colour set, whatever the
 // dvar holds at that moment; that holds the colour for the whole match even if the dvar is put back between CodXe's
-// write (after the frame is drawn) and the game's read (console, 2026-12-03: the colours went back to stock after a
+// write (after the frame is drawn) and the game's read (on the console the colours otherwise went back to stock after a
 // death with no "changed by the user" line). A value the user (or a mod) set is left alone: then the hook passes the
 // game's answer through. The dvar is looked up again each frame (two hash lookups, nothing allocated), so a dvar the
 // game registers again is followed; both events are logged once.
@@ -155,8 +155,8 @@ bool NameIs(const char *a, const char *b)
 
 // With useRelativeTeamColors off (the game's dvar at 0x8263EE48), the per-frame text colour update 0x82166AE8 does
 // not read MyTeam/EnemyTeam: it reads "cg_TeamColor_Allies" / "_Axis" (0x821185A8: team 1 Axis, 2 Allies) for the
-// local player's team, then for the other team, and those fill the ^8 ^9 colours of the kill feed (console,
-// 2026-12-03: overhead names held the colour set, the kill feed names did not). The local player's team, as
+// local player's team, then for the other team, and those fill the ^8 ^9 colours of the kill feed (without this,
+// overhead names held the colour set and the kill feed names did not). The local player's team, as
 // 0x82166AE8 finds it: cg = *(0x8263EE60) (local client 0), clientNum = *(cg + 0x3334), team =
 // *(cg + clientNum * 0x594 + 0xFDFB4). 0 when it cannot be read.
 int LocalTeam()
