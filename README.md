@@ -99,7 +99,8 @@ example mods with source); copy its `_codxe` folder over yours. Xenia Canary, op
 
 ## Upstream CoD Xe and CodXe IW5
 
-Upstream CoD Xe already supports Modern Warfare 3 TU24 multiplayer. CodXe IW5 builds on that base.
+Upstream CoD Xe already supports Modern Warfare 3 TU24 multiplayer. CodXe IW5 builds on that base. The changes outside the MW3 module, the bot and hosting performance work and notes for merging are in
+[docs/iw5-upstream.md](docs/iw5-upstream.md).
 
 | Area | Upstream CoD Xe (MW3 TU24) | CodXe IW5 |
 |---|---|---|
@@ -154,14 +155,14 @@ games are built from the same source; only Modern Warfare 3 was tested for this 
 | `mod.ff` | An override fastfile built with OpenAssetTools, loaded at the menu; the scripts under `scripts/` in it run at every map start (`main()` and `init()`). [New scripts](docs/iw5.md#new-scripts) |
 | Script data | Files under a mod's `scriptdata/` are left for the mod's scripts to read and write. [Mod folder](docs/iw5.md#mod-folder) |
 | What a mod can replace | Every asset type through `mod.ff` except technique sets, and loose rawfiles, string tables, image pixels and stock scripts; base mods in list order, then the active mod, the later one wins. [What a mod can replace](docs/iw5.md#what-a-mod-can-replace) |
-| Material planner | A map and mod combination that would pass the game's 4704 material limit is refused in the lobby with a message, instead of failing during the load. [`cx_material_planner`](docs/iw5.md#cx_material_planner-bool) |
+| Material planner | A map and mod combination that would pass the game's 4704 material limit is refused in the lobby with a message, instead of failing during the load. [`cx_material_planner`](docs/iw5.md#dvars) |
 
 ### Script functions (GSC)
 
 | Function | Details |
 |---|---|
-| `replacefunc(old, new)` | Every call of a stock function runs a mod's function instead, for the rest of the map. [`replacefunc`](docs/iw5.md#replacefuncfunction-old-function-new) |
-| `cmdexec(command)` | Runs a console command from a script. [`cmdexec`](docs/iw5.md#cmdexecstring-command), [Compiling `cmdexec` and `replacefunc`](docs/iw5.md#compiling-cmdexec-and-replacefunc) |
+| `replacefunc(old, new)` | Every call of a stock function runs a mod's function instead, for the rest of the map. [`replacefunc`](docs/iw5.md#gsc-functions) |
+| `cmdexec(command)` | Runs a console command from a script. [`cmdexec`](docs/iw5.md#gsc-functions), [Compiling `cmdexec` and `replacefunc`](docs/iw5.md#compiling-cmdexec-and-replacefunc) |
 | `openfile`, `closefile`, `fprintln`, `freadln` | Read and write text files in the mod folder, looked up through the base mods; a file no mod has is made in the calling script's mod folder (for example a `scriptdata/` save file). [GSC functions](docs/iw5.md#gsc-functions) |
 | `addtestclient` and bot control | Add bots and drive their buttons, movement and aim. [Bot control](docs/iw5.md#bot-control) |
 | Player methods | Client and entity flags, brush collision. [GSC player methods](docs/iw5.md#gsc-player-methods) |
@@ -175,15 +176,15 @@ games are built from the same source; only Modern Warfare 3 was tested for this 
 | Menu theme | `"menu_theme": "codxe"` recolours every frontend menu; without it the menus keep the stock colours. [Menu texts and look](docs/iw5.md#menu-texts-and-look) |
 | Menu background | DDS files in `_codxe/games/iw5/images/` replace menu images. [Images folder](docs/iw5.md#images-folder) |
 | Kill feed | `codxe.json` sets how solid the kill feed is (`killfeed_opacity`, `0.0` to `1.0`, solid by default; `"stock"` keeps the game's see-through look) and the colour of the names in it (`killfeed_friendly_color`, `killfeed_enemy_color`, `killfeed_neutral_color`). `team_color_friendly` and `team_color_enemy` (`"#RRGGBB"`) set the game's team colours, overhead names included. All local drawing. [Kill feed](docs/iw5.md#kill-feed) |
-| Rocket jumps | CoD4-style rocket jumps (`bg_rocketJump`). [Dvars](docs/iw5.md#bg_rocketjump-bool) |
+| Rocket jumps | CoD4-style rocket jumps (`bg_rocketJump`). [Dvars](docs/iw5.md#dvars) |
 
 ### Bots and hosting
 
 | Feature | Details |
 |---|---|
-| Bot support | Bot slots are freed after a kick, and no snapshots are built for bots. Bot Warfare 2.4.1-XenonSE runs as a mod. [`cx_bot_free_slots`](docs/iw5.md#cx_bot_free_slots-bool), [`cx_bot_nosnap`](docs/iw5.md#cx_bot_nosnap-bool) |
-| Smoother hosting | Snapshot and clock settings for the console that hosts, the server thread on its own core, and no late-start delay in the frame wait. Each change is on by default and has its own dvar. [`cx_host_smooth`](docs/iw5.md#cx_host_smooth-bool), [`cx_server_core`](docs/iw5.md#cx_server_core-bool), [`cx_frame_nodelay`](docs/iw5.md#cx_frame_nodelay-bool) |
-| Larger asset pools | Extra script, rawfile, string table, localize, effect and technique set entries for mods. [`cx_asset_pools`](docs/iw5.md#cx_asset_pools-bool-cx_asset_pools_scale-float) |
+| Bot support | Bot slots are freed after a kick, and no snapshots are built for bots. Bot Warfare 2.4.1-XenonSE runs as a mod. [`cx_bot_free_slots`](docs/iw5.md#dvars), [`cx_bot_nosnap`](docs/iw5.md#dvars) |
+| Smoother hosting | Snapshot and clock settings for the console that hosts, the server thread on its own core, and no late-start delay in the frame wait. Each change is on by default and has its own dvar. [`cx_host_smooth`](docs/iw5.md#dvars), [`cx_server_core`](docs/iw5.md#dvars), [`cx_frame_nodelay`](docs/iw5.md#dvars) |
+| Larger asset pools | Extra script, rawfile, string table, localize, effect and technique set entries for mods. [`cx_asset_pools`](docs/iw5.md#dvars) |
 
 ### Problem reports and developer tools
 
@@ -191,8 +192,8 @@ games are built from the same source; only Modern Warfare 3 was tested for this 
 |---|---|
 | Notices | A broken `codxe.json`, a mod folder that does not exist, a damaged `mod.ff` or a usermaps folder with a missing map file gets a notice at the main menu. [What the notices mean](docs/install.md#what-the-notices-mean) |
 | Log file | Every launch writes `codxe.log` (and keeps the launch before as `codxe.prev.log`): what was loaded or refused and why. It holds no gamertag, XUID, console ID or network address. [Log file](docs/iw5.md#log-file) |
-| Frame-time overlay | `cx_drawfps` shows frame, server and script times; `cx_drawfps_scripts` names the slowest script functions. [`cx_drawfps`](docs/iw5.md#cx_drawfps-bool) |
-| Command mailbox | A PC can run console commands over the debug link without a controller. [Command mailbox](docs/iw5.md#command-mailbox) |
+| Frame-time overlay | `cx_drawfps` shows frame, server and script times; `cx_drawfps_scripts` names the slowest script functions. [`cx_drawfps`](docs/iw5.md#dvars) |
+| Command mailbox | A PC can run console commands over the debug link without a controller. [Command mailbox](docs/iw5.md#development) |
 | Diagnostics and modules | `diagnostics.txt` turns on detailed traces; `modules_off.txt` leaves modules out to narrow down a problem. [Development](docs/iw5.md#development) |
 | Image dump | `imagedump <name>` writes loaded images as DDS files. [Console commands](docs/iw5.md#console-commands) |
 
@@ -213,7 +214,8 @@ that turns on the theme and fonts. Each part can be removed on its own. See
 |---|---|
 | [docs/install.md](docs/install.md) | Installation on the Xbox 360 and in Xenia Canary, first run, options, upgrading, troubleshooting, Xbox Live and recovery, uninstall |
 | [Coming from Plutonium](https://xecli.github.io/OpenAssetTools/guide/from-plutonium/) | What is different from Plutonium on the PC: folders, scripts, mods, maps, files, limits |
-| [docs/iw5.md](docs/iw5.md) | Everything CodXe IW5 does: folder layout, custom maps, menus, mods and what they can replace, images, weapon packs (test feature), memory and the Xbox Live check, Global Thermonuclear War, dvars, console commands, GSC functions, log file, title exit and relaunch, developer tools |
+| [docs/iw5.md](docs/iw5.md) | What CodXe IW5 does: folders, custom maps, mods, images, weapon packs, Global Thermonuclear War, options, dvars, GSC functions, log file |
+| [docs/iw5-upstream.md](docs/iw5-upstream.md) | How CodXe IW5 differs from upstream CoD Xe: shared code changes, hosting and bot performance, notes for the maintainer |
 | [docs/usermaps.md](docs/usermaps.md#iw5-multiplayer) | The custom map package: files, `map.arena`, game modes, preview images, assets a package must not contain |
 | [docs/title-updates.md](docs/title-updates.md) | Installing title updates |
 | [docs/features.md](docs/features.md) | Feature overview of all games |

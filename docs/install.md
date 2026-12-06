@@ -115,7 +115,7 @@ Most answers are in `_codxe\games\iw5\codxe.log`: search it for the map or mod n
   that does not fit ([Mod folder](iw5.md#mod-folder), [Base mods](iw5.md#base-mods)).
 - **"<map> + mods need <n> of 4704 materials".** The map and the loaded mods together are over the game's material
   limit. Pick a smaller map or load fewer mods; the largest stock maps leave room for only about 20 materials from
-  mods ([`cx_material_planner`](iw5.md#cx_material_planner-bool)).
+  mods ([`cx_material_planner`](iw5.md#dvars)).
 - **A custom map is missing from the list.** At most 16 custom maps are listed; further map folders are not. Keep at
   most 16 folders in `usermaps\` and move the others out.
 - **The Starter Pack's theme or background does not show.** The pack's `codxe.json` must be in
