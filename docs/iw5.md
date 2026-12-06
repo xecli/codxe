@@ -9,7 +9,7 @@ On this page:
 
 - Files: [Folder layout](#folder-layout), [Custom maps](#custom-maps), [Mod folder](#mod-folder),
   [New scripts](#new-scripts), [Base mods](#base-mods), [What a mod can replace](#what-a-mod-can-replace),
-  [Images folder](#images-folder)
+  [Images folder](#images-folder), [Material limit](#material-limit)
 - Options: [`codxe.json` keys](#codxejson-keys), [Menu texts and look](#menu-texts-and-look), [Kill feed](#kill-feed),
   [Offline unlock](#offline-unlock), [Global Thermonuclear War](#global-thermonuclear-war)
 - Test features: [Weapon packs](#weapon-packs-test-feature), [Camo sets](#camo-sets-test-feature)
@@ -128,6 +128,24 @@ At most 256 loose images load per launch, counted across the active mod, the bas
 folders, in that order. The log names any file over the limit. Images inside a `mod.ff` don't count toward it, so put
 large sets there.
 
+### Making a replacement image
+
+1. Get a template. On the console, `imagedump background_image` writes the loaded image to
+   `_codxe/games/iw5/dump/images/background_image.dds`, in exactly the layout a replacement needs.
+2. Make your picture in that layout: the same width, height and format, with every mip level. The Starter Pack's
+   `make_dds.py` takes all of that from the template:
+
+   ```bat
+   python tools\images\make_dds.py convert my_background.png background_image.dds --match dump\images\background_image.dds
+   ```
+
+3. Copy the `.dds` into an `images` folder under the image's name and restart the game.
+
+A file that does not match is refused, and the log says why (`image <name> refused: ...`). Weapon textures are
+streamed in several sizes, so a replacement with only the top level shows only while the full size is loaded: always
+save every level. Loose images change the pixels of images that are already loaded, so they add no materials and use
+no extra memory.
+
 ## `codxe.json` keys
 
 `codxe.json` is in `_codxe/games/iw5/` and is read when the game starts. A missing file or key keeps the default.
@@ -153,6 +171,27 @@ large sets there.
 
 If your options seem to be ignored, look near the top of `codxe.log`: it says whether the file was read, where it
 stopped if the JSON is broken, and which keys it didn't know.
+
+## Material limit
+
+A match holds at most 4704 materials, and the largest stock maps use almost all of them: Resistance leaves room for
+about 20 more, a smaller map such as Seatown about 330. This is the limit a mod is most likely to hit.
+
+What counts: every material a `mod.ff` carries, in every match, including a copy of a stock material (the stock one
+and the copy both stay loaded). Each replaced font adds two. Loose images add none.
+
+What helps:
+
+- In the zone file, name a material the game already loads as a reference, with a comma before the name
+  (`material,,white`). The zone then points at the loaded material and carries no copy.
+- Replace a stock image with a loose `.dds` instead of shipping a new material.
+- Load fonts and other large mods only when you want them.
+
+CodXe IW5 keeps count for you (`cx_material_planner`). A map and mod combination that does not fit is refused in the
+lobby with a message such as `Resistance + mods need 4731 of 4704 materials`, instead of failing during the load. It
+learns what a map uses the first time the map loads, so a map it has not seen yet is not refused, and neither is a
+map that starts without the lobby, from a rotation or a map vote. The `[MaterialPlanner]` lines of `codxe.log` show
+what each `mod.ff` adds and how much room each map had left.
 
 ## Menu texts and look
 
