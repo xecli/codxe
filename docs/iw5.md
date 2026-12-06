@@ -111,10 +111,9 @@ looks in the active mod first, then in the base mods, so each mod keeps its own 
 
 ### What a mod can replace
 
-| Route | Replaces |
-|---|---|
-| An asset in `mod.ff` with the stock name | every asset type except technique sets, and rawfiles without a `/` in their name |
-| A loose file in the mod folder | rawfiles (any name), string tables, image pixels, scripts |
+Through `mod.ff`, an asset with the stock name replaces every asset type except technique sets and rawfiles without
+a `/` in their name. As loose files in the mod folder, a mod replaces rawfiles (any name), string tables, image
+pixels and scripts.
 
 - Rawfiles such as `default_mp.cfg` (no `/`) go in the folder as loose files, not in `mod.ff`.
 - A map's own impact effects and light defs win over a mod's during a match.
@@ -130,16 +129,14 @@ looks in the active mod first, then in the base mods, so each mod keeps its own 
 
 `codxe.json` is read when the game starts. A missing file or key keeps the default.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `active_mod` | `""` | the mod folder to load |
-| `base_mods` | `[]` | up to four mods loaded under the active mod ([Base mods](#base-mods)) |
-| `menu_theme` | `""` | `"codxe"` turns on the menu theme |
-| `weapons_on`, `weapons_off` | none | which weapon packs load ([Weapon packs](#weapon-packs-test-feature)) |
-| `weapons_keep_free_mb` | `48` | zone memory kept free after a weapon pack (16 to 64) |
-| `camo_set`, `camos` | none | camo sets ([Camos](#camos)) |
-| `offline_unlock` | `false` | opens Create-a-Class in split screen and System Link ([Offline unlock](#offline-unlock)) |
-| `killfeed_*`, `team_color_*` | stock | kill feed look ([Kill feed](#kill-feed)) |
+- `active_mod` (default `""`): the mod folder to load.
+- `base_mods` (default `[]`): up to four mods loaded under the active mod ([Base mods](#base-mods)).
+- `menu_theme` (default `""`): `"codxe"` turns on the menu theme.
+- `weapons_on`, `weapons_off`: which weapon packs load ([Weapon packs](#weapon-packs-test-feature)).
+- `weapons_keep_free_mb` (default 48): zone memory kept free after a weapon pack (16 to 64).
+- `camo_set`, `camos`: camo sets ([Camos](#camos)).
+- `offline_unlock` (default `false`): opens Create-a-Class in split screen and System Link ([Offline unlock](#offline-unlock)).
+- `killfeed_*`, `team_color_*` (default stock): kill feed look ([Kill feed](#kill-feed)).
 
 If your options seem to be ignored, look near the top of `codxe.log`: it says whether the file was read, where it
 stopped if the JSON is broken, and which keys it didn't know.
@@ -164,13 +161,12 @@ A weapon pack adds weapons to the game's own Create-a-Class lists. Each pack is 
                  "image": "weapon_type95", "attachments": ["reflex", "silencer"] } ] }
 ```
 
-| Field | Meaning |
-|---|---|
-| `name` | the weapon in `mod.ff`: `iw5_<name>_mp`, with no other `_` |
-| `category` | the class list it joins: `weapon_assault`, `weapon_smg`, `weapon_lmg`, `weapon_sniper`, `weapon_shotgun`, `weapon_pistol`, `weapon_machine_pistol`, `weapon_projectile` |
-| `display`, `image` | its localized name and its Create-a-Class picture |
-| `description`, `stats` | optional: description string and the five stat bars (0 to 100) |
-| `attachments` | optional: up to 11 names from `mp/attachmentTable.csv` |
+- `name`: the weapon in `mod.ff`, `iw5_<name>_mp`, with no other `_`.
+- `category`: the class list it joins: `weapon_assault`, `weapon_smg`, `weapon_lmg`, `weapon_sniper`,
+  `weapon_shotgun`, `weapon_pistol`, `weapon_machine_pistol` or `weapon_projectile`.
+- `display`, `image`: its localized name and its Create-a-Class picture.
+- `description`, `stats` (optional): description string and the five stat bars (0 to 100).
+- `attachments` (optional): up to 11 names from `mp/attachmentTable.csv`.
 
 Packs load only when `codxe.json` names them:
 
@@ -208,11 +204,12 @@ and Xbox Live play is not changed. Known limit: camos and attachments stay locke
 
 ## Kill feed
 
-| Key | Values | What it changes |
-|---|---|---|
-| `killfeed_opacity` | `0.0` to `1.0`, or `"stock"` (default `1.0`) | how solid the kill feed lines are; `iPrintLn` messages share it |
-| `killfeed_friendly_color`, `killfeed_enemy_color`, `killfeed_neutral_color` | `"stock"`, `black`, `red`, `green`, `yellow`, `blue`, `cyan`, `magenta`, `white`, or `"^0"` to `"^7"` | name colours in the kill feed only |
-| `team_color_friendly`, `team_color_enemy` | `"#RRGGBB"` | the team colours everywhere they are used (overhead names too) |
+- `killfeed_opacity` (default `1.0`): how solid the kill feed lines are, `0.0` to `1.0`, or `"stock"` for the game's
+  see-through look. `iPrintLn` messages share it.
+- `killfeed_friendly_color`, `killfeed_enemy_color`, `killfeed_neutral_color`: name colours in the kill feed only:
+  `"stock"`, `black`, `red`, `green`, `yellow`, `blue`, `cyan`, `magenta`, `white`, or `"^0"` to `"^7"`.
+- `team_color_friendly`, `team_color_enemy` (`"#RRGGBB"`): the team colours everywhere they are used, overhead
+  names too.
 
 ```json
 { "killfeed_opacity": 1.0, "killfeed_enemy_color": "red", "team_color_friendly": "#00C0FF" }
@@ -223,8 +220,8 @@ Everything here is drawn on your own screen only. A value that isn't valid keeps
 ## Global Thermonuclear War
 
 `gtnw` is listed in **Alternate game modes**. The mode's script comes in the Starter Pack, in `mods/gtnw/`; it
-loads whether or not that mod is active. Without it the menu says "Not available" and a start is refused in the
-lobby.
+loads whether or not that mod is active. Without it the mode's description in the menu says "Not available", and a
+start is refused in the lobby with the notice "Global Thermonuclear War: not available".
 
 The mode needs a map with a nuke site. Of the stock maps only Terminal has a playable one, so starting it on another
 map is refused in the lobby. `mods/gtnw/mapsites.txt` lists each map with `1` (starts) or `0` (refused), and you can
@@ -233,21 +230,20 @@ their `map.arena` lists it.
 
 ## Dvars
 
-| Dvar | Default | What it does |
-|---|---|---|
-| `cx_drawfps` | 0 | frame-time overlay: frame rate, slow frames, and on the host the server and script times |
-| `cx_drawfps_scripts` | 0 | with `cx_drawfps`, names the script functions that take the most time (in `codxe.log`) |
-| `cx_bot_nosnap` | 1 | the host builds no network snapshots for bots, which never read them |
-| `cx_bot_free_slots` | 1 | a kicked bot's slot is freed, as for a player who leaves |
-| `cx_host_smooth` | 1 | smoother snapshot and clock settings on the console that hosts |
-| `cx_server_core` | 1 | gives the host's server thread a CPU core of its own |
-| `cx_frame_nodelay` | 1 | removes a small delay before each frame (up to 12 ms) |
-| `cx_asset_pools`, `cx_asset_pools_scale` | 1, 1.5 | larger script, rawfile, string table, localize, effect and technique set pools for mods |
-| `cx_preview_unload` | 1 | custom map previews are unloaded during a match, freeing their memory |
-| `cx_material_planner` | 1 | refuses a map and mod combination in the lobby when it would pass the 4704 material limit |
-| `cx_quiet_debuglink` | 1 | keeps the overlay's periodic numbers in `codxe.log` only |
-| `cx_hook_clientframe`, `cx_hook_waitserver`, `cx_hook_botthinks`, `cx_hook_send` | 1 | turn individual measuring hooks off, for narrowing down a problem |
-| `bg_rocketJump`, `bg_rocketJumpScale` | 0, 64 | CoD4-style rocket jumps and their push |
+- `cx_drawfps` (default 0): frame-time overlay: frame rate, slow frames, and on the host the server and script times.
+- `cx_drawfps_scripts` (default 0): with `cx_drawfps`, names the script functions that take the most time (in
+  `codxe.log`).
+- `cx_bot_nosnap` (default 1): the host builds no network snapshots for bots, which never read them.
+- `cx_bot_free_slots` (default 1): a kicked bot's slot is freed, as for a player who leaves.
+- `cx_host_smooth` (default 1): smoother snapshot and clock settings on the console that hosts.
+- `cx_server_core` (default 1): gives the host's server thread a CPU core of its own.
+- `cx_frame_nodelay` (default 1): removes a small delay before each frame (up to 12 ms).
+- `cx_asset_pools`, `cx_asset_pools_scale` (default 1, 1.5): larger script, rawfile, string table, localize, effect
+  and technique set pools for mods.
+- `cx_preview_unload` (default 1): custom map previews are unloaded during a match, freeing their memory.
+- `cx_material_planner` (default 1): refuses a map and mod combination in the lobby when it would pass the 4704
+  material limit.
+- `bg_rocketJump`, `bg_rocketJumpScale` (default 0, 64): CoD4-style rocket jumps and their push.
 
 The settings changed by `cx_host_smooth` and `cx_server_core` are only changed while they still have their
 defaults, so a value you set yourself is kept. With 17 bots, a host runs at 60 fps on average.
@@ -259,15 +255,13 @@ replacement. Without names it dumps the images listed in the active mod's `image
 
 ## GSC functions
 
-| Function | What it does |
-|---|---|
-| `addtestclient([name])` | adds a bot and returns its entity (empty in the retail game) |
-| `openfile(path, mode)` | opens a file in the mod folder; mode `"read"`, `"write"` or `"append"`; returns a handle or 0. Keep files under `scriptdata/`. Up to 8 files open at once |
-| `closefile(handle)` | closes it |
-| `fprintln(handle, text)` | writes a line |
-| `freadln(handle)` | reads the next line, or `undefined` at the end |
-| `cmdexec(command)` | runs a console command (it runs on the same or next frame) |
-| `replacefunc(old, new)` | every call of `old` runs `new` instead, for the rest of the map |
+- `addtestclient([name])`: adds a bot and returns its entity (empty in the retail game).
+- `openfile(path, mode)`: opens a file in the mod folder; mode `"read"`, `"write"` or `"append"`; returns a handle
+  or 0. Keep files under `scriptdata/`. Up to 8 files can be open at once.
+- `closefile(handle)` closes it, `fprintln(handle, text)` writes a line, and `freadln(handle)` reads the next line,
+  or `undefined` at the end.
+- `cmdexec(command)`: runs a console command (on the same or the next frame).
+- `replacefunc(old, new)`: every call of `old` runs `new` instead, for the rest of the map.
 
 `replacefunc` notes: call it from `main()` or `init()`, which run again each map. `new` gets the same `self`,
 arguments and return value. `new` can't call `old` (that call would be redirected too). At most 64 functions can be
@@ -294,26 +288,22 @@ replacefunc( old, new )
 Player methods are called through `getviewmodel`: the first argument names the method, for example
 `self getviewmodel("botaction", "+fire")`.
 
-| Method | What it does |
-|---|---|
-| `setclientflags(flags)`, `getclientflags()` | client flags |
-| `setentityflags(flags)`, `getentityflags()` | entity flags (for example god mode) |
-| `disablebrushcollisionatorigin()` | removes player clip from the brush just below the player |
+- `setclientflags(flags)`, `getclientflags()`: client flags.
+- `setentityflags(flags)`, `getentityflags()`: entity flags (for example god mode).
+- `disablebrushcollisionatorigin()`: removes player clip from the brush just below the player.
 
 ### Bot control
 
 For bots added with `addtestclient`:
 
-| Method | What it does |
-|---|---|
-| `botaction("+fire")` / `botaction("-fire")` | presses or releases a button: `fire`, `ads`, `melee`, `reload`, `sprint`, `frag`, `smoke`, `gostand`, `gocrouch`, `goprone`, `use`, and more |
-| `botmovement(forward, right)` | movement |
-| `botangles(pitch, yaw, roll)` | view angles |
-| `botstop()` | ends scripted control |
-| `botnative()` | version of the fast bot methods below (`2` in this release) |
-| `botcandidates(fov)` | the living players inside the bot's view cone |
-| `botcansee(eye, entnum, tag, ...)` | whether any of the tags of a player can be seen from `eye` |
-| `botlookat(target, time, eye [, velocity])` | turns the bot's view toward a point over `time` seconds |
+- `botaction("+fire")` / `botaction("-fire")`: presses or releases a button: `fire`, `ads`, `melee`, `reload`,
+  `sprint`, `frag`, `smoke`, `gostand`, `gocrouch`, `goprone`, `use`, and more.
+- `botmovement(forward, right)`: movement. `botangles(pitch, yaw, roll)`: view angles. `botstop()`: ends scripted
+  control.
+- `botnative()`: version of the fast bot methods below (`2` in this release).
+- `botcandidates(fov)`: the living players inside the bot's view cone.
+- `botcansee(eye, entnum, tag, ...)`: whether any of the tags of a player can be seen from `eye`.
+- `botlookat(target, time, eye [, velocity])`: turns the bot's view toward a point over `time` seconds.
 
 The fast methods do in native code what Bot Warfare's scripts did with many calls per bot each frame. Scripts
 should check that `botnative()` returns a number before using them.
@@ -328,25 +318,34 @@ problem report. The logs hold no gamertag, XUID, console ID or network address.
 
 Xbox Live sign-in needs free system memory. CodXe IW5 takes none of it, and the log checks it at the main menu. If
 memory is low, a notice asks you to restart the console when sign-in fails. Starting MW3 a second time without a
-reboot leaves about 80 fewer pages free. Sign-in normally still works; if it doesn't, reboot.
+reboot leaves less memory free. Sign-in normally still works; if it doesn't, reboot.
 
 ## Known limits
 
 - At most 16 custom maps are listed: each listed map keeps its preview zone loaded, and the game holds only about
-  32 zones.
-- A match holds at most 4704 materials, and the largest stock maps use nearly all of them, so mods can add only a
-  few dozen there. The material planner refuses a lobby start that would go over. A start that skips the lobby (a
-  map rotation or a map vote) can still hit the game's error.
+  32 zones. Custom maps cannot be used in a map rotation yet.
+- A match holds at most 4704 materials; the largest stock maps leave room for about 20 more. The material planner
+  refuses a lobby start that would go over. A start that skips the lobby (a map rotation or a map vote) can still
+  hit the game's error.
 - New scripts in `mod.ff`: 64 scripts and 384 KB across all mods. Loose `.gscbin` files: at most 64 per launch.
   Loose scripts longer than the stock script were not tested on a console.
 - At most 256 loose images per launch.
-- Weapon packs and camo sets are test features (see above).
+- Technique sets cannot be replaced. Not supported yet: `autoexec.cfg` or `mod.cfg`, loose translation files, and
+  per-map config files and scripts.
+- Weapon packs and camo sets are test features (see above). With a pack weapon, the kill feed shows the picture the
+  pack gives it, often the stock weapon it was made from. Not every attachment of every pack weapon was tried; each
+  pack's README lists them.
+- If system memory is low at the main menu, CodXe IW5 says so once: restart the console if Xbox Live sign-in fails
+  ([Memory](#memory)).
 - After you install a new `codxe.xex`, reboot. CodXe IW5 stays loaded when MW3 exits to the dashboard.
 - After a freeze or a crash, reboot before you start MW3 again.
 - Custom maps and mods were tested on one console. For System Link or a match with other consoles, every console
   needs the same plugin, maps and mods. Nothing is downloaded from the host.
 - Gold and other shiny camos look flat in the two Starter Pack test rooms.
-- Single player, Spec Ops and Xenia Canary are not supported or not tested for this release. The other games CoD Xe
+- A mod with new sounds needs `xma2encode` from the Xbox 360 SDK to encode them; it is not included.
+- Asset types with no console test yet are listed on the [Status](https://xecli.github.io/OpenAssetTools/status/)
+  page.
+- Single player and Spec Ops are not supported. Xenia Canary was not tested for this release. The other games CoD Xe
   supports were not tested on a console for this release; please report problems in them here, not upstream.
 
 ## Development
@@ -355,6 +354,9 @@ reboot leaves about 80 fewer pages free. Sign-in normally still works; if it doe
   `patches`, `pm`, `killfeed`, `gsc`, `bots`, `usermaps`, `overrides`, `newscripts`, `offlineunlock`,
   `custommaps`.
 - **`diagnostics.txt`** (any content) adds detailed menu traces to the debug output.
-- **Command mailbox.** A PC can run console commands over the debug link without a controller. Find the 1024-byte
-  block starting with `CXMB` in the plugin's memory, write the command at offset 12, then set the word at offset 8
-  to 1. The plugin runs it on the next frame and adds 1 to the word at offset 4.
+- **Dvars for narrowing down a problem.** `cx_quiet_debuglink` (default 1) keeps the overlay's periodic numbers in
+  `codxe.log` only. `cx_hook_clientframe`, `cx_hook_waitserver`, `cx_hook_botthinks` and `cx_hook_send` (default 1)
+  turn individual measuring hooks off.
+- **Command mailbox.** A PC can run console commands over the debug link without a controller: in the plugin's
+  memory, find the 1024-byte block that starts with `CXMB`, write the command at offset 12 and set the word at
+  offset 8 to 1. The plugin runs it on the next frame and adds 1 to the word at offset 4.
