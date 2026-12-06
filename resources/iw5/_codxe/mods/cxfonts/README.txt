@@ -15,8 +15,8 @@ Starter Pack's codxe.json does this):
 or as the active mod:
     { "active_mod": "cxfonts" }
 
-It adds 10 font materials to every match. See "Materials" under the mod
-folder section of docs/iw5.md.
+It adds 10 font materials to every match. See "Known limits" in docs/iw5.md
+(4704 materials per match).
 
 Credits
 -------
@@ -24,7 +24,6 @@ Credits
 
 Fixes
 -----
-- v1.0.0: HUD, script and objective text was about a fifth smaller than
-  stock on a TV. Cause: the three HUD fonts were drawn at 0.8 of their size,
-  as the menu fonts are. Fix: hudSmallFont, hudBigFont and objectiveFont are
-  drawn at full size.
+- v1.0.0: HUD and objective text was smaller than stock. Cause: the three
+  HUD fonts were drawn smaller, as the menu fonts are. Fix: they are drawn at
+  full size.

@@ -59,7 +59,7 @@ and for modders who build maps and mods for it with [OpenAssetTools IW5 Xbox 360
 
 - **Console:** an Xbox 360 that runs unsigned code (RGH, JTAG or a development kit) with a dashboard that loads
   plugins from `launch.ini`. [Xenia Canary](https://github.com/xenia-canary/xenia-canary) with plugins enabled may work
-  but was not tested for this release.
+  but was not tried for this release.
 - **Game:** Call of Duty: Modern Warfare 3 with **title update 24** (TU24). The update is in the release zip
   ([Installing title updates](docs/title-updates.md)).
 - **Mode:** multiplayer (Private Match, System Link, Split Screen). Single player and Spec Ops are not supported.
@@ -109,8 +109,8 @@ theme, smoother hosting with bots, larger asset pools, the material planner, and
 The changes outside the MW3 module and notes for merging are in [docs/iw5-upstream.md](docs/iw5-upstream.md).
 
 The other games in upstream's [README.upstream.md](README.upstream.md) (Call of Duty 2, 3 and 4, Quantum of Solace,
-World at War, Modern Warfare 2 and Black Ops) are built from the same source and are in the same plugin, but only
-Modern Warfare 3 multiplayer was tested on a console for this release.
+World at War, Modern Warfare 2 and Black Ops) are built from the same source and are in the same plugin, but were
+not tried on a console for this release.
 
 ## Features
 
@@ -144,7 +144,7 @@ A separate zip on the same release with optional content: the Global Thermonucle
 menu fonts (`mods/cxfonts`, redrawn menu and HUD fonts with Xbox button icons), the CodXe IW5 menu theme, a menu
 background and promo panel picture, two small test rooms for mods and bots (`usermaps/mp_testroom` and
 `usermaps/mp_testroom2`: Free-for-all, Team Deathmatch and Kill Confirmed), 20 example mods
-with their source and the modding tools (one for each type of mod tested on a console: icons, sounds, animations,
+with their source and the modding tools (one for each type of mod: icons, sounds, animations,
 menus, effects, a new weapon, player models and more; each is off until you add it to `base_mods`), and a `codxe.json`
 that turns on the theme and fonts. Each part can be removed on its own. See
 [Installation / folder layout](docs/iw5.md#installation--folder-layout).
@@ -165,7 +165,7 @@ that turns on the theme and fonts. Each part can be removed on its own. See
 
 ## Known limits
 
-- MW3 multiplayer with title update 24 only. Xenia Canary was not tested for this release.
+- MW3 multiplayer with title update 24 only. Xenia Canary was not tried for this release.
 - After you install a new `codxe.xex`, reboot the console: the plugin stays loaded when MW3 exits to the dashboard.
 - In System Link or a Private Match, every console needs CodXe IW5 and the same maps and mods. Nothing is downloaded
   from the host.

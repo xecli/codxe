@@ -13,15 +13,15 @@ LICENSE, LICENSES/
 
 The archive holds no mods, no maps and no menu theme: `_codxe\games\iw5\mods\` and `images\` are empty apart from
 a README in `images\`, `usermaps\` holds only a README, and the menus keep the stock look. Optional content (Global
-Thermonuclear War, the menu fonts, the CodXe IW5 menu theme and background, two test rooms and 20 example mods with source) comes in the separate
-Starter Pack zip: copy its `_codxe` folder into the game folder (for example `Hdd:\Games\Modern Warfare 3\`) and
-merge it with the `_codxe` folder there. Its `codxe.json` replaces yours.
+Thermonuclear War, the menu fonts, the CodXe IW5 menu theme and background, two test rooms and 20 example mods with
+source) comes in the separate Starter Pack zip: copy its `_codxe` folder into the game folder (for example
+`Hdd:\Games\Modern Warfare 3\`) and merge it with the `_codxe` folder there. Its `codxe.json` replaces yours.
 
 ## Requirements
 
 - Title update 24 (TU24) installed. See [Installing title updates](title-updates.md); the file is in
   `title-updates/iw5/TU24`.
-- An Xbox 360 capable of running unsigned code, or Xenia Canary (not tested for this release).
+- An Xbox 360 capable of running unsigned code, or Xenia Canary (not tried for this release).
 - Before you sign in to Xbox Live with it, read [Xbox Live and recovery](#xbox-live-and-recovery).
 
 ## Xbox 360
@@ -43,7 +43,7 @@ merge it with the `_codxe` folder there. Its `codxe.json` replaces yours.
 
 ## Xenia Canary
 
-Xenia Canary was not tested for this release.
+Xenia Canary was not tried for this release.
 
 1. Enable plugins in `xenia.config.toml`:
 
@@ -66,8 +66,7 @@ From an earlier CodXe IW5 or from upstream CoD Xe:
    folders stay.
 3. Restart the console. The plugin stays loaded across games, so a new `codxe.xex` is used only after a restart.
 4. Mods made for upstream CoD Xe that add loose `.gscbin` scripts still load ([Mod folder](iw5.md#mod-folder)).
-   Upstream's `codjumper` mod is not included, but it was tested on a console with this release: save, load and UFO
-   mode work.
+   Upstream's `codjumper` mod is not included, but it works with this release: save, load and UFO mode.
 5. The Starter Pack replaces `codxe.json`. Back yours up before you copy the pack, and add your lines back afterwards.
 
 ## First run

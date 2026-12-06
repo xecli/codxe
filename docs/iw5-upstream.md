@@ -17,25 +17,24 @@ work below. The user side is in [iw5.md](iw5.md).
 
 ## Performance: hosting with bots
 
-Measured on a console hosting a Private Match on Seatown with 17 bots. Each change has its own dvar and is on by
-default, so any one can be turned off to compare.
+Each change has its own dvar and is on by default, so any one can be turned off to compare.
 
 - **No snapshots for bots** (`cx_bot_nosnap`). The server built, compressed and sent a snapshot to every bot each
   frame, and bots never read them. With 17 bots that was most of the send phase of every server frame.
 - **Server thread on its own core** (`cx_server_core`). TU24 runs the server thread on the same core as the
-  renderer's third worker. Parking that worker while hosting took the server frame from 41-57 ms to 36-42 ms.
+  renderer's third worker. That worker is parked while hosting, which shortens the server frame.
 - **Native bot methods** (GSC). `botcandidates`, `botcansee` and `botlookat` do the target search, visibility test
   and aim steps that Bot Warfare did with many script calls per bot each frame.
 - **Host network settings** (`cx_host_smooth`). The host's own client gets a snapshot every server frame instead of
   every second one, with a larger time buffer, only while the settings still have their defaults.
-- **No late-start delay** (`cx_frame_nodelay`). The frame wait could hold the main thread up to 12 ms to line up with
-  the swap, so a slightly longer frame missed the next vertical blank.
+- **No late-start delay** (`cx_frame_nodelay`). The frame wait could hold the main thread to line up with the swap,
+  so a slightly longer frame missed the next vertical blank.
 - **Kicked bot slots freed** (`cx_bot_free_slots`). Kicked bots kept their slots for good, so new bots found no room.
-- **Quiet debug output** (`cx_quiet_debuglink`). Printing periodic numbers to the debug output cost a 60-90 ms frame
-  each time a debugger was attached.
+- **Quiet debug output** (`cx_quiet_debuglink`). With a debugger attached, each periodic print to the debug output
+  cost a long frame.
 
-Result: 60 fps on average while hosting 17 bots, with single frames of 20 to 30 ms. `cx_drawfps` shows the server
-and client numbers, so you can check the effect of each switch yourself.
+Result: 60 fps on average while hosting 17 bots. `cx_drawfps` shows the server and client numbers, so you can check
+the effect of each switch yourself.
 
 ## Changes outside the MW3 module
 
@@ -61,15 +60,15 @@ and client numbers, so you can check the effect of each switch yourself.
 
 **System memory and Xbox Live.** The plugin's image stays loaded from boot, and anything it allocates at start
 comes from the system pool. Xbox Live sign-in, the guide and the profile pages need that pool too. At the MW3 main
-menu, sign-in failed with `d0000017` when fewer than about 150 pages were free, and opening the profile in the guide
-could shut the console down. That is why CodXe IW5 takes nothing from the system pool. Its large buffers come from
-the title's own memory, and `tools/iw5/check-live-safety.py` keeps the image size and allocation calls in check.
-This applies to every game the plugin supports.
+menu, sign-in failed when that pool ran low, and opening the profile in the guide could shut the console down. That
+is why CodXe IW5 takes nothing from the system pool. Its large buffers come from the title's own memory, and
+`tools/iw5/check-live-safety.py` keeps the image size and allocation calls in check. This applies to every game the
+plugin supports.
 
 **The plugin stays loaded across titles.** When MW3 exits to the dashboard, CodXe stays loaded, so a new
 `codxe.xex` is only used after a reboot. Game threads are stopped wherever they are at title exit, sometimes inside
 a hooked function, so teardown can't wait for them to leave. CodXe IW5 resets its state once the threads stop
-moving. A relaunch without a reboot also starts with about 80 fewer free system pages.
+moving. A relaunch without a reboot also starts with less free system memory.
 
 **Asset pools.** The script, rawfile, string table, localize, effect and technique set pools can grow at runtime.
 The game only reaches their entries through the free list. The material, image, xmodel and pixel shader pools
@@ -88,4 +87,4 @@ safe.
 
 Upstream has moved on since `8b96893`. Its later work, including game code in separate XEX modules, build files
 under `projects/`, mod and usermap metadata, sound packs and an MW3 split-screen change (#286), is not in this
-release. The release was tested on its own base, and merging upstream's newer work is planned after the release.
+release. Merging upstream's newer work is planned after the release.

@@ -192,7 +192,7 @@ Pack weapons use the camo menu like stock weapons and must carry their own camo 
 `_camo13`). A camo set changes the camo pictures for every weapon at once. It is a folder under `camos/` with a
 `camos.json` and, per camo, the pattern (`weapon_camo_<camo>.dds`, 128x128 DXT1), the menu swatch and the
 Create-a-Class band. `"camo_set": "<set>"` uses it for every camo; `"camos": [...]` picks a set per camo row, with
-`"mw3"` keeping the stock one. Gold always stays stock. Camo sets are not fully tested on a console.
+`"mw3"` keeping the stock one. Gold always stays stock. Camo sets are a test feature.
 
 Stock pattern names and sizes: [Camo patterns on stock guns](https://xecli.github.io/OpenAssetTools/guide/camo-patterns/).
 
@@ -237,7 +237,7 @@ their `map.arena` lists it.
 - `cx_bot_free_slots` (default 1): a kicked bot's slot is freed, as for a player who leaves.
 - `cx_host_smooth` (default 1): smoother snapshot and clock settings on the console that hosts.
 - `cx_server_core` (default 1): gives the host's server thread a CPU core of its own.
-- `cx_frame_nodelay` (default 1): removes a small delay before each frame (up to 12 ms).
+- `cx_frame_nodelay` (default 1): removes a small delay before each frame.
 - `cx_asset_pools`, `cx_asset_pools_scale` (default 1, 1.5): larger script, rawfile, string table, localize, effect
   and technique set pools for mods.
 - `cx_preview_unload` (default 1): custom map previews are unloaded during a match, freeing their memory.
@@ -328,7 +328,7 @@ reboot leaves less memory free. Sign-in normally still works; if it doesn't, reb
   refuses a lobby start that would go over. A start that skips the lobby (a map rotation or a map vote) can still
   hit the game's error.
 - New scripts in `mod.ff`: 64 scripts and 384 KB across all mods. Loose `.gscbin` files: at most 64 per launch.
-  Loose scripts longer than the stock script were not tested on a console.
+  Not tried on a console yet: a loose script longer than the stock script it replaces.
 - At most 256 loose images per launch.
 - Technique sets cannot be replaced. Not supported yet: `autoexec.cfg` or `mod.cfg`, loose translation files, and
   per-map config files and scripts.
@@ -339,20 +339,20 @@ reboot leaves less memory free. Sign-in normally still works; if it doesn't, reb
   ([Memory](#memory)).
 - After you install a new `codxe.xex`, reboot. CodXe IW5 stays loaded when MW3 exits to the dashboard.
 - After a freeze or a crash, reboot before you start MW3 again.
-- Custom maps and mods were tested on one console. For System Link or a match with other consoles, every console
-  needs the same plugin, maps and mods. Nothing is downloaded from the host.
+- For System Link or a match with other consoles, every console needs the same plugin, maps and mods. Nothing is
+  downloaded from the host.
 - Gold and other shiny camos look flat in the two Starter Pack test rooms.
 - A mod with new sounds needs `xma2encode` from the Xbox 360 SDK to encode them; it is not included.
-- Asset types with no console test yet are listed on the [Status](https://xecli.github.io/OpenAssetTools/status/)
-  page.
-- Single player and Spec Ops are not supported. Xenia Canary was not tested for this release. The other games CoD Xe
-  supports were not tested on a console for this release; please report problems in them here, not upstream.
+- Asset types not tried on a console yet are listed on the
+  [Status](https://xecli.github.io/OpenAssetTools/status/) page.
+- Single player and Spec Ops are not supported. Xenia Canary and the other games CoD Xe supports were not tried for
+  this release; please report problems in them here, not upstream.
 
 ## Development
 
 - **`modules_off.txt`** leaves features out of the next launch, to narrow down a problem: `events`, `branding`,
   `patches`, `pm`, `killfeed`, `gsc`, `bots`, `usermaps`, `overrides`, `newscripts`, `offlineunlock`,
-  `custommaps`.
+  `custommaps`. A `mod.ff` needs `usermaps`, `overrides`, `newscripts` and `gsc`.
 - **`diagnostics.txt`** (any content) adds detailed menu traces to the debug output.
 - **Dvars for narrowing down a problem.** `cx_quiet_debuglink` (default 1) keeps the overlay's periodic numbers in
   `codxe.log` only. `cx_hook_clientframe`, `cx_hook_waitserver`, `cx_hook_botthinks` and `cx_hook_send` (default 1)
