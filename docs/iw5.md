@@ -208,11 +208,12 @@ A weapon pack adds weapons to the game's own Create-a-Class lists. Each pack is 
                  "image": "weapon_type95", "attachments": ["reflex", "silencer"] } ] }
 ```
 
-- `name`: the weapon in `mod.ff`, `iw5_<name>_mp`, with no other `_`.
+- `name`: the weapon in `mod.ff`, `iw5_<name>_mp`, with no other `_`. A name the game already has is refused.
 - `category`: the class list it joins: `weapon_assault`, `weapon_smg`, `weapon_lmg`, `weapon_sniper`,
   `weapon_shotgun`, `weapon_pistol`, `weapon_machine_pistol` or `weapon_projectile`.
 - `display`, `image`: its localized name and its Create-a-Class picture.
-- `description`, `stats` (optional): description string and the five stat bars (0 to 100).
+- `description`, `stats` (optional): description string and the five stat bars (accuracy, damage, range, fire rate,
+  mobility, 0 to 100). Without them the weapon shows those of the first weapon in its list.
 - `attachments` (optional): up to 11 names from `mp/attachmentTable.csv`.
 
 Packs load only when `codxe.json` names them:
@@ -224,7 +225,9 @@ Packs load only when `codxe.json` names them:
 `"<pack>"` turns on a whole pack and `"<pack>/<weapon>"` one weapon; `weapons_off` wins. Without `weapons_on`
 nothing is loaded and the game is unchanged.
 
-- Up to 12 pack weapons can be active at once. A saved class keeps its pack weapon while the pack stays installed.
+- Up to 12 pack weapons can be active at once, and each class list has only a few free places: 1 for assault rifles,
+  5 to 7 for the others. The log lists the active weapons and says why any other was left out.
+- A saved class keeps its pack weapon while the pack stays installed.
   If you remove a pack, the class shows the category's default weapon. Save such classes with stock weapons
   before you remove a pack.
 - Each pack zone must leave 48 MB of zone memory free for the maps, so two large packs may not both load. The log
@@ -235,19 +238,42 @@ nothing is loaded and the game is unchanged.
 
 ## Camo sets (test feature)
 
-Pack weapons use the camo menu like stock weapons and must carry their own camo variants (`<weapon>_camo01` to
-`_camo13`). A camo set changes the camo pictures for every weapon at once. It is a folder under `camos/` with a
-`camos.json` and, per camo, the pattern (`weapon_camo_<camo>.dds`, 128x128 DXT1), the menu swatch and the
-Create-a-Class band. `"camo_set": "<set>"` uses it for every camo; `"camos": [...]` picks a set per camo row, with
-`"mw3"` keeping the stock one:
+A camo set gives the stock guns new camo patterns: your pictures in place of Classic, Snow, Multi and the others, with
+their names and descriptions, for every weapon at once. It is a folder under `camos/`:
+
+```text
+_codxe/games/iw5/camos/my_set/
+    camos.json
+    weapon_camo_classic.dds            the pattern on the gun: 128 x 128, DXT1, all mip levels
+    weapon_camo_menu_classic_sm.dds    the square swatch in the camo menu: 128 x 128, DXT5
+    weapon_camo_menu_classic.dds       the band behind the weapon in Create-a-Class: 408 x 152, DXT5
+```
+
+`camos.json` has one entry per camo the set replaces: the row of the camo menu, the stock name of that row, and the
+new name and description.
+
+```json
+{ "camos": [ { "row": 1, "camo": "classic", "name": "BASALT", "description": "A grey and charcoal digital pattern." } ] }
+```
+
+The rows and their stock names, in order: 1 `classic`, 2 `snow`, 3 `multi`, 4 `d_urban`, 5 `hex`, 6 `choco`,
+7 `snake`, 8 `blue`, 9 `red`, 10 `autumn`, 11 `gold`, 12 `marine`, 13 `winter`.
+
+Turn a set on in `codxe.json`. `"camo_set"` uses one set for every row it has; `"camos": [...]` picks a set per row,
+in row order, with `"mw3"` keeping the stock camo:
 
 ```json
 { "camo_set": "cx_camos" }
 ```
 
-The Starter Pack's `cx_camos` is a working set of three camos with the script that draws them. Gold always stays stock.
+- Rows the set does not have keep the game's camos, and gold always stays stock: it has no pattern picture.
+- One pattern picture serves every gun, and the game scales it per gun.
+- Classes keep saving the same 13 camos, so nothing in your saved data changes.
+- Offline, camos stay locked, also with `offline_unlock`. A Private Match opens every camo.
+- A weapon pack's weapons use the camo menu like stock weapons, but must carry their own camo variants
+  (`<weapon>_camo01` to `_camo13`).
 
-Stock pattern names and sizes: [Camo patterns on stock guns](https://xecli.github.io/OpenAssetTools/guide/camo-patterns/).
+The Starter Pack's `cx_camos` is a working set of three camos, with the script that draws them.
 
 ## GSC functions
 
