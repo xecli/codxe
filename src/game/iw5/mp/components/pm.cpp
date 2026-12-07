@@ -73,6 +73,28 @@ const CodeWord PROJECT_VELOCITY_CALL[] = {
 };
 const uint32_t BOUNCE_RETURN = 0x820EB51C;
 
+// jump_height. The TU24 jump code never reads the dvar: Jump_Start's caller (0x820DB264), the step height and the
+// above-the-peak test (0x820DA8A0, 0x820DA8F8) and the velocity clamp at the top of a jump (0x820DAAA8) each load the
+// constant 39.0 at 0x82001D6C (the dvar's default), so raising only the jump speed would be clamped back to 39 units.
+// Each lis/lfs pair is pointed at g_jumpHeight once at start instead; g_jumpHeight is 39.0 (the game's own value)
+// unless jump_height differs from it outside a public Xbox LIVE match. 0x82001D6C is in .rdata and is not written.
+struct LoadPair
+{
+    uint32_t address;
+    uint32_t words[1];
+};
+const LoadPair JUMP_HEIGHT_LOADS[] = {
+    {0x820DB264, {0x3D608200}}, {0x820DB270, {0xC02B1D6C}}, // lis r11, 0x8200; lfs f1, 0x1D6C(r11): Jump_Start's height
+    {0x820DA8A0, {0x3D608200}}, {0x820DA8AC, {0xC18B1D6C}}, // lfs f12: Jump_GetStepHeight
+    {0x820DA8F8, {0x3D608200}}, {0x820DA904, {0xC00B1D6C}}, // lfs f0: Jump_IsPlayerAboveMax
+    {0x820DAAC4, {0x3D608200}}, {0x820DAAD0, {0xC00B1D6C}}, // lfs f0: Jump_ClampVelocity
+};
+const float STOCK_JUMP_HEIGHT = 39.0f;
+__declspec(align(4)) volatile float g_jumpHeight = STOCK_JUMP_HEIGHT;
+bool g_jumpLoadsPatched = false;
+const dvar_t *g_jumpHeightDvar = nullptr;
+float g_jumpHeightSeen = STOCK_JUMP_HEIGHT;
+
 typedef void (*PM_ProjectVelocity_t)(const float *velIn, const float *normal, float *velOut);
 
 dvar_t *sv_enableBounces = nullptr;
@@ -184,11 +206,81 @@ bool DvarOn(const dvar_t *dvar)
 }
 
 bool installed = false;
+
+uint32_t HighAdjusted(uint32_t address)
+{
+    return ((address + 0x8000u) >> 16) & 0xFFFFu;
+}
+
+// Points the four loads of the jump height constant at g_jumpHeight. Each lis is written before its lfs and put back
+// after it, so the one moment between the two reads a float inside this plugin's image (checked first), never an
+// unmapped address.
+bool PointJumpLoads(bool ours)
+{
+    const uint32_t target = reinterpret_cast<uint32_t>(&g_jumpHeight);
+    const uint32_t between = (HighAdjusted(target) << 16) + 0x1D6Cu;
+    if (ours && !MmIsAddressValid(reinterpret_cast<void *>(between)))
+    {
+        Log("jump height loads left alone: %08X is not mapped", between);
+        return false;
+    }
+    for (unsigned i = 0; i < ARRAYSIZE(JUMP_HEIGHT_LOADS); i += 2)
+    {
+        const LoadPair &lis = JUMP_HEIGHT_LOADS[i], &lfs = JUMP_HEIGHT_LOADS[i + 1];
+        const uint32_t newLis = (lis.words[0] & 0xFFFF0000u) | HighAdjusted(target);
+        const uint32_t newLfs = (lfs.words[0] & 0xFFFF0000u) | (target & 0xFFFFu);
+        if (ours)
+        {
+            WriteWord(lis.address, newLis);
+            WriteWord(lfs.address, newLfs);
+        }
+        else
+        {
+            WriteWord(lfs.address, lfs.words[0]);
+            WriteWord(lis.address, lis.words[0]);
+        }
+    }
+    return true;
+}
+
+bool JumpLoadsMatch()
+{
+    for (unsigned i = 0; i < ARRAYSIZE(JUMP_HEIGHT_LOADS); ++i)
+    {
+        const uint32_t *code = reinterpret_cast<const uint32_t *>(JUMP_HEIGHT_LOADS[i].address);
+        if (!MmIsAddressValid(const_cast<uint32_t *>(code)) || *code != JUMP_HEIGHT_LOADS[i].words[0])
+        {
+            Log("code check failed at %08X: jump_height keeps the game's 39", JUMP_HEIGHT_LOADS[i].address);
+            return false;
+        }
+    }
+    return true;
+}
+
+void JumpHeightFrame(bool publicMatch)
+{
+    if (!g_jumpLoadsPatched)
+        return;
+    g_jumpHeightDvar = g_jumpHeightDvar ? g_jumpHeightDvar : Dvar_FindMalleableVar("jump_height");
+    if (!g_jumpHeightDvar || g_jumpHeightDvar->type != 1)
+        return;
+    const float wanted = g_jumpHeightDvar->current.value;
+    const float height = !publicMatch && wanted > 0.0f && wanted <= 1000.0f ? wanted : STOCK_JUMP_HEIGHT;
+    if (height != g_jumpHeight)
+        g_jumpHeight = height;
+    if (wanted != g_jumpHeightSeen)
+    {
+        // Also shows whether a script's setdvar reached the dvar at all.
+        g_jumpHeightSeen = wanted;
+        Log("jump_height reads %g: jumps use %g%s", wanted, g_jumpHeight,
+            publicMatch && wanted != STOCK_JUMP_HEIGHT ? " (public Xbox LIVE match: the game's 39)" : "");
+    }
+}
 } // namespace
 
 void PlayerMovementFrame()
 {
-    if (!installed || !sv_enableBounces || !g_bouncesUsable)
+    if (!installed)
         return;
     g_onlinegame = g_onlinegame ? g_onlinegame : Dvar_FindMalleableVar("onlinegame");
     g_privatematch = g_privatematch ? g_privatematch : Dvar_FindMalleableVar("xblive_privatematch");
@@ -196,6 +288,9 @@ void PlayerMovementFrame()
     // dvars read as the custom map menu reads them (PickerClassifySession): onlinegame with xblive_privatematch is a
     // Private Match, onlinegame without it is public matchmaking.
     const bool publicMatch = DvarOn(g_onlinegame) && !DvarOn(g_privatematch);
+    JumpHeightFrame(publicMatch);
+    if (!sv_enableBounces || !g_bouncesUsable)
+        return;
     const bool wantBounces = !publicMatch && DvarOn(sv_enableBounces);
     const bool wantAllAngles = wantBounces && g_allAnglesUsable && DvarOn(sv_allAnglesBounces);
 
@@ -253,6 +348,9 @@ PlayerMovement::PlayerMovement()
         Log("PM_ProjectVelocity is not the TU24 one: sv_allAnglesBounces does nothing");
     if (!g_bouncesUsable)
         Log("not the TU24 PM_StepSlideMove: sv_enableBounces and sv_allAnglesBounces do nothing");
+    g_jumpHeight = STOCK_JUMP_HEIGHT;
+    g_jumpHeightSeen = STOCK_JUMP_HEIGHT;
+    g_jumpLoadsPatched = JumpLoadsMatch() && PointJumpLoads(true);
     installed = true;
 }
 
@@ -264,6 +362,9 @@ PlayerMovement::~PlayerMovement()
         SetBounceWords(false);
     if (g_allAnglesUsable)
         PM_ProjectVelocity_Detour.Remove();
+    if (g_jumpLoadsPatched)
+        PointJumpLoads(false);
+    g_jumpLoadsPatched = false;
     g_allAnglesUsable = false;
     g_stateLogged = false;
     Weapon_RocketLauncher_Fire_Detour.Remove();
