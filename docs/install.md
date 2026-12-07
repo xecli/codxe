@@ -84,8 +84,9 @@ From an earlier CodXe IW5 or from upstream CoD Xe:
    folders stay.
 3. Restart the console. The plugin stays loaded across games, so a new `codxe.xex` is used only after a restart.
 
-Mods made for upstream CoD Xe that add loose `.gscbin` scripts still load. Upstream's `codjumper` mod is not in the
-zip, but it works with this release: save, load and UFO mode.
+Mods made for upstream CoD Xe that add loose `.gscbin` scripts still load. The zip carries CodJumper in
+`mods\codjumper`: set `"active_mod": "codjumper"` in `codxe.json` and start a Team Deathmatch Private Match. Its
+[README](../resources/iw5/_codxe/mods/codjumper/README.md) lists the buttons and the menu.
 
 > [!IMPORTANT]
 > The Starter Pack replaces `codxe.json`. Back yours up before you copy the pack, and add your lines back afterwards.
