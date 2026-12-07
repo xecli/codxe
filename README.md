@@ -59,7 +59,7 @@ Xbox 360 versions of older Call of Duty games.
   Link and Split Screen map lists, with a name, a description and a preview picture.
 - **Load mods.** Scripts, menus, weapons, sounds, images and more, each mod in its own folder. Up to four mods stay
   loaded together, plus one active mod on top.
-- **Play with bots.** [Bot Warfare](https://github.com/xecli/iw5-bot-warfare-xenon) runs as a mod, and a console
+- **Play with bots.** [Bot Warfare SE](https://github.com/xecli/iw5-bot-warfare-xenon) runs as a mod, and a console
   hosting 17 bots runs at 60 fps on average.
 - **Play new modes.** Global Thermonuclear War from the
   [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack), and Gun Game, One in the Chamber and others from the
@@ -148,7 +148,7 @@ The file is read when the game starts, so restart the game after a change. There
 - [Install and upgrade](docs/install.md): Xbox 360, Xenia Canary, upgrading, Xbox Live and recovery, removal.
 - [Troubleshooting](docs/troubleshooting.md): what to check first, what each on-screen notice means, how to report a
   problem.
-- [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack), [Bot Warfare](https://github.com/xecli/iw5-bot-warfare-xenon)
+- [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack), [Bot Warfare SE](https://github.com/xecli/iw5-bot-warfare-xenon)
   and the [script collection](https://github.com/xecli/IW5-Xbox-Script-Collection): the content to add.
 
 **To make mods and maps**
