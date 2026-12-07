@@ -21,7 +21,7 @@ On top of that, this fork adds:
 - `mod.ff` zones: new assets, replaced stock assets, and new scripts that run at every map start;
 - `cmdexec` and `replacefunc` for scripts, and the fast bot methods (`botcandidates`, `botcansee`, `botlookat`);
 - Global Thermonuclear War as a mode, kill feed options, an offline unlock and a menu theme;
-- bounces (`sv_enableBounces`, `sv_allAnglesBounces`), and a larger `codjumper` mod (menu, backflip, save history);
+- bounces (`sv_enableBounces`, `sv_allAnglesBounces`), and a larger `codjumper` mod (menu, g-flip bind, save history);
 - weapon packs and camo sets (test features);
 - a log file per launch that users can send, and on-screen notices for common mistakes;
 - the hosting and bot performance work below.

@@ -1,6 +1,5 @@
 main()
 {
-    precachemodel("tag_origin");
     precacheshader("white");
     initdvars();
     deletehurttriggers();
@@ -58,6 +57,7 @@ initplayeronce()
     self.cj.commands_initialized = false;
     self.cj.menu_open = false;
     self.cj.hud_on = true;
+    self.cj.gflip_on = true;
 }
 
 onPlayerSpawned()
@@ -218,7 +218,7 @@ MonitorCommands()
             ToggleOldschool();
             break;
         case "dpad_left":
-            self Backflip();
+            self Gflip();
             break;
         case "dpad_right":
             self CyclePistol();
@@ -228,43 +228,24 @@ MonitorCommands()
 }
 
 /**
- * Backflip: the player rides a tag_origin model that turns its pitch through 360 degrees while it moves up and back.
+ * G-flip: forces prone while in the air, so the body drops flat and lands prone.
  */
-Backflip()
+Gflip()
 {
-    if (isdefined(self.cj.flipping) || self IsUFO() || self ismantling())
+    if (!self.cj.gflip_on || self isonground() || self IsUFO())
         return;
-    self.cj.flipping = true;
+    self setstance("prone");
+    wait 0.05;
+    self setstance("prone");
+}
 
-    velocity = self getvelocity();
-    angles = self getplayerangles();
-    back = anglestoforward((0, angles[1], 0)) * -1;
-    start = self.origin;
-    apex = playerphysicstrace(start, start + (0, 0, 56));
-    end = playerphysicstrace(apex, apex + back * 64);
-
-    rig = spawn("script_model", start);
-    rig setmodel("tag_origin");
-    rig.angles = angles;
-    self playerlinktodelta(rig, "tag_origin", 1, 0, 0, 0, 0);
-    rig rotatepitch(-360, 0.6);
-
-    // 12 steps of 0.05 s: up to the apex in the first half, back along the way down
-    for (i = 1; i <= 12; i++)
-    {
-        if (i <= 6)
-            pos = start + (apex - start) * sin(i * 15);
-        else
-            pos = apex + (end - apex) * ((i - 6) / 6.0);
-        rig moveto(pos, 0.05);
-        wait 0.05;
-    }
-
-    self unlink();
-    self setplayerangles(angles);
-    self setvelocity((velocity[0], velocity[1], 0));
-    rig delete ();
-    self.cj.flipping = undefined;
+ToggleGflip()
+{
+    self.cj.gflip_on = !self.cj.gflip_on;
+    if (self.cj.gflip_on)
+        self iPrintln("G-flip bind [^2ON^7]");
+    else
+        self iPrintln("G-flip bind [^1OFF^7]");
 }
 
 CreateClone()

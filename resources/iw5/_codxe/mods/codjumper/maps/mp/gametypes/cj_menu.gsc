@@ -10,6 +10,7 @@ init()
     AddItem("main", "All-angle bounces", ::ToggleServerDvar, "sv_allAnglesBounces");
     AddItem("main", "Old School Mode", ::OldSchool, undefined);
     AddItem("main", "Speedometer", maps\mp\gametypes\cj::ToggleHUD, undefined);
+    AddItem("main", "G-flip bind", maps\mp\gametypes\cj::ToggleGflip, undefined);
     AddItem("main", "Cycle pistol", ::CyclePistol, undefined);
     AddItem("main", "Clones", ::OpenPage, "clones");
     AddItem("main", "Position bot", ::OpenPage, "bot");
