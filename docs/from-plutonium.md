@@ -78,7 +78,7 @@ console, map_restart                    copy the file, restart the game
 
 - **Custom maps** go in `usermaps\<map>\` with a `map.arena`, and are picked from a **CUSTOM MAPS** row of the map
   list, 16 at most ([Custom map packages](usermaps.md#iw5-multiplayer)).
-- **PC maps do not load**, and there is no converter yet. Today's custom maps are the Starter Pack's two test rooms.
+- **PC maps do not load**, and there is no converter yet. Today's custom map is the Starter Pack's test room.
 - **Map rotation.** Custom maps cannot be in a rotation yet.
 - **New game modes.** Global Thermonuclear War has its own entry in the mode list; other new modes run as script
   mods on top of a stock mode, as in the script collection.

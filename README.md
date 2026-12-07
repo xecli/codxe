@@ -139,7 +139,7 @@ The file is read when the game starts, so restart the game after a change. There
 
 > [!TIP]
 > New here? Install the [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack) next. It turns on the menu
-> theme and fonts, adds Global Thermonuclear War and two small maps, and has 20 example mods to try and to learn from.
+> theme and fonts, adds Global Thermonuclear War and a small test map, and has 22 example mods to try and to learn from.
 
 ## Where to go next
 
