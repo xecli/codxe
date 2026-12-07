@@ -1875,6 +1875,7 @@ union DvarValue
 
 enum DvarFlags : unsigned __int16
 {
+    DVAR_FLAG_REPLICATED = 0x8, // sent to the clients by the host (the game's own jump_* dvars carry it)
     DVAR_FLAG_SERVERINFO = 0x10,
 };
 

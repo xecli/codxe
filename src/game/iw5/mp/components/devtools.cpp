@@ -2,6 +2,7 @@
 #include "common/log.h"
 #include "devtools.h"
 #include "offline_unlock.h"
+#include "pm.h"
 #include "killfeed.h"
 
 namespace iw5
@@ -612,6 +613,7 @@ void SCR_DrawScreenField_Hook(int localClientNum, int refreshedUI)
         FramePacingFrame();
         ServerHooksFrame();
         OfflineUnlockFrame();
+        PlayerMovementFrame();
         KillfeedFrame();
         ClientSplitFrame(overlayOn);
         g_server_lines = ServerStatsFrame(overlayOn, g_server_line, SERVER_LINES);

@@ -14,5 +14,9 @@ class PlayerMovement : public Module
 
     static void OnDvarInit();
 };
+
+// Once per drawn frame (first view, main thread): turns bounces on or off from sv_enableBounces and
+// sv_allAnglesBounces, never on Xbox LIVE.
+void PlayerMovementFrame();
 } // namespace mp
 } // namespace iw5
