@@ -52,6 +52,7 @@ gentity_s *Weapon_RocketLauncher_Fire_Hook(gentity_s *ent, const Weapon *weapon,
 // it (lengthScale >= 1, newZ >= 0, velIn[2] <= 0: the blelr at 0x820E24A8). All-angle bounces project in that case
 // too, as IW4x's bg_bouncesAllAngles does. The routine is also called by the walk and jump code, so the change is
 // made for the bounce call only (return address 0x820EB51C) and only while bounces are on.
+// Neither is ever on in a public Xbox LIVE match (PlayerMovementFrame).
 struct CodeWord
 {
     uint32_t address;
@@ -191,9 +192,11 @@ void PlayerMovementFrame()
         return;
     g_onlinegame = g_onlinegame ? g_onlinegame : Dvar_FindMalleableVar("onlinegame");
     g_privatematch = g_privatematch ? g_privatematch : Dvar_FindMalleableVar("xblive_privatematch");
-    // Xbox LIVE (public matches and Private Match): never. The game's own mode dvars, as the offline unlock reads them.
-    const bool live = DvarOn(g_onlinegame) || DvarOn(g_privatematch);
-    const bool wantBounces = !live && DvarOn(sv_enableBounces);
+    // Public Xbox LIVE matchmaking: never. Private Match, System Link and split screen are allowed. The game's mode
+    // dvars read as the custom map menu reads them (PickerClassifySession): onlinegame with xblive_privatematch is a
+    // Private Match, onlinegame without it is public matchmaking.
+    const bool publicMatch = DvarOn(g_onlinegame) && !DvarOn(g_privatematch);
+    const bool wantBounces = !publicMatch && DvarOn(sv_enableBounces);
     const bool wantAllAngles = wantBounces && g_allAnglesUsable && DvarOn(sv_allAnglesBounces);
 
     if (g_stateLogged && wantBounces == g_bouncesOn && wantAllAngles == (g_allAnglesOn != 0))
@@ -205,8 +208,8 @@ void PlayerMovementFrame()
         return;
     if (g_bouncesOn)
         Log("bounces on%s", g_allAnglesOn ? ", all angles" : "");
-    else if (live && (DvarOn(sv_enableBounces) || DvarOn(sv_allAnglesBounces)))
-        Log("bounces off: Xbox LIVE (onlinegame or xblive_privatematch is set); the dvars are ignored there");
+    else if (publicMatch && (DvarOn(sv_enableBounces) || DvarOn(sv_allAnglesBounces)))
+        Log("bounces off: public Xbox LIVE match (onlinegame without xblive_privatematch); the dvars are ignored there");
     else if (g_stateLogged)
         Log("bounces off, the game's own code is back");
     g_stateLogged = true;
@@ -223,7 +226,7 @@ void PlayerMovement::OnDvarInit()
     // its own code the same way the host's does. Bool dvars: "2" (double bounces on the PC servers) turns them on as
     // single bounces.
     sv_enableBounces = Dvar_RegisterBool("sv_enableBounces", false, DVAR_FLAG_REPLICATED,
-                                         "Bounces off slopes (System Link and split screen only, never Xbox LIVE)");
+                                         "Bounces off slopes (never in public Xbox LIVE matches)");
     sv_allAnglesBounces = Dvar_RegisterBool("sv_allAnglesBounces", false, DVAR_FLAG_REPLICATED,
                                             "Bounces at every angle while sv_enableBounces is on");
 }
@@ -240,7 +243,7 @@ PlayerMovement::PlayerMovement()
         WordsMatch(PROJECT_VELOCITY_CALL, ARRAYSIZE(PROJECT_VELOCITY_CALL), 0))
     {
         // Installed before any match runs pmove; it calls the game's routine unchanged unless all-angle bounces are
-        // on outside Xbox LIVE and the caller is the bounce.
+        // on outside a public Xbox LIVE match and the caller is the bounce.
         PM_ProjectVelocity_Detour =
             Detour(reinterpret_cast<void *>(PROJECT_VELOCITY_ADDRESS), PM_ProjectVelocity_Hook);
         PM_ProjectVelocity_Detour.Install();

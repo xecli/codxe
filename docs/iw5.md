@@ -421,9 +421,9 @@ should check that `botnative()` returns a number before using them.
   material limit.
 - `bg_rocketJump`, `bg_rocketJumpScale` (default 0, 64): CoD4-style rocket jumps and their push.
 - `sv_enableBounces`, `sv_allAnglesBounces` (default 0, 0): bounces off slopes, and bounces at every angle while
-  bounces are on. The host's values reach every System Link player. Both do nothing in Private Match and on Xbox
-  Live. A value of 2 for `sv_enableBounces` (double bounces on some PC servers) works like 1. The `codjumper` mod
-  turns both on.
+  bounces are on. The host's values reach every player in the game. They work in Private Match, System Link and
+  split screen, and do nothing in public Xbox Live matches. A value of 2 for `sv_enableBounces` (double bounces on
+  some PC servers) works like 1. The `codjumper` mod turns both on.
 
 The settings changed by `cx_host_smooth` and `cx_server_core` are only changed while they still have their
 defaults, so a value you set yourself is kept. With 17 bots, a host runs at 60 fps on average.

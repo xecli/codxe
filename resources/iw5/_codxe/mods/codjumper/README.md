@@ -12,7 +12,7 @@ adds bounces, the g-flip bind, the menu, the save history, the position bot and 
 1. Copy the `codjumper` folder to `_codxe\games\iw5\mods\` on the console.
 2. In `_codxe\games\iw5\codxe.json`, set `"active_mod": "codjumper"`. CodJumper then replaces any other active mod,
    Bot Warfare included, until you set the line back.
-3. Start Modern Warfare 3, open System Link (or Private Match, without bounces), choose Team Deathmatch and any
+3. Start Modern Warfare 3, open Private Match (or System Link, or split screen), choose Team Deathmatch and any
    map, and start.
 
 ## Controls (default button layout)
@@ -57,9 +57,9 @@ In the menu (you stand still while it is open):
 
 ## Known limits
 
-- Bounces only work in System Link and split screen. In Private Match and anywhere else on Xbox Live they stay off,
-  whatever the settings say; the rest of the mode works there.
-- Bounces need CodXe IW5 on every console in a System Link game; a console without it predicts the old movement and
+- Bounces work in Private Match, System Link and split screen. In public Xbox Live matches they stay off, whatever
+  the settings say.
+- Bounces need CodXe IW5 on every console in the game; a console without it predicts the old movement and
   its player sees small corrections after a bounce.
 - Double bounces (a value of 2 on some PC servers) are not there: 2 works like 1.
 - The g-flip does nothing on the ground or in UFO mode.
