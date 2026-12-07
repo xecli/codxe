@@ -192,6 +192,13 @@ const char *OverridesModFastfilePathAt(unsigned index);
 const char *OverridesModZoneAt(unsigned index);
 // The mod whose mod.ff is the zone of that name, or -1 (also for a mod without a mod.ff).
 int OverridesModOfZone(const char *zone);
+// A light def (type 0x14) or impact fx table (0x1E) as it registers (asset registration hook, database thread, lock
+// held), when one of that name is loaded and <loadedZone> is the zone index of its loaded entry. The game lets a
+// zone loaded with flag 0 (a map zone, ui_mp) replace these two types (sub_821EF038), so a mod's would hold only
+// until the next map: every map zone has its own impact fx table "". True when the loaded one came from a mod's
+// mod.ff and the zone now loading has flag 0: the caller then answers the loaded entry and the zone's copy is not
+// registered, as the game does for an asset it keeps. Logs the mod and zone. No heap.
+bool OverridesKeepModAsset(int type, const char *name, unsigned loadedZone);
 // imagedump: writes each named image to codxe:\dump\images\<name>.dds. names are the command's arguments; with
 // none, the names come from <mod>\imagedump.txt (one per line).
 void OverridesImageDump(OverrideFindAsset find, void *user, const char *const *names, unsigned count);

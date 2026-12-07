@@ -110,7 +110,8 @@ a `/` in their name. As loose files in the mod folder, a mod replaces rawfiles (
 pixels and scripts.
 
 - Rawfiles such as `default_mp.cfg` (no `/`) go in the folder as loose files, not in `mod.ff`.
-- A map's own impact effects and light defs win over a mod's during a match.
+- A mod's impact effects table and light defs stay in use during a match: the game would let the map's own copy
+  replace them, and CodXe keeps the mod's.
 - Through `mod.ff` an image can change size and format; a loose `.dds` must match the stock image.
 - Localized strings in `mod.ff` must be in `<language>/localizedstrings/mod.str`.
 - Stock menus go into `mod.ff` as menu lists. Menus dumped from the game need the Linker's `--menu-permissive`.

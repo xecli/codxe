@@ -484,6 +484,9 @@ void DB_BeginFastfileRead_Hook(int isSigned)
 //
 // A script, rawfile or string table the active mod has a file for takes the mod's data here, before it is registered
 // (the data was prepared when the mod folder was read; nothing is allocated on this path).
+//
+// A light def or impact fx table a mod's mod.ff loaded stays in front of a map zone's copy of the same name
+// (OverridesKeepModAsset).
 Detour DB_LinkXAssetEntry_Detour;
 
 const char *AssetTypeLabel(XAssetType type)
@@ -565,6 +568,24 @@ XAssetEntry *DB_LinkXAssetEntry_Hook(XAssetType type, XAssetHeader *header)
     }
     if (type == ASSET_TYPE_MAP_ENTS && header && header->data)
         OverridesNoteMapEnts(header->data); // logs whether the map has a nuke site while gtnw is offered
+    if ((type == ASSET_TYPE_LIGHT_DEF || type == ASSET_TYPE_IMPACT_FX) && header && header->data)
+    {
+        // A map zone (or ui_mp) would replace a mod's light def or impact fx table of the same name when its load
+        // ends (the game's allow list passes these two types for a flag-0 load): the mod's is kept in front instead,
+        // as the game keeps an asset it does not let a zone replace. The zone's copy stays unused in its memory.
+        XAsset kept;
+        kept.type = type;
+        kept.header = *header;
+        const char *keptName = DB_GetXAssetName(&kept);
+        XAssetEntry *const existing =
+            keptName && keptName[0] != ',' ? DB_FindXAssetEntry(type, keptName) : nullptr;
+        if (existing && existing->asset.header.data && existing->asset.header.data != header->data &&
+            OverridesKeepModAsset(type, keptName, existing->zoneIndex))
+        {
+            *header = existing->asset.header;
+            return existing;
+        }
+    }
     if ((type == ASSET_TYPE_RAWFILE || type == ASSET_TYPE_STRINGTABLE) && header && header->data)
     {
         // A rawfile or string table of any zone with a file in the active mod takes the mod's data before it is

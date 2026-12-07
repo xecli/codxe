@@ -30,6 +30,8 @@ const int TYPE_SCRIPTFILE = 0x25;
 const int TYPE_STRUCTURED_DATA_DEF = 0x28;
 const int TYPE_MAP_ENTS = 0x11;
 const int TYPE_LOCALIZE = 0x19;
+const int TYPE_LIGHT_DEF = 0x14;
+const int TYPE_IMPACT_FX = 0x1E;
 
 const unsigned MAX_RAWFILES = 64;
 const unsigned MAX_STRING_TABLES = 32;
@@ -354,6 +356,7 @@ ScriptOverride g_scripts[MAX_SCRIPTS];
 // Longer and new scripts in the game's script memory (defined with OverridesServeScript).
 void ResetScriptPlacement();
 void CheckScriptMemoryCode();
+void CheckKeepModCode();
 unsigned g_scriptServed = 0;
 unsigned g_scriptCheckLines = 0; // lines OverridesScriptCheck has logged this launch
 // Global Thermonuclear War, the one mode this module adds. It ships as the mod folder mods\gtnw, its files at their
@@ -3980,6 +3983,7 @@ Overrides::Overrides()
 #endif
     if (g_scriptServed)
         CheckScriptMemoryCode();
+    CheckKeepModCode();
     ReadMapSites();
     InstallGtnwSiteCheck();
     CamoSetRead();
@@ -4383,6 +4387,20 @@ const uint32_t CONNECTION_ACTIVE = 10;  // the client's connection state once it
 const char MAP_SCRIPT_PREFIX[] = "maps/mp/mp_";
 
 bool g_scriptMemoryChecked = false; // SCRIPT_MEMORY_CODE matched (constructor)
+// The zone load's replace flag (sub_821F30A8 sets it from the load's mode, 1 only for mode 1; sub_821F2F38 clears
+// it): with 0 the registration (sub_821EF3F0) lets a zone replace a loaded asset only for the types its allow list
+// (sub_821EF038) passes, light defs and impact fx, queued in g_copyInfo (sub_821EE8B8) and copied when the load ends.
+const volatile int *const LOAD_REPLACE_FLAG = reinterpret_cast<const volatile int *>(0x82A3BA2C);
+const ScriptCodeCheck KEEP_MOD_CODE[] = {
+    // the allow list: lis r11, 0x82A4; mr r10, r4; lwz r11, -0x45D4(r11); cmplwi r11, 0; bne; cmpwi r3, 0x14; beq;
+    // cmpwi r3, 0x1E
+    {0x821EF038, {0x3D6082A4, 0x7C8A2378, 0x816BBA2C, 0x2B0B0000, 0x409A0020, 0x2F030014, 0x419A0010, 0x2F03001E}, 8},
+    // the registration reads the loading zone's index at 0x82A3BA24 and zone records of 0x8C bytes:
+    // lwz r11, 0(r29); mulli r10, r9, 0x8C; addi r9, r28, 0x4C; mulli r8, r11, 0x8C
+    {0x821EF64C, {0x817D0000, 0x1D49008C, 0x393C004C, 0x1D0B008C}, 4},
+};
+bool g_keepModChecked = false; // KEEP_MOD_CODE matched (constructor)
+unsigned g_keepModLines = 0;   // lines OverridesKeepModAsset has logged this launch
 // The first map script of the launch has registered: the zones that stay are all loaded by then.
 volatile LONG g_mapScriptSeen = 0;
 // The script arena: script memory CodXe takes once per launch while a class 1 zone is loading, for the .gscbin files
@@ -4662,6 +4680,25 @@ bool ScriptCodeExpected()
 void CheckScriptMemoryCode()
 {
     g_scriptMemoryChecked = ScriptCodeExpected();
+}
+// Constructor, when a mod has a mod.ff: OverridesKeepModAsset reads the replace flag and zone records only when the
+// game's code is the TU24 code.
+void CheckKeepModCode()
+{
+    g_keepModLines = 0;
+    g_keepModChecked = false;
+    for (unsigned i = 0; i < ARRAYSIZE(KEEP_MOD_CODE); ++i)
+    {
+        const uint32_t *const code = reinterpret_cast<const uint32_t *>(KEEP_MOD_CODE[i].address);
+        for (unsigned k = 0; k < KEEP_MOD_CODE[i].count; ++k)
+            if (code[k] != KEEP_MOD_CODE[i].words[k])
+            {
+                Log("mod.ff: unexpected code at %08X; a map zone's light defs and impact fx table replace a mod's",
+                    static_cast<unsigned>(KEEP_MOD_CODE[i].address));
+                return;
+            }
+    }
+    g_keepModChecked = true;
 }
 
 void ResetScriptPlacement()
@@ -5748,6 +5785,42 @@ int OverridesModOfZone(const char *zone)
         if (g_mods[i].fastfile[0] && _stricmp(g_mods[i].zone, zone) == 0)
             return static_cast<int>(i);
     return -1;
+}
+
+namespace
+{
+const char *ZoneRecordName(unsigned index)
+{
+    return reinterpret_cast<const char *>(ZONE_RECORDS + index * ZONE_RECORD_BYTES + ZONE_RECORD_NAME);
+}
+} // namespace
+
+bool OverridesKeepModAsset(int type, const char *name, unsigned loadedZone)
+{
+    if (!g_keepModChecked || !name || (type != TYPE_LIGHT_DEF && type != TYPE_IMPACT_FX) || *LOAD_REPLACE_FLAG != 0)
+        return false;
+    const int loading = *LOADING_ZONE_INDEX;
+    if (loadedZone == 0 || loadedZone >= static_cast<unsigned>(ZONE_RECORD_LIMIT) || loading <= 0 ||
+        loading >= ZONE_RECORD_LIMIT || static_cast<unsigned>(loading) == loadedZone)
+        return false;
+    char zone[65];
+    Copy(zone, sizeof(zone), ZoneRecordName(loadedZone));
+    const int mod = OverridesModOfZone(zone);
+    if (mod < 0)
+        return false;
+    if (g_keepModLines < 64u)
+    {
+        ++g_keepModLines;
+        char loadingName[65];
+        Copy(loadingName, sizeof(loadingName), ZoneRecordName(static_cast<unsigned>(loading)));
+        if (type == TYPE_IMPACT_FX)
+            codxe_log::Print("[codxe][IW5][Overrides] impact fx table \"%s\" from %s kept over the copy of zone %s\n",
+                             name, OverridesModNameAt(static_cast<unsigned>(mod)), loadingName);
+        else
+            codxe_log::Print("[codxe][IW5][Overrides] light def %s from %s kept over the copy of zone %s\n", name,
+                             OverridesModNameAt(static_cast<unsigned>(mod)), loadingName);
+    }
+    return true;
 }
 
 namespace
