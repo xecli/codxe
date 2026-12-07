@@ -1245,7 +1245,7 @@ std::uint32_t PickerIotdDvar()
         return 0u;
     return dvar;
 }
-// Diagnostic for the GSC test mods: the 322 test sets dvar codxe_gsc_test; the war tests set
+// Diagnostic for loose-script test mods: a test mod can set dvar codxe_gsc_test, and a war test can set
 // scr_war_roundswitch to 3 where the stock script sets 0. Each new value is logged (a string dvar as text, another
 // type as its first value word). Once per map load (the connection reaching 10, in game) the names are logged
 // whatever they hold, "not found" included, with the dvar's address, so the log says which step fails.

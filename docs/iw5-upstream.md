@@ -66,16 +66,16 @@ the effect of each switch yourself.
   buffer.
 - `src/plugin_manager.cpp`, `dllmain.cpp`: teardown order, and a log line when CodXe leaves the title loader.
 - `codxe.vcxproj`, `build.py`: the MW3 sources, release packaging, and no build paths in the shipped plugin.
-- `tools/iw5/`: host-side tests and `check-live-safety.py` (see the memory note below).
+- `tools/iw5/generate-custom-maps-data.py`: writes the generated custom maps menu headers from
+  `resources/iw5/custom_maps`.
 
 ## Notes for the upstream maintainer
 
 **System memory and Xbox Live.** The plugin's image stays loaded from boot, and anything it allocates at start
 comes from the system pool. Xbox Live sign-in, the guide and the profile pages need that pool too. At the MW3 main
 menu, sign-in failed when that pool ran low, and opening the profile in the guide could shut the console down. That
-is why CodXe IW5 takes nothing from the system pool. Its large buffers come from the title's own memory, and
-`tools/iw5/check-live-safety.py` keeps the image size and allocation calls in check. This applies to every game the
-plugin supports.
+is why CodXe IW5 takes nothing from the system pool. Its large buffers come from the title's own memory, so keep the
+plugin image small and new allocations out of the system pool. This applies to every game the plugin supports.
 
 **The plugin stays loaded across titles.** When MW3 exits to the dashboard, CodXe stays loaded, so a new
 `codxe.xex` is only used after a reboot. Game threads are stopped wherever they are at title exit, sometimes inside

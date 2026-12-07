@@ -68,8 +68,7 @@ void WeaponPacksResetSystemPagesLow();
 // So: CodXe's start may take at most CODXE_LIVE_INIT_MAX_PAGES. At the first main menu of a launch the verdict is
 // "ok" with CODXE_LIVE_FLOOR_PAGES free (the comfortable level), "low" from CODXE_LIVE_RISK_PAGES up (logged only:
 // the usual figure after a relaunch without a reboot), and "FAILED" below it or when the start took too much: then
-// the player is also told once to restart the console if sign-in fails. tools/iw5/check-live-safety.py reads the
-// same lines from a console log.
+// the player is also told once to restart the console if sign-in fails.
 const unsigned CODXE_LIVE_INIT_MAX_PAGES = 8, CODXE_LIVE_FLOOR_PAGES = 280, CODXE_LIVE_RISK_PAGES = 150;
 // At the end of the plugin's start (its constructor's thread): what the start took from the system pool.
 void WeaponPacksLiveCheckStart(unsigned before, unsigned after);

@@ -4228,7 +4228,7 @@ bool MapImageCovers(const ImageAsset *asset)
 }
 } // namespace
 
-// hook-path begin (usermaps.cpp's asset registration hook calls this; check-usermaps-hook-alloc.py)
+// hook-path begin (usermaps.cpp's asset registration hook calls this; no heap use until hook-path end)
 void OverridesNoteMapImage(const char *map, const char *name, const void *image, bool loaded)
 {
     unsigned cursor = 0;

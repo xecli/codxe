@@ -28,8 +28,8 @@ const DWORD HASH_BUFFER_SIZE = 4 * 1024; // on the reading thread's stack
 // memory from the plugin's heap: fixed records, fixed path buffers and a hash buffer on the stack. A heap block
 // taken on a title thread can grow that heap into title memory, which the kernel frees when the title
 // exits while the plugin stays loaded; the plugin then faulted inside RtlAllocateHeap on the next launch
-// (MP -> SP -> MP), on the first file open. tools/iw5/check-usermaps-hook-alloc.py keeps
-// the hook path free of heap use.
+// (MP -> SP -> MP), on the first file open. The code between the hook-path begin and end markers (here and
+// in overrides.cpp) must stay free of heap use.
 // hook-path begin
 
 // One fastfile of a usermap as it was found on disk. The entry is refreshed whenever the game
