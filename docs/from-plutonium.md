@@ -86,8 +86,8 @@ console, map_restart                    copy the file, restart the game
   your script sets. `autoexec.cfg` and `mod.cfg` are not supported yet.
 - **Unlocks offline.** Offline the profile is level 1; `"offline_unlock": true` opens Create-a-Class, but camos and
   attachments stay locked. Private Match opens everything itself.
-- **Bots.** [Bot Warfare 2.4.1-XenonSE](https://github.com/xecli/iw5-bot-warfare-xenon) loads as a base mod. Split
-  Screen has no room for bots; use System Link or a Private Match.
+- **Bots.** [Bot Warfare SE](https://github.com/xecli/iw5-bot-warfare-xenon/tree/xenonse) (2.4.1-XenonSE) loads as a
+  base mod. Split Screen has no room for bots; use System Link or a Private Match.
 
 ## Porting a Plutonium script mod, in short
 

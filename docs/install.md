@@ -16,7 +16,8 @@ title-updates/     title updates, TU24 for Modern Warfare 3 among them
 LICENSE, LICENSES/
 ```
 
-The zip is the plugin on its own, with no mods, no maps and no menu theme. Optional content comes in the
+The zip is the plugin with one mode, CodJumper (`mods\codjumper`), and no maps and no menu theme. Optional content
+comes in the
 [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack).
 
 ## Xbox 360
@@ -44,9 +45,11 @@ You need a console that runs unsigned code (RGH, JTAG or a development kit) and 
 
 ## Xenia Canary
 
-Not tried on Xenia Canary yet. The zip carries what upstream CoD Xe uses there:
+Tried on Xenia Canary 02d2cb5 (March 2026): the TU24 file installs, CodXe IW5 loads and its name shows on the
+multiplayer menu. Matches were played on a console only. Steps:
 
-1. Enable plugins in `xenia.config.toml`:
+1. Enable plugins in `xenia-canary.config.toml` (made on the first start, in the Xenia Canary folder or in
+   `Documents\Xenia`):
 
    ```toml
    allow_plugins = true
@@ -55,8 +58,10 @@ Not tried on Xenia Canary yet. The zip carries what upstream CoD Xe uses there:
 
 2. Copy the contents of the zip's `xenia` folder into the Xenia Canary folder, so that
    `plugins\415608CB\plugins.toml` and `plugins\415608CB\_codxe\codxe.xex` exist.
-3. Install the TU24 file with `File` > `Install Content` ([Installing title updates](title-updates.md)).
-4. Start the game.
+3. Install the TU24 file with `File` > `Install Content`: pick `title-updates\iw5\TU24\tu00000002_00000000` from the
+   zip ([Installing title updates](title-updates.md)).
+4. Start the game with `File` > `Open` and the game's `default_mp.xex`. The window title shows `v0.0.24.2` and
+   `[Plugins Loaded]`, and the menu shows `CodXe IW5 v1.0.0` at the top left.
 
 ## Your first options
 

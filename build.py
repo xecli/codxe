@@ -27,9 +27,11 @@ REQUIRED_ZONES = {
 REQUIRED_FILES = {
     "iw5": ("codxe_ui.ff",),
 }
-# Games whose release ships no mods: their mods folder is left empty, and the mods kept under
-# resources/<game>/_codxe/mods are distributed separately (for IW5, in the Starter Pack).
-RELEASE_WITHOUT_MODS = ("iw5",)
+# Games whose release ships only some of the mods kept under resources/<game>/_codxe/mods. The others
+# are distributed separately (for IW5, cxfonts and gtnw are in the Starter Pack).
+RELEASE_MODS = {
+    "iw5": ("codjumper",),
+}
 
 
 def read_git_version():
@@ -45,8 +47,8 @@ def copy_game_data(game, destination):
 
     def ignore(directory, names):
         ignored = set(skip_config(directory, names))
-        if game in RELEASE_WITHOUT_MODS and Path(directory) == source:
-            ignored.add("mods")
+        if game in RELEASE_MODS and Path(directory) == source / "mods":
+            ignored.update(name for name in names if name not in RELEASE_MODS[game])
         return ignored
 
     shutil.copytree(source, destination, ignore=ignore)
@@ -91,10 +93,11 @@ def package():
         extra = [p for p in usermaps.rglob("*") if p.is_file() and p.name != "README.txt"]
         if extra:
             raise RuntimeError(f"A usermaps folder of the release holds files: {extra[:5]}")
-    for game in RELEASE_WITHOUT_MODS:
+    for game, kept in RELEASE_MODS.items():
         for mods in STAGING_DIR.rglob(f"games/{game}/mods"):
-            if any(mods.iterdir()):
-                raise RuntimeError(f"The {game.upper()} mods folder of the release is not empty: {mods}")
+            extra = sorted(p.name for p in mods.iterdir() if p.name not in kept)
+            if extra:
+                raise RuntimeError(f"The {game.upper()} mods folder of the release holds {extra}: {mods}")
 
     shutil.copy2(ROOT / "LICENSE", STAGING_DIR / "LICENSE")
     licenses = STAGING_DIR / "LICENSES"

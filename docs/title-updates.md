@@ -18,7 +18,7 @@ CoD Xe expects the title update listed in the README's supported games table to 
 
 ## Xbox 360
 
-If you have a stealth server setup then you can simply update the game via Xbox Live, or install the bundled file as described below.
+If you have a stealth server setup then you can simply update the game via Xbox Live, or install the bundled file as described below. In the release zip the files are under `title-updates\<game>\<TU>\`, for example `title-updates\iw5\TU24\tu00000002_00000000`.
 
 Title update install location depends on the filename format:
 

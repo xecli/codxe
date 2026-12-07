@@ -469,13 +469,14 @@ reboot leaves less memory free. Sign-in normally still works; if it doesn't, reb
 - After a freeze or a crash, reboot before you start MW3 again.
 - For System Link or a match with other consoles, every console needs the same plugin, maps and mods. Nothing is
   downloaded from the host.
-- Gold and other shiny camos look flat in the two Starter Pack test rooms.
+- Gold and other shiny camos look flat in the Starter Pack test room, mp_testroom. On stock maps they shine as
+  usual.
 - A mod with new sounds needs `xma2encode` from the Xbox 360 SDK to encode them; it is not included.
 - Asset types not tried on a console yet are listed in the
   [OpenAssetTools documentation](https://xecli.github.io/OpenAssetTools/).
-- Single player and Spec Ops are not supported. Not tried on Xenia Canary yet. The other games CoD Xe supports are in
-  the same plugin, but this release was made for Modern Warfare 3; please report problems in them here, not
-  upstream.
+- Single player and Spec Ops are not supported. On Xenia Canary only the start up to the multiplayer menu was
+  tried. The other games CoD Xe supports are in the same plugin, but this release was made for Modern Warfare 3;
+  please report problems in them here, not upstream.
 
 ## Narrowing down a problem
 

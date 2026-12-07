@@ -47,7 +47,7 @@ Xbox 360 versions of older Call of Duty games.
 <table>
   <tr>
     <td align="center" width="33%"><a href="docs/images/gtnw-mode.jpg"><img src="docs/images/gtnw-mode.jpg" width="280" alt="Alternate game modes list with Global Thermonuclear War"></a><br><sub>Global Thermonuclear War in Alternate game modes (Starter Pack)</sub></td>
-    <td align="center" width="33%"><a href="docs/images/test-room-loading.jpg"><img src="docs/images/test-room-loading.jpg" width="280" alt="Loading screen of the Test Room 2 custom map"></a><br><sub>Loading Test Room 2, a custom map (Starter Pack)</sub></td>
+    <td align="center" width="33%"><a href="docs/images/bots-scoreboard.jpg"><img src="docs/images/bots-scoreboard.jpg" width="280" alt="Free-for-all scoreboard with 18 players, most of them bots"></a><br><sub>A full lobby with bots (Bot Warfare SE)</sub></td>
     <td align="center" width="33%"><a href="docs/images/promo-panel.jpg"><img src="docs/images/promo-panel.jpg" width="280" alt="Multiplayer menu with the COD XENON promo panel picture"></a><br><sub>Multiplayer menu with the promo picture (Starter Pack)</sub></td>
   </tr>
 </table>
@@ -75,7 +75,8 @@ Xbox 360 versions of older Call of Duty games.
 - A way to copy files to the console: FTP or a USB drive.
 
 CodXe IW5 works in multiplayer only: Private Match, System Link and Split Screen. Single player and Spec Ops are not
-supported. Not tried on Xenia Canary yet.
+supported. On Xenia Canary 02d2cb5 the game reaches the multiplayer menu with CodXe IW5 loaded; matches were
+played on a console only.
 
 ## Xbox Live
 
@@ -199,8 +200,9 @@ If you'd like to support development, you can do so on Patreon: https://www.patr
 CodXe IW5 is a fork of [CoD Xe](https://github.com/michaeloliverx/codxe) by Michael Oliver
 ([michaeloliverx](https://github.com/michaeloliverx)). CoD Xe is the plugin itself, with its support for the other
 games, and it already runs Modern Warfare 3 TU24 multiplayer: the script loader, bot and file functions, client and
-entity flags, rocket jumps and the `codjumper` mod are upstream's. CodXe IW5 builds on that base; what it adds is
-listed in [docs/iw5-upstream.md](docs/iw5-upstream.md).
+entity flags, rocket jumps and the first `codjumper` mod are upstream's. CodXe IW5 builds on that base (CodJumper
+gets bounces, a working Old School Mode and a menu); what it adds and changes is listed in
+[docs/iw5-upstream.md](docs/iw5-upstream.md).
 
 - CoD Xe by Michael Oliver and the people its README credits (callofduty4x, IW4x, kej, ClementDreptin, cOz and the
   xkelib contributors). Upstream's README is kept as [README.upstream.md](README.upstream.md).
@@ -212,13 +214,13 @@ listed in [docs/iw5-upstream.md](docs/iw5-upstream.md).
 ## Related projects
 
 - [CodXe IW5](https://github.com/xecli/codxe/tree/iw5) (this repository): the plugin. Install it first.
-- [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack): menu theme, fonts, Global Thermonuclear War, two test
-  rooms and 20 example mods with source. Start here to make your first mod.
-- [Bot Warfare 2.4.1-XenonSE](https://github.com/xecli/iw5-bot-warfare-xenon): bots, with a host menu made for a TV and
+- [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack): menu theme, fonts, Global Thermonuclear War, a test
+  room and 28 example mods with source. Start here to make your first mod.
+- [Bot Warfare SE](https://github.com/xecli/iw5-bot-warfare-xenon/tree/xenonse) (2.4.1-XenonSE): bots, with a host menu made for a TV and
   a controller.
-- [IW5 Xbox Script Collection](https://github.com/xecli/IW5-Xbox-Script-Collection): game modes and gameplay scripts,
+- [IW5 Xbox Script Collection](https://github.com/xecli/IW5-Xbox-Script-Collection/tree/xbox-ports): game modes and gameplay scripts,
   ported from Resxt's Plutonium scripts.
-- [OpenAssetTools IW5 Xbox 360](https://github.com/xecli/OpenAssetTools): the PC tools that build fastfiles and
+- [OpenAssetTools IW5 Xbox 360](https://github.com/xecli/OpenAssetTools/tree/iw5-xenon): the PC tools that build fastfiles and
   assets. Its guide is at [xecli.github.io/OpenAssetTools](https://xecli.github.io/OpenAssetTools/).
 
 ## Licence

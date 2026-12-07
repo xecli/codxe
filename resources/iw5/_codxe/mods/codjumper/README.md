@@ -4,12 +4,23 @@ A jumping mode for private games: save and load positions, fly around, rocket ju
 no time pressure. It runs in Team Deathmatch on any map.
 
 CodJumper was written for CoD Xe by Michael Oliver, who made the Modern Warfare 3 version this one starts from (save,
-load, UFO mode, god mode, clones, Old School Mode, pistol cycling, the RPG switch and the speed display). CodXe IW5
-adds bounces, the g-flip bind, the menu, the save history, the position bot and the settings listed below.
+load, UFO mode, god mode, clones, Old School Mode, pistol cycling, the RPG switch and the speed display).
+
+What CodXe IW5 changes compared with upstream's version:
+
+- Bounces and all-angle bounces, done in the plugin (`sv_enableBounces`, `sv_allAnglesBounces`). Upstream has the
+  bounce patch only as commented-out code.
+- Old School Mode now raises the jump. TU24 never reads `jump_height`, so upstream's toggle changed nothing; the
+  plugin now feeds the value to the game's jump code.
+- A menu (X twice) with the settings below, a save history (hold LB and press X to go back through 50 saves), the
+  g-flip bind, a position bot and a menu colour. Some of these follow upstream's Modern Warfare 2 CodJumper.
+- The compiled scripts carry the right flag byte before each vector constant. Without it the game could free part of
+  the script as if it were heap memory.
 
 ## Turning it on
 
-1. Copy the `codjumper` folder to `_codxe\games\iw5\mods\` on the console.
+1. The CodXe IW5 zip already puts the `codjumper` folder in `_codxe\games\iw5\mods\`. If it is missing, copy it
+   there.
 2. In `_codxe\games\iw5\codxe.json`, set `"active_mod": "codjumper"`. CodJumper then replaces any other active mod,
    Bot Warfare included, until you set the line back.
 3. Start Modern Warfare 3, open Private Match (or System Link, or split screen), choose Team Deathmatch and any

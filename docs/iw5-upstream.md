@@ -21,12 +21,34 @@ On top of that, this fork adds:
 - `mod.ff` zones: new assets, replaced stock assets, and new scripts that run at every map start;
 - `cmdexec` and `replacefunc` for scripts, and the fast bot methods (`botcandidates`, `botcansee`, `botlookat`);
 - Global Thermonuclear War as a mode, kill feed options, an offline unlock and a menu theme;
-- bounces (`sv_enableBounces`, `sv_allAnglesBounces`), and a larger `codjumper` mod (menu, g-flip bind, save history);
+- bounces (`sv_enableBounces`, `sv_allAnglesBounces`), a working Old School Mode, and a larger `codjumper` mod
+  (see [CodJumper](#codjumper) below);
 - weapon packs and camo sets (test features);
 - a log file per launch that users can send, and on-screen notices for common mistakes;
 - the hosting and bot performance work below.
 
 The user side is in [iw5.md](iw5.md).
+
+## CodJumper
+
+Upstream's MW3 CodJumper (`resources/iw5/_codxe/mods/codjumper`) has save and load, UFO mode, god mode, clones, an
+Old School Mode toggle, pistol cycling, the RPG switch and a speed display. Upstream's `patches.cpp` also holds a
+bounce patch (`EnableBouncing`) and a jump slowdown patch, both commented out. This fork changes:
+
+- `src/game/iw5/mp/components/pm.cpp`: bounces. `sv_enableBounces` removes the two instructions in
+  `PM_StepSlideMove` that stopped bounces (the same bytes as upstream's comment); `sv_allAnglesBounces` makes the
+  bounce call to `PM_ProjectVelocity` always project the velocity. Both dvars are replicated to clients and stay off
+  in public Xbox LIVE matchmaking. Each instruction word is checked before it is changed and written back when the
+  dvar goes off.
+- The same file: `jump_height`. TU24 loads the constant 39.0 in four places (the jump start, the step height, the
+  above-the-peak test and the clamp at the top of a jump) and never reads the dvar, so Old School Mode had no effect.
+  Those loads now read a value CodXe keeps: 39.0, or `jump_height` when it differs.
+- `cj.gsc` and the new `cj_menu.gsc`: a menu, a save history of 50 positions, the g-flip bind (prone in mid-air), a
+  position bot, a menu colour, and the mode's settings (no fall damage, unlimited sprint, no jump slowdown).
+- The compiled `.gscbin` files: the flag byte before each vector constant is set as the game's own compiler sets
+  it. gsc-tool writes 0 there, and the game then treats the constant as heap memory when the value is released.
+
+Not done yet: double bounces (a value of 2 works like 1), and a list of known bounce spots on the stock maps.
 
 ## Performance: hosting with bots
 
@@ -106,8 +128,8 @@ make build          # or open codxe.sln and build Release|Xbox 360
 python build.py     # builds Release and writes the release zip under build/
 ```
 
-`build.py` packages the plugin with the game data under `resources/`. For Modern Warfare 3 the release zip carries no
-mods: the ones under `resources/iw5/_codxe/mods` are distributed in the Starter Pack. Upstream's build notes are in
+`build.py` packages the plugin with the game data under `resources/`. For Modern Warfare 3 the release zip carries one
+mod, `codjumper`. The other mods under `resources/iw5/_codxe/mods` (`cxfonts`, `gtnw`) are in the Starter Pack. Upstream's build notes are in
 [README.upstream.md](../README.upstream.md#building).
 
 ## Running commands from a PC

@@ -65,6 +65,8 @@ problem. Please report here and not to upstream CoD Xe, Bot Warfare or Resxt: th
 - The plugin, maps, `codxe.json`, freezes: [xecli/codxe](https://github.com/xecli/codxe/issues)
 - Bot Warfare: [xecli/iw5-bot-warfare-xenon](https://github.com/xecli/iw5-bot-warfare-xenon/issues)
 - A script from the collection: [xecli/IW5-Xbox-Script-Collection](https://github.com/xecli/IW5-Xbox-Script-Collection/issues)
+- The Starter Pack (theme, fonts, Global Thermonuclear War, test room, example mods): [xecli/iw5-xbox-starter-pack](https://github.com/xecli/iw5-xbox-starter-pack/issues)
+- The Retro Pack port: [xecli/retro-pack](https://github.com/xecli/retro-pack/issues)
 - The PC tools (Linker, Unlinker, MapPackager): [xecli/OpenAssetTools](https://github.com/xecli/OpenAssetTools/issues)
 
 Attach:
