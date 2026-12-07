@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/header.jpg" width="888" alt="CodXe IW5: custom maps and mods for Modern Warfare 3 on Xbox 360"></p>
+<p align="center"><img src="docs/images/header.png" width="888" alt="CodXe IW5 v1.0.0: Call of Duty modding environment for Xbox 360 and Xenia, with MW3 support"></p>
 
 <p align="center">
   <a href="https://github.com/xecli/codxe/releases"><img src="https://img.shields.io/badge/release-v1.0.0-blue" alt="Release v1.0.0"></a>
