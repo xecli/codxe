@@ -1,7 +1,10 @@
 main()
 {
+    precachemodel("tag_origin");
+    precacheshader("white");
     initdvars();
     deletehurttriggers();
+    maps\mp\gametypes\cj_menu::init();
     level thread onPlayerConnect();
 }
 
@@ -9,13 +12,28 @@ initdvars()
 {
     MakeDvarServerInfo("fx_enable", 0);    // Disable effects e.g. RPG smoke
     MakeDvarServerInfo("r_dof_enable", 0); // Disable depth of field
+
+    // Bounces (CodXe IW5: System Link and split screen only, never on Xbox LIVE)
+    setdvar("sv_enableBounces", 1);
+    setdvar("sv_allAnglesBounces", 1);
+
+    setdvar("player_sprintUnlimited", 1);
+    setdvar("jump_slowdownEnable", 0);
+    setdvar("bg_fallDamageMinHeight", 9998);
+    setdvar("bg_fallDamageMaxHeight", 9999);
+    setdvar("testClients_doAttack", 0);
+    setdvar("testClients_doCrouch", 0);
+    setdvar("testClients_doMove", 0);
+    setdvar("jump_height", 39); // Old School Mode off at every map start
 }
 
 deletehurttriggers()
 {
-    foreach (ent in getentarray("trigger_hurt", "classname"))
+    foreach (ent in getentarray())
     {
-        ent delete ();
+        // Death zones and radiation zones
+        if (ent.classname == "trigger_hurt" || (isdefined(ent.targetname) && ent.targetname == "radiation"))
+            ent delete ();
     }
 }
 
@@ -38,6 +56,8 @@ initplayeronce()
     self.cj.saves = [];
     self.cj.rpg_switched = false;
     self.cj.commands_initialized = false;
+    self.cj.menu_open = false;
+    self.cj.hud_on = true;
 }
 
 onPlayerSpawned()
@@ -47,6 +67,24 @@ onPlayerSpawned()
     for (;;)
     {
         self waittill("spawned_player");
+
+        // The position bot of the menu only stands where it is put
+        if (isdefined(self.pers["isBot"]))
+        {
+            self EnableGod();
+            self freezecontrols(true);
+            continue;
+        }
+
+        if (!isdefined(self.cj.welcomed))
+        {
+            self.cj.welcomed = true;
+            self iprintlnbold("Welcome to CodJumper");
+        }
+
+        if (self.cj.menu_open)
+            self maps\mp\gametypes\cj_menu::MenuClose();
+
         self SetupLoadout();
         self thread MonitorButtons();
         self thread MonitorCommands();
@@ -54,6 +92,7 @@ onPlayerSpawned()
         self thread RPGSwitch();
         self EnableGod();
         self thread StartHUD();
+        self InitClientDvars();
 
         // Allow spectating all teams
         self allowspectateteam("allies", 1);
@@ -61,10 +100,16 @@ onPlayerSpawned()
         self allowspectateteam("freelook", 1);
         self allowspectateteam("none", 1);
 
-        self setclientdvar("cg_fov", 68);
-
         self setmovespeedscale(1);
     }
+}
+
+InitClientDvars()
+{
+    self setclientdvar("cg_fov", 68);
+    self setclientdvars("loc_warnings", 0, "cg_drawSpectatorMessages", 0);   // No unlocalized text warnings, spectator icons
+    self setclientdvars("aim_automelee_range", 0, "aim_slowdown_enabled", 0); // No melee lunge, no aim slowdown
+    self setclientdvars("aim_lockon_enabled", 0, "cg_overheadNamesSize", 0);  // No aim lock-on, no overhead names
 }
 
 /**
@@ -89,7 +134,6 @@ SetupLoadout()
     self ClearPerks();
     self SetPerk("specialty_longersprint", 1, 1); // Longer sprint
     self SetPerk("specialty_falldamage", 1, 2);   // Disable fall damage
-    // self SetPerk("specialty_lightweight", 1, 3); // ??
 
     self TakeAllWeapons();
     wait 0.05;
@@ -110,9 +154,18 @@ MonitorButtons()
 
     for (;;)
     {
-        if (self IsUFO() && self UseButtonPressed())
+        if (self.cj.menu_open)
+        {
+            self maps\mp\gametypes\cj_menu::MenuButtons();
+        }
+        else if (self IsUFO() && self UseButtonPressed())
         {
             self DisableBrushCollisionAtOrigin();
+            wait 0.2;
+        }
+        else if (self ButtonPressedTwice("use"))
+        {
+            self maps\mp\gametypes\cj_menu::MenuOpen();
             wait 0.2;
         }
         else if (self FragButtonPressed())
@@ -120,14 +173,14 @@ MonitorButtons()
             self ToggleUFO();
             wait 0.2;
         }
-        else if (self MeleeButtonPressedTwice())
+        else if (self ButtonPressedTwice("melee"))
         {
             self SavePosition();
             wait 0.2;
         }
         else if (self SecondaryOffhandButtonPressed())
         {
-            self LoadPosition();
+            self LoadHeld();
             wait 0.2;
         }
 
@@ -144,6 +197,7 @@ MonitorCommands()
     {
         self NotifyOnPlayerCommand("dpad_up", "+actionslot 1");
         self NotifyOnPlayerCommand("dpad_down", "+actionslot 2");
+        self NotifyOnPlayerCommand("dpad_left", "+actionslot 3");
         self NotifyOnPlayerCommand("dpad_right", "+actionslot 4");
 
         self.cj.commands_initialized = true;
@@ -151,7 +205,9 @@ MonitorCommands()
 
     for (;;)
     {
-        button = self common_scripts\utility::waittill_any_return("dpad_up", "dpad_down", "dpad_right");
+        button = self common_scripts\utility::waittill_any_return("dpad_up", "dpad_down", "dpad_left", "dpad_right");
+        if (self.cj.menu_open)
+            continue;
         switch (button)
         {
         case "dpad_up":
@@ -161,13 +217,54 @@ MonitorCommands()
         case "dpad_down":
             ToggleOldschool();
             break;
+        case "dpad_left":
+            self Backflip();
+            break;
         case "dpad_right":
             self CyclePistol();
             break;
-        default:
-            self iprintln("^1Unknown button " + button);
         }
     }
+}
+
+/**
+ * Backflip: the player rides a tag_origin model that turns its pitch through 360 degrees while it moves up and back.
+ */
+Backflip()
+{
+    if (isdefined(self.cj.flipping) || self IsUFO() || self ismantling())
+        return;
+    self.cj.flipping = true;
+
+    velocity = self getvelocity();
+    angles = self getplayerangles();
+    back = anglestoforward((0, angles[1], 0)) * -1;
+    start = self.origin;
+    apex = playerphysicstrace(start, start + (0, 0, 56));
+    end = playerphysicstrace(apex, apex + back * 64);
+
+    rig = spawn("script_model", start);
+    rig setmodel("tag_origin");
+    rig.angles = angles;
+    self playerlinktodelta(rig, "tag_origin", 1, 0, 0, 0, 0);
+    rig rotatepitch(-360, 0.6);
+
+    // 12 steps of 0.05 s: up to the apex in the first half, back along the way down
+    for (i = 1; i <= 12; i++)
+    {
+        if (i <= 6)
+            pos = start + (apex - start) * sin(i * 15);
+        else
+            pos = apex + (end - apex) * ((i - 6) / 6.0);
+        rig moveto(pos, 0.05);
+        wait 0.05;
+    }
+
+    self unlink();
+    self setplayerangles(angles);
+    self setvelocity((velocity[0], velocity[1], 0));
+    rig delete ();
+    self.cj.flipping = undefined;
 }
 
 CreateClone()
@@ -186,6 +283,7 @@ DeleteClones()
 
     foreach (clone in self.cj.clones)
         clone delete ();
+    self.cj.clones = [];
 }
 
 CyclePistol()
@@ -269,33 +367,33 @@ EnableGod()
     entityflags = self GetEntityFlags();
     entityflags |= FL_GODMODE;
     self SetEntityFlags(entityflags);
-    self iprintln("godmode ON");
+}
+
+ButtonDown(button)
+{
+    if (button == "use")
+        return self UseButtonPressed();
+    return self MeleeButtonPressed();
 }
 
 /**
- * Check if melee button is pressed twice within 500ms.
+ * Check if a button is pressed twice within 500ms.
  */
-MeleeButtonPressedTwice()
+ButtonPressedTwice(button)
 {
-    if (self MeleeButtonPressed())
+    if (!self ButtonDown(button))
+        return false;
+
+    // Wait for the button to be released after the first press
+    while (self ButtonDown(button))
+        wait 0.05;
+
+    // Now, wait for a second press within 500ms
+    for (elapsed_time = 0; elapsed_time < 0.5; elapsed_time += 0.05)
     {
-        // Wait for the button to be released after the first press
-        while (self MeleeButtonPressed())
-        {
-            wait 0.05;
-        }
-
-        // Now, wait for a second press within 500ms
-        for (elapsed_time = 0; elapsed_time < 0.5; elapsed_time += 0.05)
-        {
-            if (self MeleeButtonPressed())
-            {
-                // Ensure it was released before this second press
-                return true;
-            }
-
-            wait 0.05;
-        }
+        if (self ButtonDown(button))
+            return true;
+        wait 0.05;
     }
     return false;
 }
@@ -305,10 +403,6 @@ SavePosition()
     if (!self isonground())
         return;
 
-    // Initialize position history array if it doesn't exist
-    if (!isDefined(self.cj.saves))
-        self.cj.saves = [];
-
     // Create save struct
     save = spawnstruct();
     save.origin = self.origin;
@@ -316,19 +410,52 @@ SavePosition()
 
     self.cj.saves[self.cj.saves.size] = save;
 
+    // Keep the newest 50
+    if (self.cj.saves.size > 50)
+    {
+        saves = [];
+        for (i = 1; i < self.cj.saves.size; i++)
+            saves[saves.size] = self.cj.saves[i];
+        self.cj.saves = saves;
+    }
+
     self IPrintLn("^5" + self.cj.saves.size + "^7 saved.");
 }
 
-LoadPosition()
+/**
+ * LB loads the newest save; while LB is held, each X press loads the one before.
+ */
+LoadHeld()
 {
-    // Check if position history exists
-    if (!isDefined(self.cj.saves) || self.cj.saves.size == 0)
+    if (self IsUFO())
+        return;
+    if (self.cj.saves.size == 0)
     {
         self IPrintLn("^1Error: No saved positions found");
         return;
     }
 
-    save = self.cj.saves[self.cj.saves.size - 1];
+    savenum = self.cj.saves.size;
+    self LoadPosition(savenum);
+    while (self SecondaryOffhandButtonPressed())
+    {
+        if (self UseButtonPressed())
+        {
+            savenum--;
+            if (savenum < 1)
+                savenum = self.cj.saves.size;
+            self LoadPosition(savenum);
+            self IPrintLn("^5" + savenum + "^7 loaded.");
+            while (self UseButtonPressed())
+                wait 0.05;
+        }
+        wait 0.05;
+    }
+}
+
+LoadPosition(savenum)
+{
+    save = self.cj.saves[savenum - 1];
 
     // Apply the saved position
     self SetVelocity((0, 0, 0));
@@ -381,42 +508,56 @@ GetSpeed2D()
 
 StartHUD()
 {
+    self endon("disconnect");
+    self endon("death");
+
     // IMPORTANT: Destroy old HUD elements if they exist
     if (isdefined(self.cj.speed_hudelem))
         self.cj.speed_hudelem destroy();
     if (isdefined(self.cj.z_origin_hudelem))
         self.cj.z_origin_hudelem destroy();
 
-    CJ_HUD_ALPHA = 0.35; // Default alpha for CJ HUD elements
-
-    speed_hudelem = self maps\mp\gametypes\_hud_util::createFontString("small", 1.2);
-    speed_hudelem.alignX = "left";
-    speed_hudelem.alignY = "top";
-    speed_hudelem.horzAlign = "fullscreen";
-    speed_hudelem.vertAlign = "fullscreen";
-    speed_hudelem.alpha = CJ_HUD_ALPHA;
-    speed_hudelem.x = 0;
-    speed_hudelem.y = 453;
-    speed_hudelem.color = (1, 1, 1);
-    self.cj.speed_hudelem = speed_hudelem;
-
-    z_origin_hudelem = self maps\mp\gametypes\_hud_util::createFontString("small", 1.2);
-    z_origin_hudelem.alignX = "left";
-    z_origin_hudelem.alignY = "top";
-    z_origin_hudelem.horzAlign = "fullscreen";
-    z_origin_hudelem.vertAlign = "fullscreen";
-    z_origin_hudelem.alpha = CJ_HUD_ALPHA;
-    z_origin_hudelem.x = 0;
-    z_origin_hudelem.y = 465;
-    z_origin_hudelem.color = (1, 1, 1);
-    self.cj.z_origin_hudelem = z_origin_hudelem;
+    self.cj.speed_hudelem = self HudNumber(453);
+    self.cj.z_origin_hudelem = self HudNumber(465);
 
     for (;;)
     {
-        speed_hudelem SetValue(self GetSpeed2D());
-        z_origin_hudelem SetValue(self.origin[2]);
+        self.cj.speed_hudelem SetValue(self GetSpeed2D());
+        self.cj.z_origin_hudelem SetValue(self.origin[2]);
         wait 0.05;
     }
+}
+
+HudNumber(y)
+{
+    elem = self maps\mp\gametypes\_hud_util::createFontString("small", 1.2);
+    elem.alignX = "left";
+    elem.alignY = "top";
+    elem.horzAlign = "fullscreen";
+    elem.vertAlign = "fullscreen";
+    elem.alpha = 0;
+    if (self.cj.hud_on)
+        elem.alpha = 0.35;
+    elem.x = 0;
+    elem.y = y;
+    elem.color = (1, 1, 1);
+    return elem;
+}
+
+ToggleHUD()
+{
+    self.cj.hud_on = !self.cj.hud_on;
+    alpha = 0;
+    if (self.cj.hud_on)
+        alpha = 0.35;
+    if (isdefined(self.cj.speed_hudelem))
+        self.cj.speed_hudelem.alpha = alpha;
+    if (isdefined(self.cj.z_origin_hudelem))
+        self.cj.z_origin_hudelem.alpha = alpha;
+    if (self.cj.hud_on)
+        self iPrintln("Speedometer [^2ON^7]");
+    else
+        self iPrintln("Speedometer [^1OFF^7]");
 }
 
 ToggleOldschool()
