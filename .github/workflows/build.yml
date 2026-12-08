@@ -1,4 +1,4 @@
-# This is upstream's workflow. This fork's releases are built locally; Actions are off on the fork.
+# This is the workflow from Michael Oliver's CoD Xe. This fork's releases are built locally; Actions are off on the fork.
 name: Build and Release
 
 on:

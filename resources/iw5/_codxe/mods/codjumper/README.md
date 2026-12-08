@@ -6,14 +6,14 @@ no time pressure. It runs in Team Deathmatch on any map.
 CodJumper was written for CoD Xe by Michael Oliver, who made the Modern Warfare 3 version this one starts from (save,
 load, UFO mode, god mode, clones, Old School Mode, pistol cycling, the RPG switch and the speed display).
 
-What CodXe IW5 changes compared with upstream's version:
+What CodXe IW5 changes compared with Michael Oliver's version:
 
-- Bounces and all-angle bounces, done in the plugin (`sv_enableBounces`, `sv_allAnglesBounces`). Upstream has the
+- Bounces and all-angle bounces, done in the plugin (`sv_enableBounces`, `sv_allAnglesBounces`). CoD Xe has the
   bounce patch only as commented-out code.
-- Old School Mode now raises the jump. TU24 never reads `jump_height`, so upstream's toggle changed nothing; the
+- Old School Mode now raises the jump. TU24 never reads `jump_height`, so CoD Xe's toggle changed nothing; the
   plugin now feeds the value to the game's jump code.
 - A menu (X twice) with the settings below, a save history (hold LB and press X to go back through 50 saves), the
-  g-flip bind, a position bot and a menu colour. Some of these follow upstream's Modern Warfare 2 CodJumper.
+  g-flip bind, a position bot and a menu colour. Some of these follow CoD Xe's Modern Warfare 2 CodJumper.
 - The compiled scripts carry the right flag byte before each vector constant. Without it the game could free part of
   the script as if it were heap memory.
 

@@ -1,9 +1,9 @@
 <p align="center"><img src="docs/images/header.png" width="888" alt="CodXe IW5 v1.0.0: Call of Duty modding environment for Xbox 360 and Xenia, with MW3 support"></p>
 
 <p align="center">
-  <a href="https://github.com/xecli/codxe/releases"><img src="https://img.shields.io/badge/release-v1.0.0-blue" alt="Release v1.0.0"></a>
-  <a href="#what-you-need"><img src="https://img.shields.io/badge/platform-Xbox%20360%20%7C%20MW3%20TU24-107C10" alt="Platform: Xbox 360, MW3 TU24"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="Licence: GPL-3.0"></a>
+  <a href="https://github.com/xecli/codxe/releases"><img src="docs/images/badge-release.svg" alt="Release v1.0.0"></a>
+  <a href="#what-you-need"><img src="docs/images/badge-platform.svg" alt="Platform: Xbox 360, MW3 TU24"></a>
+  <a href="LICENSE"><img src="docs/images/badge-licence.svg" alt="Licence: GPL-3.0"></a>
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
   <a href="#where-to-go-next"><b>Documentation</b></a> ·
   <a href="#get-help"><b>Get help</b></a> ·
   <a href="#support"><b>Support</b></a> ·
-  <a href="#credits-and-upstream"><b>Credits</b></a>
+  <a href="#credits"><b>Credits</b></a>
   <br>
   <sub>Release: CodXe IW5 v1.0.0 (tag iw5-v1.0.0)</sub>
 </p>
@@ -165,10 +165,10 @@ The file is read when the game starts, so restart the game after a change. There
 
 **To work on the plugin**
 
-- [CodXe IW5 and upstream CoD Xe](docs/iw5-upstream.md): what the fork adds, the hosting performance work, building
-  from source and notes for upstream maintainers.
-- [README.upstream.md](README.upstream.md): upstream's README, with the other games CoD Xe supports. They are in the
-  same plugin; this release was made for Modern Warfare 3.
+- [What CodXe IW5 changes](docs/iw5-upstream.md): what the fork adds, the hosting performance work, building from
+  source and notes for Michael Oliver, who maintains CoD Xe.
+- [CoD Xe's README](README.upstream.md): Michael Oliver's README, with the other games CoD Xe supports. They are in
+  the same plugin; this release was made for Modern Warfare 3.
 
 ## Good to know
 
@@ -185,7 +185,7 @@ Every limit is listed in [the reference](docs/iw5.md#known-limits).
 ## Get help
 
 - **Discord:** ask in `#help` on the XeCLI Discord: https://discord.gg/7fyndzCjkk
-- **GitHub Issues:** report a bug on [xecli/codxe](https://github.com/xecli/codxe/issues), not on upstream CoD Xe.
+- **GitHub Issues:** report a bug on [xecli/codxe](https://github.com/xecli/codxe/issues), not on CoD Xe.
 - **First checks:** [Troubleshooting](docs/troubleshooting.md).
 
 Attach to a report: `codxe.log` and `codxe.prev.log` from `_codxe\games\iw5\`, your `codxe.json`, the map and mode,
@@ -195,20 +195,20 @@ and what you did.
 
 If you'd like to support development, you can do so on Patreon: https://www.patreon.com/c/XeCLI.
 
-## Credits and upstream
+## Credits
 
 CodXe IW5 is a fork of [CoD Xe](https://github.com/michaeloliverx/codxe) by Michael Oliver
 ([michaeloliverx](https://github.com/michaeloliverx)). CoD Xe is the plugin itself, with its support for the other
 games, and it already runs Modern Warfare 3 TU24 multiplayer: the script loader, bot and file functions, client and
-entity flags, rocket jumps and the first `codjumper` mod are upstream's. CodXe IW5 builds on that base (CodJumper
-gets bounces, a working Old School Mode and a menu); what it adds and changes is listed in
-[docs/iw5-upstream.md](docs/iw5-upstream.md).
+entity flags, rocket jumps and the first `codjumper` mod are Michael Oliver's. CodXe IW5 builds on that base (CodJumper
+gets bounces, a working Old School Mode and a menu); everything it adds and changes is listed in
+[What CodXe IW5 changes](docs/iw5-upstream.md).
 
-- CoD Xe by Michael Oliver and the people its README credits (callofduty4x, IW4x, kej, ClementDreptin, cOz and the
-  xkelib contributors). Upstream's README is kept as [README.upstream.md](README.upstream.md).
+- CoD Xe by Michael Oliver, with callofduty4x, IW4x, kej, ClementDreptin, cOz and the xkelib contributors. CoD Xe's
+  own README is kept as [README.upstream.md](README.upstream.md).
 - The Modern Warfare 3 additions in this fork by XeCLI.
-- Maps and mods are built with [OpenAssetTools](https://github.com/Laupetin/OpenAssetTools) by Laupetin and
-  contributors.
+- Maps and mods are built with [OpenAssetTools IW5 Xbox 360](https://github.com/xecli/OpenAssetTools/tree/iw5-xenon), our fork of [OpenAssetTools](https://github.com/Laupetin/OpenAssetTools) by Laupetin and
+  its contributors.
 - Scripts are compiled with [gsc-tool](https://github.com/xensik/gsc-tool) by xensik.
 
 ## Related projects
@@ -225,5 +225,5 @@ gets bounces, a working Old School Mode and a menu); what it adds and changes is
 
 ## Licence
 
-GNU General Public License v3.0, as upstream CoD Xe: see [LICENSE](LICENSE). Call of Duty: Modern Warfare 3 is a game
+GNU General Public License v3.0, as CoD Xe: see [LICENSE](LICENSE). Call of Duty: Modern Warfare 3 is a game
 by Infinity Ward and Activision; this project is not affiliated with them.

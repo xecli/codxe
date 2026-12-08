@@ -82,14 +82,14 @@ and fonts.
 
 ## Upgrading
 
-From an earlier CodXe IW5 or from upstream CoD Xe:
+From an earlier CodXe IW5 or from CoD Xe:
 
-1. Keep one `codxe.xex` line in `launch.ini`: replace upstream's line with this one, do not add a second.
+1. Keep one `codxe.xex` line in `launch.ini`: replace the CoD Xe line with this one, do not add a second.
 2. Copy the new `_codxe` folder over the old one. Your `codxe.json` and the `mods\`, `usermaps\` and `images\`
    folders stay.
 3. Restart the console. The plugin stays loaded across games, so a new `codxe.xex` is used only after a restart.
 
-Mods made for upstream CoD Xe that add loose `.gscbin` scripts still load. The zip carries CodJumper in
+Mods made for CoD Xe that add loose `.gscbin` scripts still load. The zip carries CodJumper in
 `mods\codjumper`: set `"active_mod": "codjumper"` in `codxe.json` and start a Team Deathmatch Private Match. Its
 [README](../resources/iw5/_codxe/mods/codjumper/README.md) lists the buttons and the menu.
 

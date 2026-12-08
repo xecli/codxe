@@ -1,7 +1,7 @@
 # Feature Overview
 
 > [!NOTE]
-> This page is upstream's overview for the other games. Modern Warfare 3 differs: there are no loose `.gsc`
+> This page is CoD Xe's overview for the other games. Modern Warfare 3 differs: there are no loose `.gsc`
 > files, and its files are under `_codxe\games\iw5\`. See [iw5.md](iw5.md).
 
 ## GSC Loader

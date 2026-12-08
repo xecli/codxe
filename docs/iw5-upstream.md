@@ -1,16 +1,16 @@
-# CodXe IW5 and upstream CoD Xe
+# CodXe IW5 and CoD Xe
 
 CodXe IW5 is a fork of [CoD Xe](https://github.com/michaeloliverx/codxe) by Michael Oliver. Nearly all of the work
 is in the Modern Warfare 3 module (`src/game/iw5/`). This page is for people who work on the plugin: what the fork
 adds, the performance work for hosting with bots, what changed outside the MW3 module, how to build it, and notes
-that may help when this work is merged with upstream.
+that may help when this work is merged into CoD Xe.
 
-The fork is based on upstream commit
+The fork is based on CoD Xe commit
 [`8b96893`](https://github.com/michaeloliverx/codxe/commit/8b96893e25e818f2872992dc298ba104977d339b) (2026-11-08).
 
 ## What CodXe IW5 adds to Modern Warfare 3
 
-Upstream already runs on MW3 TU24 multiplayer. Its MW3 module has the loose `.gscbin` script loader, the file
+CoD Xe already runs on MW3 TU24 multiplayer. Its MW3 module has the loose `.gscbin` script loader, the file
 functions (`openfile` and the others), `addtestclient` with the basic bot methods (`botaction`, `botmovement`,
 `botangles`, `botstop`), the client and entity flag methods, and rocket jumps.
 
@@ -31,12 +31,12 @@ The user side is in [iw5.md](iw5.md).
 
 ## CodJumper
 
-Upstream's MW3 CodJumper (`resources/iw5/_codxe/mods/codjumper`) has save and load, UFO mode, god mode, clones, an
-Old School Mode toggle, pistol cycling, the RPG switch and a speed display. Upstream's `patches.cpp` also holds a
+CoD Xe's MW3 CodJumper (`resources/iw5/_codxe/mods/codjumper`) has save and load, UFO mode, god mode, clones, an
+Old School Mode toggle, pistol cycling, the RPG switch and a speed display. CoD Xe's `patches.cpp` also holds a
 bounce patch (`EnableBouncing`) and a jump slowdown patch, both commented out. This fork changes:
 
 - `src/game/iw5/mp/components/pm.cpp`: bounces. `sv_enableBounces` removes the two instructions in
-  `PM_StepSlideMove` that stopped bounces (the same bytes as upstream's comment); `sv_allAnglesBounces` makes the
+  `PM_StepSlideMove` that stopped bounces (the same bytes as CoD Xe's comment); `sv_allAnglesBounces` makes the
   bounce call to `PM_ProjectVelocity` always project the velocity. Both dvars are replicated to clients and stay off
   in public Xbox LIVE matchmaking. Each instruction word is checked before it is changed and written back when the
   dvar goes off.
@@ -75,9 +75,9 @@ the effect of each switch yourself.
 
 - `src/detour.h`: the trampoline's saved-register slot moves below any stores the copied instructions make. A copied
   prologue that calls a register-save helper (`__savegprlr_*`) wrote r27 to the slot the trampoline used, which froze
-  the MW3 host at "Awaiting challenge". Upstream hit the same problem later in T4 (`8dd6f52`) and worked around it
+  the MW3 host at "Awaiting challenge". CoD Xe hit the same problem later in T4 (`8dd6f52`) and worked around it
   for those two hooks; this fix covers every hook.
-- `src/detour.cpp`: upstream's `e53d657` (a larger trampoline pool and a refusal when a hook won't fit) is included,
+- `src/detour.cpp`: CoD Xe's `e53d657` (a larger trampoline pool and a refusal when a hook won't fit) is included,
   because re-installing hooks in MW3 could run out of the old pool.
 - `src/common/log.cpp`, `debug_link.h`: a log file per launch (`codxe.log`, with the launch before kept), and debug
   output printed from a CodXe thread, so another plugin that hooks debug output cannot stall the game.
@@ -92,7 +92,7 @@ the effect of each switch yourself.
 - `tools/iw5/generate-custom-maps-data.py`: writes the generated custom maps menu headers from
   `resources/iw5/custom_maps`.
 
-## Notes for the upstream maintainer
+## Notes for the CoD Xe maintainer
 
 **System memory and Xbox Live.** The plugin's image stays loaded from boot, and anything it allocates at start
 comes from the system pool. Xbox Live sign-in, the guide and the profile pages need that pool too. At the MW3 main
@@ -129,8 +129,8 @@ python build.py     # builds Release and writes the release zip under build/
 ```
 
 `build.py` packages the plugin with the game data under `resources/`. For Modern Warfare 3 the release zip carries one
-mod, `codjumper`. The other mods under `resources/iw5/_codxe/mods` (`cxfonts`, `gtnw`) are in the Starter Pack. Upstream's build notes are in
-[README.upstream.md](../README.upstream.md#building).
+mod, `codjumper`. The other mods under `resources/iw5/_codxe/mods` (`cxfonts`, `gtnw`) are in the Starter Pack.
+CoD Xe's own build notes are in [its README](../README.upstream.md#building).
 
 ## Running commands from a PC
 
@@ -139,8 +139,8 @@ starts with `CXMB`, write the command at offset 12 and set the word at offset 8 
 the next frame and adds 1 to the word at offset 4. Use it for dvars and other commands; a `map` command sent this way
 starts the load but does not finish it.
 
-## Upstream changes not in this release
+## CoD Xe changes not in this release
 
-Upstream has moved on since `8b96893`. Its later work, including game code in separate XEX modules, build files
+CoD Xe has moved on since `8b96893`. Its later work, including game code in separate XEX modules, build files
 under `projects/`, mod and usermap metadata, sound packs and an MW3 split-screen change (#286), is not in this
-release. Merging upstream's newer work is planned after the release.
+release. Merging CoD Xe's newer work is planned after the release.

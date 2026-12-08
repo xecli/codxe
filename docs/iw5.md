@@ -476,7 +476,7 @@ reboot leaves less memory free. Sign-in normally still works; if it doesn't, reb
   [OpenAssetTools documentation](https://xecli.github.io/OpenAssetTools/).
 - Single player and Spec Ops are not supported. On Xenia Canary only the start up to the multiplayer menu was
   tried. The other games CoD Xe supports are in the same plugin, but this release was made for Modern Warfare 3;
-  please report problems in them here, not upstream.
+  please report problems in them here, not to CoD Xe.
 
 ## Narrowing down a problem
 
