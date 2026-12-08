@@ -106,7 +106,7 @@ Live menu names the CodXe IW5 release. Upgrading, Xenia Canary and removal are i
 
 ## Add maps and mods
 
-The plugin brings one mode, CodJumper (`mods\codjumper`, see its README); the menus keep their stock look and there
+The plugin brings one mode, CodJumper (`mods\codjumper`, see [its README](resources/iw5/_codxe/mods/codjumper/README.md)); the menus keep their stock look and there
 are no custom maps yet. Everything you add goes into `_codxe\games\iw5\` in the game folder:
 
 ```text
@@ -151,6 +151,8 @@ The file is read when the game starts, so restart the game after a change. There
 - [Install and upgrade](docs/install.md): Xbox 360, Xenia Canary, upgrading, Xbox Live and recovery, removal.
 - [Troubleshooting](docs/troubleshooting.md): what to check first, what each on-screen notice means, how to report a
   problem.
+- [CodJumper](resources/iw5/_codxe/mods/codjumper/README.md): turning the mode on, the buttons, the menu and its
+  limits.
 - [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack),
   [Bot Warfare SE](https://github.com/xecli/iw5-bot-warfare-xenon/tree/xenonse) and the
   [script collection](https://github.com/xecli/IW5-Xbox-Script-Collection/tree/xbox-ports): the content to add.
