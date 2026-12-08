@@ -59,7 +59,7 @@ Each notice is shown at most once per launch, at the main menu. The log says mor
 
 ## Report a problem
 
-Ask in `#help` on the [XeCLI Discord](https://discord.gg/7fyndzCjkk), or open an issue on the project that has the
+Ask in `#help` on the [XeCLI Discord](https://discord.gg/ANHJMytHd7), or open an issue on the project that has the
 problem. Please report here and not to CoD Xe, Bot Warfare or Resxt: they do not support these ports.
 
 - The plugin, maps, `codxe.json`, freezes: [xecli/codxe](https://github.com/xecli/codxe/issues)

@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://discord.gg/7fyndzCjkk"><img src="docs/images/button-discord.svg" width="250" height="40" alt="Join us on Discord"></a>
+  <a href="https://discord.gg/ANHJMytHd7"><img src="docs/images/button-discord.svg" width="250" height="40" alt="Join us on Discord"></a>
   <a href="https://www.patreon.com/c/XeCLI"><img src="docs/images/button-patreon.svg" width="250" height="40" alt="Support us on Patreon"></a>
   <a href="https://x.com/saveeditors"><img src="docs/images/button-x.svg" width="250" height="40" alt="Follow us on X: @saveeditors"></a>
 </p>
@@ -187,7 +187,7 @@ Every limit is listed in [the reference](docs/iw5.md#known-limits).
 
 ## Get help
 
-- **Discord:** ask in `#help` on the XeCLI Discord: https://discord.gg/7fyndzCjkk
+- **Discord:** ask in `#help` on the XeCLI Discord: https://discord.gg/ANHJMytHd7
 - **GitHub Issues:** report a bug on [xecli/codxe](https://github.com/xecli/codxe/issues), not on CoD Xe.
 - **First checks:** [Troubleshooting](docs/troubleshooting.md).
 
