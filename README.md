@@ -59,13 +59,13 @@ Xbox 360 versions of older Call of Duty games.
   Link and Split Screen map lists, with a name, a description and a preview picture.
 - **Load mods.** Scripts, menus, weapons, sounds, images and more, each mod in its own folder. Up to four mods stay
   loaded together, plus one active mod on top.
-- **Play with bots.** [Bot Warfare SE](https://github.com/xecli/iw5-bot-warfare-xenon) runs as a mod, and a console
-  hosting 17 bots runs at 60 fps on average.
+- **Play with bots.** [Bot Warfare SE](https://github.com/xecli/iw5-bot-warfare-xenon/tree/xenonse) runs as a
+  mod, and a console hosting 17 bots runs at 60 fps on average.
 - **Play new modes.** Global Thermonuclear War from the
   [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack), and Gun Game, One in the Chamber and others from the
-  [script collection](https://github.com/xecli/IW5-Xbox-Script-Collection).
+  [script collection](https://github.com/xecli/IW5-Xbox-Script-Collection/tree/xbox-ports).
 - **Make your own.** New scripts, `replacefunc`, file access and bot control for script writers; fastfiles built with
-  [OpenAssetTools](https://github.com/xecli/OpenAssetTools) for everything else.
+  [OpenAssetTools IW5 Xbox 360](https://github.com/xecli/OpenAssetTools/tree/iw5-xenon) for everything else.
 
 ## What you need
 
@@ -106,15 +106,15 @@ Live menu names the CodXe IW5 release. Upgrading, Xenia Canary and removal are i
 
 ## Add maps and mods
 
-The plugin on its own brings no content: the menus keep their stock look and there are no custom maps yet. Everything
-you add goes into `_codxe\games\iw5\` in the game folder:
+The plugin brings one mode, CodJumper (`mods\codjumper`, see its README); the menus keep their stock look and there
+are no custom maps yet. Everything you add goes into `_codxe\games\iw5\` in the game folder:
 
 ```text
 _codxe\games\iw5\
     codxe.json            which mods to load
     mods\
         cxfonts\          menu fonts (Starter Pack)
-        bot_warfare\      Bot Warfare
+        bot_warfare\      Bot Warfare SE
         rx_gun_game\      Gun Game (script collection)
     usermaps\
         mp_testroom\      a custom map (Starter Pack)
@@ -132,15 +132,17 @@ Maps need no setup: a folder in `usermaps` is listed in the **CUSTOM MAPS** row.
 
 - `base_mods` holds up to four mod folders, loaded in the order you list them.
 - `active_mod` is one more mod, read last. Where two mods carry the same file, the later one wins, and the active mod
-  wins over every base mod.
+  wins over every base mod. Files a script opens itself, such as Bot Warfare waypoints, come from the active mod
+  first, then from the first base mod that has them.
 - `menu_theme` turns on the CodXe IW5 menu colours.
 
 The file is read when the game starts, so restart the game after a change. There is no `codxe.json` at first: copy
 `codxe.example.json` to `codxe.json` and edit it, or take the one from the Starter Pack.
 
 > [!TIP]
-> New here? Install the [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack) next. It turns on the menu
-> theme and fonts, adds Global Thermonuclear War and a small test map, and has 28 example mods to try and to learn from.
+> New here? Install the [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack) next: `starter-pack-v1.0.0.zip`
+> is on the CodXe IW5 release page and on the Starter Pack's own. It turns on the menu theme and fonts, adds Global
+> Thermonuclear War and a small test map, and has 28 example mods to try and to learn from.
 
 ## Where to go next
 
@@ -149,8 +151,9 @@ The file is read when the game starts, so restart the game after a change. There
 - [Install and upgrade](docs/install.md): Xbox 360, Xenia Canary, upgrading, Xbox Live and recovery, removal.
 - [Troubleshooting](docs/troubleshooting.md): what to check first, what each on-screen notice means, how to report a
   problem.
-- [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack), [Bot Warfare SE](https://github.com/xecli/iw5-bot-warfare-xenon)
-  and the [script collection](https://github.com/xecli/IW5-Xbox-Script-Collection): the content to add.
+- [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack),
+  [Bot Warfare SE](https://github.com/xecli/iw5-bot-warfare-xenon/tree/xenonse) and the
+  [script collection](https://github.com/xecli/IW5-Xbox-Script-Collection/tree/xbox-ports): the content to add.
 
 **To make mods and maps**
 

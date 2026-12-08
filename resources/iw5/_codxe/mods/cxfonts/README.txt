@@ -15,8 +15,9 @@ Starter Pack's codxe.json does this):
 or as the active mod:
     { "active_mod": "cxfonts" }
 
-It adds 10 font materials to every match. See "Known limits" in docs/iw5.md
-(4704 materials per match).
+It adds 10 font materials to every match. See "Known limits"
+(4704 materials per match) in
+https://github.com/xecli/codxe/blob/iw5/docs/iw5.md.
 
 Credits
 -------

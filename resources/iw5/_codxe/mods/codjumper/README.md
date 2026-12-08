@@ -21,8 +21,9 @@ What CodXe IW5 changes compared with Michael Oliver's version:
 
 1. The CodXe IW5 zip already puts the `codjumper` folder in `_codxe\games\iw5\mods\`. If it is missing, copy it
    there.
-2. In `_codxe\games\iw5\codxe.json`, set `"active_mod": "codjumper"`. CodJumper then replaces any other active mod,
-   Bot Warfare included, until you set the line back.
+2. In `_codxe\games\iw5\codxe.json`, set `"active_mod": "codjumper"`. CodJumper then replaces the current active mod
+   until you set the line back. Base mods such as `bot_warfare` stay loaded; take them out of `base_mods` to play
+   CodJumper on its own.
 3. Start Modern Warfare 3, open Private Match (or System Link, or split screen), choose Team Deathmatch and any
    map, and start.
 
