@@ -138,9 +138,9 @@ The file is read when the game starts, so restart the game after a change. There
 `codxe.example.json` to `codxe.json` and edit it, or take the one from the Starter Pack.
 
 > [!TIP]
-> New here? Install the [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack) next: `starter-pack-v1.0.0.zip`
-> is on the CodXe IW5 release page and on the Starter Pack's own. It turns on the menu theme and fonts, adds Global
-> Thermonuclear War and a small test map, and has 28 example mods to try and to learn from.
+> New here? Install the [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack) next: the newest zip is on
+> its [release page](https://github.com/xecli/iw5-xbox-starter-pack/releases). It turns on the menu theme and fonts,
+> adds Global Thermonuclear War and a small test map, and has 30 example mods to try and to learn from.
 
 ## Where to go next
 
