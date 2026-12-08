@@ -218,7 +218,7 @@ gets bounces, a working Old School Mode and a menu); everything it adds and chan
 
 - [CodXe IW5](https://github.com/xecli/codxe/tree/iw5) (this repository): the plugin. Install it first.
 - [Starter Pack](https://github.com/xecli/iw5-xbox-starter-pack): menu theme, fonts, Global Thermonuclear War, a test
-  room and 28 example mods with source. Start here to make your first mod.
+  room and 30 example mods with source. Start here to make your first mod.
 - [Bot Warfare SE](https://github.com/xecli/iw5-bot-warfare-xenon/tree/xenonse) (2.4.1-XenonSE): bots, with a host menu made for a TV and
   a controller.
 - [IW5 Xbox Script Collection](https://github.com/xecli/IW5-Xbox-Script-Collection/tree/xbox-ports): game modes and gameplay scripts,
